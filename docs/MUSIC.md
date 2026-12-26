@@ -2,7 +2,7 @@
 
 One drum & bass track, 174 beats a minute, 88 bars, 2:01, made while the program runs. There is no recording and no
 sample in the program: only a score of letters and digits, and arithmetic that turns it into sound (`src/Music.cs`,
-`src/Tone.cs`, 17 KB of machine code). `src/Listen.cs` and `src/Song.cs` are for the other case, when somebody brings their
+`src/Tone.cs`, 14 KB of machine code). `src/Listen.cs` and `src/Song.cs` are for the other case, when somebody brings their
 own song (section 7). The files are read by `src/Decode.cs`, `Flac.cs` and `Mp3.cs`.
 
 This page is the recipe. With it (and with the source beside it, which counts where the two differ) the track can be
@@ -251,7 +251,7 @@ eight bars before the first strong drop and fades in over a third of a second; a
 
 `./build.sh test`, then `out/test/artscii --test track` renders the track at both rates, compares it with the first table, and
 prints the values of `music_at`. The assembler + C version gives the same bits. The Windows program
-writes the same `--wav` file (under Wine). Check sum: FNV-1a over the 32-bit words of the samples (left, right, left, ...): start with
+writes the same `--wav` file (Wine, Windows Server 2025). Check sum: FNV-1a over the 32-bit words of the samples (left, right, left, ...): start with
 2166136261; for each word `sum = (sum ^ word) * 16777619`.
 
 **Sections of eight bars, 48000 frames a second.** Section i goes from frame `5826208*i/11` to `5826208*(i+1)/11`.

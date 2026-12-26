@@ -1,5 +1,5 @@
 <!-- dotnet publish                 the small build: no .NET library inside, only src/Mini.cs    (needs a linker: README)
-     dotnet publish -p:Full=true    the same source with the real .NET library, about seven times larger
+     dotnet publish -p:Full=true    the same source with the real .NET library, about five times larger
      dotnet publish -p:Test=true    with test/Test.cs inside: the switch - -test (Linux)
      dotnet publish -p:Smallest=true   without the switches for tests; build.sh packs that one                   -->
 <Project>
@@ -30,12 +30,12 @@
     <PublishAot>true</PublishAot>
     <IlcInstructionSet>x86-64-v3</IlcInstructionSet>                               <!-- AVX2, FMA -->
     <IlcFoldIdenticalMethodBodies>true</IlcFoldIdenticalMethodBodies>
-    <OptimizationPreference Condition="'$(OptimizationPreference)' == ''">Size</OptimizationPreference>          <!-- costs no speed here: README -->
+    <OptimizationPreference Condition="'$(OptimizationPreference)' == ''">Size</OptimizationPreference>          <!-- as fast as Speed: 4.8 ms a picture on one core with both (test/Test.cs, speed) -->
     <CETCompat>false</CETCompat>
     <IlcGenerateWin32Resources>false</IlcGenerateWin32Resources>                   <!-- no version block that calls the program artscii.dll 0.0.0.0; the icon: src/artscii.res -->
   </PropertyGroup>
 
-  <!-- Every honest switch that makes the full build smaller. What each one brings: README, "Size". -->
+  <!-- What makes the full build smaller. -->
   <PropertyGroup Condition="'$(Full)' == 'true'">
     <InvariantGlobalization>true</InvariantGlobalization>
     <UseSystemResourceKeys>true</UseSystemResourceKeys>

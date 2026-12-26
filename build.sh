@@ -25,7 +25,7 @@ win() {
         mv "$OUT/artscii.exe" "$OUT/artscii-plain.exe"
         dotnet build -c Release -v quiet -o "$OUT/press" tools/press/press.csproj
         dotnet "$OUT/press/press.dll" "$OUT/artscii-plain.exe" "$OUT/artscii.exe" -v $PRESS
-        [ -z "$MAP" ] || dotnet "$OUT/press/press.dll" "$OUT/artscii-plain.exe" "$OUT/costs.bin" -c "$OUT/artscii.map" > "$OUT/costs.txt"
+        [ -z "$MAP" ] || { dotnet "$OUT/press/press.dll" "$OUT/artscii-plain.exe" "$OUT/costs.bin" -c "$OUT/artscii.map" > "$OUT/costs.txt"; rm "$OUT/costs.bin" "$OUT/artscii.map"; }
     fi
     size=$(wc -c < "$OUT/artscii.exe")
     if [ "$size" -le $LIMIT ]; then echo "$OUT/artscii.exe: $size bytes, $((LIMIT - size)) below the limit of $LIMIT"; return; fi
@@ -38,5 +38,5 @@ case ${1:-all} in
     all)   linux; win;;
     full)  dotnet publish -r linux-x64 -p:Full=true "-p:PublishDir=$OUT/full/";;
     test)  dotnet publish -r linux-x64 -p:Test=true "-p:PublishDir=$OUT/test/";;
-    *)     sed -n 2,14p "$0"; exit 1;;
+    *)     sed -n 2,12p build.sh; exit 1;;
 esac

@@ -40,7 +40,7 @@ static unsafe partial class Engine
     static byte* drawn;                                             // the outlines with places instead of steps
     static Line* sign_line;                                         // the words in the corner
     static int sign_lines;
-    static float* inked;                                            // how much of its cell a letter covers
+    static float* inked;                                            // how much of its cell a letter covers; how much of the light of a full cell it gives
     static float* shine;                                            // the glow at the corners of the cells: one r, one g and one b row for every line between two rows
 
     [MethodImpl(INLINE)] static float* floats(nint n) => (float*)mem(n * 4);
@@ -205,7 +205,7 @@ static unsafe partial class Engine
 #if !SMALLEST
         step_ms = floats(3);
 #endif
-        inked = floats(ALPHABET);
+        inked = floats(2 * ALPHABET);
         sign_line = (Line*)mem((SIGN_MAX + 1) * sizeof(Line));
         for (int i = 0; i < FLASHES; i++) H->flash[i] = -9;
     }
@@ -253,10 +253,15 @@ static unsafe partial class Engine
         for (int g = 1; g < ALPHABET; g++)
         {
             draw_letter(32 + g, cw, ch, cover);
-            float sum = 0;
+            float full = 0, thin = 0;
             // The edge of a letter is blended after the tone curve; this bends it back to what it is when blended before.
-            for (int i = 0; i < dots; i++) sum += atlas[g * dots + i] = (byte)whole(255 * cover[i] * 2 / (1 + cover[i]) + .5f);
-            inked[g] = sum / (255f * dots);
+            for (int i = 0; i < dots; i++)
+            {
+                float c = cover[i] * 2 / (1 + cover[i]);
+                atlas[g * dots + i] = (byte)whole(255 * c + .5f);
+                full += c; thin += c * c * (c * .3f + .7f);         // real()
+            }
+            inked[g] = full / dots; inked[ALPHABET + g] = thin / dots;
         }
 
         down = (short*)mem(ch * 32);
@@ -464,12 +469,12 @@ static unsafe partial class Engine
     // The picture is cut into 4 x 7 fields. A flash: within 1/15 s a quarter of them more gain a tenth of full light than lose as much.
     // Three in the last second: until the first of them is a second old, the light is held just below the next one.
     const int FIELDS = 28, FLASHES = 3;
-    const float RISE = .10f, SURE = .0125f;                         // SURE: more than fields_() is off at most (.009), against the pixels on the screen
+    const float RISE = .10f, SURE = .0125f;                         // SURE: more than fields_() is off (.007 at most), against the pixels on the screen
     struct Held
     {
         public fixed double flash[FLASHES]; public double was;
         public fixed float lo[FIELDS], hi[FIELDS], rose[FIELDS], fell[FIELDS];      // when a field last rose or fell by a tenth, and what it was between
-        public fixed sbyte up[FIELDS];
+        public fixed sbyte up[FIELDS];                              // 2: it rose. 1: perhaps; on the screen it may be a little less, and can still do it. -1: perhaps it fell
     }
     static Held flashes;
     static Held* H => at(ref flashes);
@@ -490,6 +495,9 @@ static unsafe partial class Engine
             }
     }
 
+    // How much light a screen gives for a colour, both 0..1: a third-degree curve, nowhere more than .003 off the one of the sRGB standard.
+    [MethodImpl(INLINE)] static f8 real(f8 c) => c * c * mad(c, F(.3f), F(.7f));
+
     static void fields_(float* v)                                   // light of the fields, 0..1, as the screen will show them with this `dim`
     {
         float w = width / (4f * cw), h = height / (7f * ch);        // size of a field in cells
@@ -499,20 +507,25 @@ static unsafe partial class Engine
             for (int y = whole(y0); y < y1 - .01f; y++) for (int x = whole(x0) & ~7; x < x1; x += 8)
                 {
                     f8 i = steps8(x, 1), part = vmax(vmin(i + F(1), F(x1)) - vmax(i, F(x0)), f8.Zero) * (min1(y + 1, y1) - max1(y, y0));      // of a cell in this field
-                    f8 cover = look(inked, Avx.LoadVector256(letter + y * line + x)), grey = f8.Zero;
+                    i8 g = Avx.LoadVector256(letter + y * line + x);
+                    f8 full = look(inked, g), thin = look(inked + ALPHABET, g), grey = f8.Zero;
                     for (int k = 0; k < 3; k++)
                     {
                         int at = (3 * y + k) * line + x;
                         float* up = shine + at, dn = up + 3 * line;
                         f8 glow = (load(up) + load(up + 1) + load(dn) + load(dn + 1)) * .25f;
-                        f8 lo = load(paper + at) * 1.9f + glow, a = tone(lo), b = tone(lo + load(ink + at) * 1.9f + glow);
-                        grey = mad(mad(b - a, cover, a), F(Table<float>([.299f, .587f, .114f])[k]), grey);
+                        f8 lo = load(paper + at) * 1.9f + glow, a = tone(lo) * (1 / 32640f), b = tone(lo + load(ink + at) * 1.9f + glow) * (1 / 32640f);
+                        f8 cover = mad(full - thin, 2 * a / (a + b + F(1e-9f)), thin);       // the edges of a letter: how much they give depends on the ground
+                        a = real(a);
+                        grey = mad(mad(real(b) - a, cover, a), F(Table<float>([.2126f, .7152f, .0722f])[k]), grey);
                     }
                     sum += Vector256.Sum(grey * part);
                 }
-            v[f] = pow1(sum / (w * h * 255 * 128) + 1e-6f, 2.2f);
+            v[f] = sum / (w * h);
         }
     }
+
+    [MethodImpl(ONCE)] static bool rises(Held* s, int f, float x) => s->up[f] < 2 && x - s->lo[f] >= RISE - SURE && (s->up[f] < 1 || x > s->hi[f]);
 
     static void hold(float t)
     {
@@ -526,9 +539,11 @@ static unsafe partial class Engine
             for (int f = 0; f < 2 * FIELDS; f++) s->rose[f] += (float)jump;     // and fell, right behind it
         }
         s->was = t;
-        bool same = t - flash[FLASHES - 1] < .062;                  // the last flash is still coming up
+        int fallen = 0;                                             // fields that lost their light again since the last flash
+        for (int f = 0; f < FIELDS; f++) if (s->fell[f] > (float)flash[FLASHES - 1]) fallen++;
+        bool same = t - flash[FLASHES - 1] < .062 && fallen < FIELDS / 4;       // the last flash is still coming up
         int full = !same && t - flash[0] < 1.05 ? 1 : 0;            // that was the last one for now
-        for (dim = 1; ; dim *= .9f)
+        for (dim = dim == 0 ? 1 : min1(1, dim * 1.1f); ; dim *= .9f) // the light comes back step by step: no flicker
         {
             int most = 0;
             fields_(v);
@@ -537,24 +552,32 @@ static unsafe partial class Engine
                 int n = 0;
                 for (int f = 0; f < FIELDS; f++)
                 {
-                    if ((s->up[f] <= 0 && v[f] - s->lo[f] >= RISE - SURE) || t - s->rose[f] < ago) n++;
-                    if ((s->up[f] >= 0 && s->hi[f] - v[f] >= RISE + SURE) || t - s->fell[f] < ago) n--;
+                    if (rises(s, f, v[f]) || t - s->rose[f] < ago) n++;
+                    if (s->hi[f] - v[f] >= RISE + SURE && ((s->up[f] & 1) == 0 || t - s->fell[f] < ago)) n--;
                 }
                 if (n > most) most = n;
             }
-            if (most < FIELDS / 4 - 1 - full) break;                // the pixels may show one or two fields more than fields_()
+            if (most < FIELDS / 4 - full) break;
             if (full == 0)
             {
                 if (!same) { flash[0] = flash[1]; flash[1] = flash[2]; flash[2] = t; }
                 break;
             }
-            if (dim < .02f) break;
+            if (dim < .3f) break;                                   // a black picture is worse than a flash
         }
         for (int f = 0; f < FIELDS; f++)
         {
             float x = v[f];
-            if (s->up[f] <= 0 && x - s->lo[f] >= RISE) { s->up[f] = 1; s->rose[f] = t; s->lo[f] = s->hi[f] = x; }
-            else if (s->up[f] >= 0 && s->hi[f] - x >= RISE) { s->up[f] = -1; s->fell[f] = t; s->lo[f] = s->hi[f] = x; }
+            if (rises(s, f, x))
+            {
+                s->up[f] = 1; s->rose[f] = t; s->hi[f] = x;
+                if (x - s->lo[f] >= RISE + SURE) { s->up[f] = 2; s->lo[f] = x; }
+            }
+            else if (s->up[f] >= 0 && s->hi[f] - x >= RISE - SURE)
+            {
+                if (s->up[f] == 1) s->fell[f] = -9; else { s->fell[f] = t; s->lo[f] = x; }
+                s->up[f] = -1;
+            }
             s->lo[f] = min1(s->lo[f], x); s->hi[f] = max1(s->hi[f], x);
         }
     }

@@ -1,5 +1,5 @@
-# Builds artscii.exe on a real Windows: packed, the same not packed, with the test switches, with the .NET library inside. Lets them
-# run there and keeps programs, pictures and times.
+# Builds artscii.exe on a real Windows: packed, the same not packed, with the test switches, with the .NET library inside; and once
+# more with lld-link, as on a computer without Visual Studio. Lets them run there and keeps programs, pictures and times.
 name: C# version
 on: [push, workflow_dispatch]
 permissions:
@@ -29,12 +29,45 @@ jobs:
           call build.bat full || exit /b 1
           copy out\full\artscii.exe result\artscii-full.exe
 
+      # From the beginning, with lld-link and the import libraries of GCC. Both are on the machine; without them: winget, README.md.
+      - name: Build without Visual Studio
+        shell: cmd
+        run: |
+          set "PATH=%PATH%;%ProgramFiles%\LLVM\bin"
+          where lld-link || exit /b 1
+          where gcc || exit /b 1
+          lld-link --version
+          gcc --version
+          rmdir /s /q bin obj out
+          set LINKER=lld-link
+          call build.bat || exit /b 1
+          findstr /c:"libkernel32.a" obj\Release\net10.0\win-x64\native\link.rsp || exit /b 1
+          copy out\artscii.exe result\artscii-lld.exe
+          copy out\artscii-plain.exe result\artscii-lld-plain.exe
+          set PACK=0
+          call build.bat || exit /b 1
+          copy out\artscii.exe result\artscii-test-lld.exe
+
+      # Windows' own virus scanner. A finding does not stop the build: read what it writes.
+      - name: Virus scanner
+        continue-on-error: true
+        timeout-minutes: 10
+        shell: pwsh
+        run: |
+          $scanner = "$env:ProgramFiles\Windows Defender\MpCmdRun.exe"
+          & $scanner -SignatureUpdate
+          foreach ($kind in 'artscii', 'artscii-plain', 'artscii-lld', 'artscii-lld-plain', 'artscii-full') {
+            & $scanner -Scan -ScanType 3 -File "$pwd\result\$kind.exe" -DisableRemediation
+            Write-Host "$kind`: exit code $LASTEXITCODE, 0 = nothing found"
+          }
+          exit 0
+
       # A window program does not make the shell wait and has no console: Start-Process waits and catches the text.
       - name: Pictures, music, songs, times
         shell: pwsh
         run: |
           mkdir work | Out-Null
-          foreach ($kind in 'test', 'test-packed', 'full') {
+          foreach ($kind in 'test', 'test-packed', 'test-lld', 'full') {
             foreach ($run in @(
                 @('cube', '--shot 12 work\cube-KIND.bmp'),
                 @('tower', '--shot 46.4 work\tower-KIND.bmp'),
@@ -45,7 +78,7 @@ jobs:
                 @('song', '--shot 20 work\song-KIND.bmp work\track-KIND.wav'),
                 @('bench', '--bench 10'),
                 @('bench-1-thread', '--bench 10 --threads 1'))) {
-              if ($kind -eq 'test-packed' -and $run[0] -like 'bench*') { continue }
+              if ($kind -like 'test-*' -and $run[0] -like 'bench*') { continue }
               $p = Start-Process "result\artscii-$kind.exe" $run[1].Replace('KIND', $kind) -Wait -PassThru -RedirectStandardOutput "result\$($run[0])-$kind.txt"
               Write-Host "$kind $($run[0]): exit code $($p.ExitCode)"
               if ($run[0] -ne 'listen') { Get-Content "result\$($run[0])-$kind.txt" }
@@ -59,7 +92,7 @@ jobs:
           }
           foreach ($file in 'cube', 'tower', 'flower', 'mirrors', 'song') {
             $one = (Get-FileHash "work\$file-test.bmp").Hash
-            foreach ($kind in 'test-packed', 'full') { if ((Get-FileHash "work\$file-$kind.bmp").Hash -ne $one) { Write-Host "$file is not the same in $kind"; exit 1 } }
+            foreach ($kind in 'test-packed', 'test-lld', 'full') { if ((Get-FileHash "work\$file-$kind.bmp").Hash -ne $one) { Write-Host "$file is not the same in $kind"; exit 1 } }
             Copy-Item "work\$file-test.bmp" "result\$file.bmp"
           }
           Get-FileHash result\*.bmp | Format-Table Hash, Path
@@ -74,6 +107,7 @@ jobs:
           foreach ($run in @(
               @('artscii', '--window --rate'), @('artscii-plain', '--window --rate'), @('artscii-full', '--window --rate'),
               @('artscii', ''), @('artscii-plain', ''),
+              @('artscii-lld', '--window --rate'), @('artscii-lld-plain', '--window --rate'),
               @('artscii', '--window --rate --gdi'),
               @('artscii', '--window --rate work\track-test.wav'), @('artscii-plain', '--window --rate work\track-test.wav'))) {
             $n++

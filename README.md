@@ -68,6 +68,7 @@ Linux: `TITLE="JÓL" SIGN="hack.fo" ./build.sh all`. Windows: `set "TITLE=JÓL"`
 | `EXTRAS=1` | does not stop above 65,536 bytes; for scenes of your own |
 | `MAP=1` | also `out/costs.txt`: packed bytes of every function; `build.sh` only |
 | `OUT=dir` | other output folder; `build.sh` only |
+| `LINKER=lld-link` | not Visual Studio's linker, although it is there; `build.bat` only |
 
 ## Run
 
@@ -113,7 +114,7 @@ Test switches, in the Linux program and in `artscii.exe` built with `PACK=0`:
 | `--bench [SECONDS]` | time per picture, scene by scene |
 | `--wav FILE.wav` | the music into a file |
 | `--listen SONG` | what the program finds in a song, JSON |
-| `--size WxH` | for `--shot` and `--bench`, default 1080x1920 |
+| `--size WxH` | for `--shot` and `--bench`; W and H 64 to 8192; default 1080x1920 |
 
 ## Songs
 
@@ -150,14 +151,14 @@ Test switches, in the Linux program and in `artscii.exe` built with `PACK=0`:
 | Scene | light, distance and material for 3 x 5 points per letter. 1080x1920: 90 x 96 letters, 129,600 points |
 | Letter | the letter whose shape fits the 15 points best; 8 cells at once |
 | Glow | the light of every cell spreads over its neighbours |
-| Flashes | the last second is counted in 28 fields; a fourth flash of the whole picture is held back |
+| Flashes | a flash: within 1/15 s, a quarter of 28 fields more gain a tenth of full light (linear) than lose as much; the fourth in one second is held back |
 | Picture | pixels go to the graphics card as one finished image; no shaders |
 | C# without its library | `src/Mini.cs`: names of the built-in types and what the compiler calls by name. No garbage collector, no exceptions, no reflection |
 | Packer | [docs/PRESS.md](docs/PRESS.md) |
 
 ## Size
 
-`artscii.exe`, 26 December 2026. Used: 62,611 bytes; files are multiples of 512. Not packed: 195,584.
+`artscii.exe`, 26 December 2026. Used: 62,843 bytes; files are multiples of 512. Not packed: 196,096.
 
 | Part, packed | Bytes |
 |---|---:|
@@ -165,7 +166,7 @@ Test switches, in the Linux program and in `artscii.exe` built with `PACK=0`:
 | scenes | 12,400 |
 | FLAC, MP3, WAV: `Decode.cs`, `Flac.cs`, `Mp3.cs` | 7,800 |
 | 3D stage: `Stage.cs`, `Vec.cs` | 7,000 |
-| letters and glow: `Engine.cs` | 6,100 |
+| letters and glow: `Engine.cs` | 6,300 |
 | window, sound, threads, start: `Windows.cs`, `Main.cs`, `Pool.cs`, `Show.cs`, `Mini.cs` | 5,900 |
 | own track: `Music.cs`, `Tone.cs` | 4,300 |
 | texts: `Text.cs`, without `SceneTitle.cs` | 400 |
@@ -206,11 +207,13 @@ Hearing it before it plays: 0.4 s on 4 threads ([docs/LISTEN.md](docs/LISTEN.md)
 | Same picture Linux/Windows (Wine), 7 moments of the own track, one of a song; packed and not packed | yes, every pixel |
 | Same music Linux/Windows (Wine), and as the assembler + C version | yes, every sample |
 | Pictures of the assembler + C version, own track, 64 moments at 1080x1920, 34 at 1920x1080 | 99.6 to 100 % of the letters the same, mean 99.9 % |
-| Flashes of the whole picture in one second at 1080x1920, own track and 121 s of 3 songs | at most 3 |
+| Flashes in one second, own track and 3 whole songs, 1080x1920 and 1920x1080, linear light of every pixel (`--test light`), 60 pictures a second | at most 3 |
+| The same at 30 and 144 pictures a second, own track and 121 s of a song, 1080x1920 | at most 3 |
 | Decoders: 72 FLAC and 22 WAV files against the assembler + C version; 121 MP3 files against ffmpeg | same bits; at most -101 dB apart |
 | 22,502 broken FLAC, MP3 and WAV files | no crash, no access outside the memory of the file |
 | `./build.sh full`: .NET library inside | same picture, 1 moment |
 | `build.bat`, steps and messages, in Wine with stand-ins for `dotnet`, `gcc`, `lld-link` | yes |
+| `build.bat` with `lld-link` on Windows | **no** |
 | Windows Server 2025: `build.bat` with Microsoft's linker, pictures and music like Linux, window, full screen, own song, end; every push, [`build-csharp.yml`](.github/workflows/build-csharp.yml) | yes |
 | Real graphics card, real sound card | **no** |
 

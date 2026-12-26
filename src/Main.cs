@@ -438,6 +438,7 @@ static unsafe partial class Demo
                       --sign TEXT             the text small in the lower right corner
                       --mute                  without sound
                       --threads N             number of threads
+                      --gdi                   Windows: without Direct3D
                     Keys: Esc end, F picture rate, W window or full screen, space pause, left and right other scenes
 
                     """u8));

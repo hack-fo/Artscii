@@ -4,8 +4,8 @@
 //   out/test/artscii --test track                              the own track against the check sums in docs/MUSIC.md
 //   out/test/artscii --test song FILE [OUT.bin [RATE]]         what Listen.cs hears, all of it into a file; RATE: after the change to it
 //   out/test/artscii --test decode TIMES FILE [OUT.f32 [RATE]] processor time of all cores together; the samples into a file
-//   out/test/artscii --test light WxH FROM TO OUT.bin [SONG]   60 pictures a second, 28 bytes each: mean light of 4 x 7 fields, every
-//                                                              pixel counted. To count flashes
+//   out/test/artscii --test light WxH FROM TO OUT.bin [SONG]   60 pictures a second, 8 x 14 floats each: mean of the linear light (sRGB,
+//                                                              Rec. 709) of 8 x 14 fields, every pixel counted. To count flashes
 //   out/test/artscii --test speed WxH STEP TIMES               processor time of a picture, a moment every STEP seconds of the show, best of
 //                                                              TIMES each: average and worst of every act, milliseconds
 //   out/test/artscii --test broken SECONDS FIRST FILE..        broken copies of the files. The input ends 64 bytes before a page
@@ -133,28 +133,38 @@ static unsafe partial class Demo
             return save != null ? file_save(save, s, (nint)frames * 8) : 0;
         }
 
+        static uint* bgra;
+        static float* linear, mean;                                         // light of the 256 steps of a colour; of the fields
+        static int w, h;
+        static void light_row(void* _, int j)
+        {
+            for (int i = 0; i < 8; i++)
+            {
+                int x0 = w * i / 8, x1 = w * (i + 1) / 8, y0 = h * j / 14, y1 = h * (j + 1) / 14;
+                double sum = 0;
+                for (int y = y0; y < y1; y++) for (int x = x0; x < x1; x++) { uint p = bgra[y * w + x]; sum += .0722f * linear[p & 255] + .7152f * linear[p >> 8 & 255] + .2126f * linear[p >> 16 & 255]; }
+                mean[j * 8 + i] = (float)(sum / ((x1 - x0) * (y1 - y0)));
+            }
+        }
         static int light(byte* size, double from, double to, byte* save, byte* song)
         {
-            int w = (int)number(&size); size++;
-            int h = (int)number(&size), n = (int)((to - from) * 60 + .5);
+            w = (int)number(&size); size++;
+            h = (int)number(&size);
+            int n = (int)((to - from) * 60 + .5);
             if (song != null && (song_rate = song_load(song)) == 0) { say(no_song); return 1; }
             show_init();
             show_size(w, h);
-            uint* bgra = (uint*)mem((nint)w * h * 4);
-            byte* all = (byte*)mem(28 * n), o = all;
+            bgra = (uint*)mem((nint)w * h * 4);
+            linear = (float*)mem(256 * 4);
+            for (int i = 0; i < 256; i++) linear[i] = i < 11 ? i / (255 * 12.92f) : pow1((i / 255f + .055f) / 1.055f, 2.4f);
+            float* all = mean = (float*)mem((nint)n * 112 * 4);
             for (int k = -10; k < n; k++)                                   // ten more in front, as --shot does it
             {
                 double t = from + k / 60.0;
                 picture(t < 0 ? t + music_length() : t, bgra, w);
-                if (k >= 0) for (int i = 0; i < 28; i++)
-                {
-                    int x0 = w * (i % 4) / 4, x1 = w * (i % 4 + 1) / 4, y0 = h * (i / 4) / 7, y1 = h * (i / 4 + 1) / 7;
-                    double sum = 0;
-                    for (int y = y0; y < y1; y++) for (int x = x0; x < x1; x++) { uint p = bgra[y * w + x]; sum += .114 * (p & 255) + .587 * (p >> 8 & 255) + .299 * (p >> 16 & 255); }
-                    *o++ = (byte)(sum / ((x1 - x0) * (y1 - y0)) + .5);
-                }
+                if (k >= 0) { par_for(14, &light_row, null); mean += 112; }
             }
-            return file_save(save, all, 28 * n);
+            return file_save(save, all, (nint)n * 112 * 4);
         }
 
         static int speed(byte* size, double step, int times)

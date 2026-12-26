@@ -16,6 +16,7 @@ rem    set PACK=0          artscii.exe is the plain program, with the test switc
 rem                        and artscii-plain.exe lies beside it
 rem    set PRESS=-t 120    the packer searches for two minutes; it prints what it found, which is as good as searching again
 rem    set EXTRAS=1        does not stop above 64 KB; for scenes of your own
+rem    set LINKER=lld-link takes b) although a) is there
 setlocal
 cd /d "%~dp0"
 set "PATH=%PATH%;%ProgramFiles%\dotnet;%ProgramFiles%\LLVM\bin"
@@ -41,12 +42,13 @@ pushd "%ProgramFiles(x86)%\Microsoft Visual Studio\Installer" 2>nul && (
     for /f "delims=" %%i in ('.\vswhere.exe -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath 2^>nul') do set "VS=%%i"
     popd
 )
+if /i "%LINKER%"=="lld-link" set VS=
 if defined VS (
     dotnet publish -r win-x64 %MORE%
     goto done
 )
 set LIBS=
-for /f "delims=" %%i in ('gcc -print-file-name^=libd3d11.a 2^>nul') do set "LIBS=%%~dpi"
+for /f "delims=" %%i in ('gcc -print-file-name^=libd3d11.a 2^>nul') do if exist "%%~fi" set "LIBS=%%~dpi"
 where lld-link >nul 2>&1
 if errorlevel 1 set LIBS=
 if not defined LIBS (

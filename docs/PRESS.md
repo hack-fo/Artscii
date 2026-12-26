@@ -30,7 +30,7 @@ Virus scanners distrust programs that unpack themselves. `PACK=0` avoids that.
 
 | Bytes, 26 December 2026 | Not packed | Packed by `tools/press.c` of the assembler + C version | By `tools/press` |
 |---|---:|---:|---:|
-| This program | 195,584 | 70,144 | 62,976 |
+| This program | 196,096 | 70,144 | 62,976 |
 | Assembler + C version | 153,088 | 63,488 | 60,416 |
 
 Header and unpacker: 1,450 bytes; the icon comes on top. Unpacking on a busy 2.3 GHz Xeon: 0.9 to 1.9 s.
