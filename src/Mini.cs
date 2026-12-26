@@ -60,7 +60,7 @@ namespace System
         public ReadOnlySpan(T[] a, int start, int n) { }
         public int Length => _length;
         public ref readonly T GetPinnableReference() => ref _reference;
-        public unsafe ref readonly T this[int i] { [MethodImpl(MethodImplOptions.AggressiveInlining)] get { fixed (T* p = &_reference) return ref p[i]; } }
+        public unsafe ref readonly T this[int i] { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => ref ((T*)Unsafe.AsPointer(in _reference))[i]; }     // not `fixed`: that puts the address on the stack every time
     }
 
     static unsafe class SpanHelpers     // copying and clearing of large structs ends up here
@@ -105,16 +105,20 @@ namespace System.Runtime.CompilerServices
     public sealed class IsUnmanagedAttribute : Attribute { }
     public sealed class ObsoleteAttribute : Attribute { public ObsoleteAttribute(string s, bool b) { } }
     public sealed class CompilerFeatureRequiredAttribute : Attribute { public CompilerFeatureRequiredAttribute(string s) { } }
-    public sealed class UnsafeValueTypeAttribute : Attribute { }
     public sealed class SkipLocalsInitAttribute : Attribute { }             // room from stackalloc is not cleared first
     public sealed class FixedBufferAttribute : Attribute { public FixedBufferAttribute(Type t, int n) { } }
     public static class IsVolatile { }
-    public enum MethodImplOptions { NoInlining = 8, AggressiveInlining = 256, AggressiveOptimization = 512 }
+    public sealed class CallConvSuppressGCTransition { }                    // delegate* unmanaged[SuppressGCTransition]: a call without telling the garbage collector
+    public enum MethodImplOptions { InternalCall = 4096, NoInlining = 8, AggressiveInlining = 256, AggressiveOptimization = 512 }
     public sealed class MethodImplAttribute : Attribute { public MethodImplAttribute(MethodImplOptions o) { } }
     public static class RuntimeFeature
     {
         public const string ByRefFields = nameof(ByRefFields);
         public const string UnmanagedSignatureCallingConvention = nameof(UnmanagedSignatureCallingConvention);
+    }
+    public static unsafe class Unsafe
+    {
+        [Intrinsic] public static void* AsPointer<T>(ref readonly T x) => AsPointer(in x);
     }
     public static class RuntimeHelpers
     {
@@ -139,6 +143,7 @@ namespace System.Runtime.InteropServices
 namespace System.Runtime
 {
     public sealed class RuntimeExportAttribute : Attribute { public RuntimeExportAttribute(string name) { } }
+    public sealed class RuntimeImportAttribute : Attribute { public RuntimeImportAttribute(string name) { } }     // artscii.csproj, NoAsking
 
     // Boxing and casting. The compiler looks the names up before it starts, the program never gets there.
     static class TypeCast
@@ -179,6 +184,8 @@ namespace Internal.Runtime.CompilerHelpers
         [RuntimeExport("RhpReversePInvokeReturn")] static void InDone(nint frame) { }
         // Methods with a buffer on the stack keep a known number behind it and check it at the end. Any constant does,
         // and the machine code of an empty method is one.
+        // Large frames ask first whether the stack goes down so far. On Windows all of it is there from the start (/STACK in artscii.csproj).
+        [RuntimeExport("RhpStackProbe")] static void Probe() { }
         [RuntimeExport("RhpTrapThreads")] static void Trap() { }                // asked for around [Direct] calls
         [RuntimeExport("RhpGcPoll")] static void Poll() { }
         [RuntimeExport("__security_cookie")] static void Cookie() { }
@@ -216,6 +223,10 @@ namespace System.Runtime.Intrinsics
         readonly ulong a, b;
         public static Vector128<T> Zero { [Intrinsic] get => Zero; }
         [Intrinsic] public static Vector128<T> operator +(Vector128<T> x, Vector128<T> y) => x + y;
+        [Intrinsic] public static Vector128<T> operator -(Vector128<T> x, Vector128<T> y) => x - y;
+        [Intrinsic] public static Vector128<T> operator *(Vector128<T> x, Vector128<T> y) => x * y;
+        [Intrinsic] public static Vector128<T> operator /(Vector128<T> x, Vector128<T> y) => x / y;
+        [Intrinsic] public static Vector128<T> operator &(Vector128<T> x, Vector128<T> y) => x & y;
         [Intrinsic] public static Vector128<T> operator ^(Vector128<T> x, Vector128<T> y) => x ^ y;
         [Intrinsic] public static Vector128<T> operator <<(Vector128<T> x, int n) => x << n;
         [Intrinsic] public static Vector128<T> operator >>(Vector128<T> x, int n) => x >> n;
@@ -227,6 +238,14 @@ namespace System.Runtime.Intrinsics
         [Intrinsic] public static Vector256<T> ToVector256Unsafe<T>(this Vector128<T> x) => ToVector256Unsafe(x);
         [Intrinsic] public static Vector128<float> CreateScalarUnsafe(float x) => CreateScalarUnsafe(x);
         [Intrinsic] public static Vector128<double> CreateScalarUnsafe(double x) => CreateScalarUnsafe(x);
+        [Intrinsic] public static Vector128<float> Create(float x) => Create(x);
+        [Intrinsic] public static Vector128<float> Create(float a, float b, float c, float d) => Create(a, b, c, d);
+        [Intrinsic] public static Vector128<float> MinNative(Vector128<float> x, Vector128<float> y) => MinNative(x, y);
+        [Intrinsic] public static Vector128<float> MaxNative(Vector128<float> x, Vector128<float> y) => MaxNative(x, y);
+        [Intrinsic] public static Vector128<T> LessThan<T>(Vector128<T> x, Vector128<T> y) => LessThan(x, y);
+        [Intrinsic] public static Vector128<T> GreaterThan<T>(Vector128<T> x, Vector128<T> y) => GreaterThan(x, y);
+        [Intrinsic] public static uint ExtractMostSignificantBits<T>(this Vector128<T> x) => ExtractMostSignificantBits(x);
+        [Intrinsic] public static T ToScalar<T>(this Vector128<T> x) => ToScalar(x);
         [Intrinsic] public static Vector128<int> AsInt32<T>(this Vector128<T> x) => AsInt32(x);
         [Intrinsic] public static Vector128<uint> AsUInt32<T>(this Vector128<T> x) => AsUInt32(x);
         [Intrinsic] public static Vector128<long> AsInt64<T>(this Vector128<T> x) => AsInt64(x);
@@ -289,6 +308,7 @@ namespace System.Runtime.Intrinsics
         [Intrinsic] public static Vector256<int> AsInt32<T>(this Vector256<T> x) => AsInt32(x);
         [Intrinsic] public static Vector256<uint> AsUInt32<T>(this Vector256<T> x) => AsUInt32(x);
         [Intrinsic] public static Vector256<long> AsInt64<T>(this Vector256<T> x) => AsInt64(x);
+        [Intrinsic] public static Vector256<ushort> AsUInt16<T>(this Vector256<T> x) => AsUInt16(x);
         [Intrinsic] public static Vector256<short> AsInt16<T>(this Vector256<T> x) => AsInt16(x);
         [Intrinsic] public static Vector256<float> AsSingle<T>(this Vector256<T> x) => AsSingle(x);
         [Intrinsic] public static Vector256<byte> AsByte<T>(this Vector256<T> x) => AsByte(x);
@@ -309,9 +329,14 @@ namespace System.Runtime.Intrinsics.X86
         public static void StoreFence() => StoreFence();
         public static int ConvertToInt32WithTruncation(Vector128<float> x) => ConvertToInt32WithTruncation(x);
         public static int ConvertToInt32(Vector128<float> x) => ConvertToInt32(x);
+        public static Vector128<float> MinScalar(Vector128<float> x, Vector128<float> y) => MinScalar(x, y);
+        public static Vector128<float> MaxScalar(Vector128<float> x, Vector128<float> y) => MaxScalar(x, y);
         public static Vector128<float> Shuffle(Vector128<float> x, Vector128<float> y, byte order) => Shuffle(x, y, order);
         public static Vector128<float> MoveHighToLow(Vector128<float> x, Vector128<float> y) => MoveHighToLow(x, y);
         public static void StoreLow(float* p, Vector128<float> v) => StoreLow(p, v);
+        public static Vector128<float> SqrtScalar(Vector128<float> x) => SqrtScalar(x);
+        public static Vector128<float> LoadVector128(float* p) => LoadVector128(p);
+        public static void Store(float* p, Vector128<float> v) => Store(p, v);
     }
     [Intrinsic] public abstract unsafe class Sse2 : Sse
     {
@@ -319,13 +344,19 @@ namespace System.Runtime.Intrinsics.X86
         public static Vector128<long> LoadVector128(long* p) => LoadVector128(p);
         public static void Store(int* p, Vector128<int> v) => Store(p, v);
         public static int ConvertToInt32WithTruncation(Vector128<double> x) => ConvertToInt32WithTruncation(x);
+        public static void Store(byte* p, Vector128<byte> v) => Store(p, v);
+        public static Vector128<byte> PackUnsignedSaturate(Vector128<short> x, Vector128<short> y) => PackUnsignedSaturate(x, y);
         public static Vector128<int> UnpackHigh(Vector128<int> x, Vector128<int> y) => UnpackHigh(x, y);
+        [Intrinsic] public new abstract class X64 : Sse.X64 { public static long ConvertToInt64WithTruncation(Vector128<double> x) => ConvertToInt64WithTruncation(x); }
     }
     [Intrinsic] public abstract unsafe class Sse41 : Sse2
     {
         public static Vector128<long> ConvertToVector128Int64(Vector128<uint> x) => ConvertToVector128Int64(x);
         public static Vector128<long> Multiply(Vector128<int> x, Vector128<int> y) => Multiply(x, y);
+        public static Vector128<float> BlendVariable(Vector128<float> no, Vector128<float> yes, Vector128<float> mask) => BlendVariable(no, yes, mask);
     }
+    [Intrinsic] public abstract class Bmi1 : X86Base { public static uint TrailingZeroCount(uint x) => TrailingZeroCount(x); }
+    [Intrinsic] public abstract class Popcnt : X86Base { public static uint PopCount(uint x) => PopCount(x); }
     [Intrinsic] public abstract class Lzcnt : X86Base
     {
         public static uint LeadingZeroCount(uint x) => LeadingZeroCount(x);
@@ -334,6 +365,8 @@ namespace System.Runtime.Intrinsics.X86
     [Intrinsic] public abstract unsafe class Avx : Sse41
     {
         public static Vector256<long> InsertVector128(Vector256<long> x, Vector128<long> y, byte half) => InsertVector128(x, y, half);
+        public static Vector256<float> InsertVector128(Vector256<float> x, Vector128<float> y, byte half) => InsertVector128(x, y, half);
+        public static Vector256<int> ConvertToVector256Int32WithTruncation(Vector256<float> x) => ConvertToVector256Int32WithTruncation(x);
         public static Vector256<float> UnpackLow(Vector256<float> x, Vector256<float> y) => UnpackLow(x, y);
         public static Vector256<float> UnpackHigh(Vector256<float> x, Vector256<float> y) => UnpackHigh(x, y);
         public static Vector256<float> LoadVector256(float* p) => LoadVector256(p);
@@ -345,6 +378,10 @@ namespace System.Runtime.Intrinsics.X86
         public static void Store(short* p, Vector256<short> v) => Store(p, v);
         public static void Store(byte* p, Vector256<byte> v) => Store(p, v);
         public static void StoreAlignedNonTemporal(byte* p, Vector256<byte> v) => StoreAlignedNonTemporal(p, v);
+        public static Vector256<float> BlendVariable(Vector256<float> no, Vector256<float> yes, Vector256<float> mask) => BlendVariable(no, yes, mask);
+        public static Vector256<float> Blend(Vector256<float> x, Vector256<float> y, byte which) => Blend(x, y, which);
+        public static Vector256<float> Shuffle(Vector256<float> x, Vector256<float> y, byte order) => Shuffle(x, y, order);
+        public static Vector256<float> Permute2x128(Vector256<float> x, Vector256<float> y, byte order) => Permute2x128(x, y, order);
         public static Vector256<float> Reciprocal(Vector256<float> x) => Reciprocal(x);
         public static Vector256<float> ReciprocalSqrt(Vector256<float> x) => ReciprocalSqrt(x);
         public static Vector256<float> RoundToNearestInteger(Vector256<float> x) => RoundToNearestInteger(x);
@@ -352,6 +389,7 @@ namespace System.Runtime.Intrinsics.X86
     }
     [Intrinsic] public abstract unsafe class Avx2 : Avx
     {
+        public static Vector256<int> ConvertToVector256Int32(ushort* p) => ConvertToVector256Int32(p);
         public static Vector256<int> BroadcastScalarToVector256(int* p) => BroadcastScalarToVector256(p);
         public static Vector256<long> BroadcastScalarToVector256(long* p) => BroadcastScalarToVector256(p);
         public static Vector256<byte> Shuffle(Vector256<byte> x, Vector256<byte> order) => Shuffle(x, order);
@@ -369,10 +407,16 @@ namespace System.Runtime.Intrinsics.X86
         public static Vector256<long> UnpackHigh(Vector256<long> x, Vector256<long> y) => UnpackHigh(x, y);
         public static Vector256<long> Permute2x128(Vector256<long> x, Vector256<long> y, byte order) => Permute2x128(x, y, order);
         public static Vector256<long> Permute4x64(Vector256<long> x, byte order) => Permute4x64(x, order);
+        public static Vector256<int> GatherVector256(int* table, Vector256<int> index, byte scale) => GatherVector256(table, index, scale);
+        public static Vector256<float> PermuteVar8x32(Vector256<float> x, Vector256<int> order) => PermuteVar8x32(x, order);
+        public static void MaskStore(int* p, Vector256<int> mask, Vector256<int> v) => MaskStore(p, mask, v);
+        public static int MoveMask(Vector256<byte> x) => MoveMask(x);
+        public static Vector256<ushort> MultiplyHigh(Vector256<ushort> x, Vector256<ushort> y) => MultiplyHigh(x, y);
         public static Vector256<float> GatherVector256(float* table, Vector256<int> index, byte scale) => GatherVector256(table, index, scale);
     }
     [Intrinsic] public abstract unsafe class Fma : Avx
     {
+        public static Vector128<float> MultiplyAdd(Vector128<float> x, Vector128<float> y, Vector128<float> z) => MultiplyAdd(x, y, z);
         public static Vector256<float> MultiplyAdd(Vector256<float> x, Vector256<float> y, Vector256<float> z) => MultiplyAdd(x, y, z);
         public static Vector256<float> MultiplyAddNegated(Vector256<float> x, Vector256<float> y, Vector256<float> z) => MultiplyAddNegated(x, y, z);
         public static Vector256<float> MultiplySubtract(Vector256<float> x, Vector256<float> y, Vector256<float> z) => MultiplySubtract(x, y, z);

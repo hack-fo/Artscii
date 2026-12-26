@@ -5,6 +5,7 @@
 // A comparison gives a mask; sel(mask, yes, no) picks. The scalar twins (sin1, exp1 ...) are for frame().
 global using f8 = System.Runtime.Intrinsics.Vector256<float>;
 global using i8 = System.Runtime.Intrinsics.Vector256<int>;
+global using f4 = System.Runtime.Intrinsics.Vector128<float>;
 global using static Vec;
 
 using System.Runtime.CompilerServices;
@@ -15,7 +16,7 @@ struct v3 { public f8 x, y, z; }
 
 static unsafe class Vec
 {
-    const MethodImplOptions INLINE = MethodImplOptions.AggressiveInlining;
+    const MethodImplOptions INLINE = MethodImplOptions.AggressiveInlining, ONCE = MethodImplOptions.NoInlining;
     public const float PI = 3.14159265f, TAU = 6.28318531f;
 
     [MethodImpl(INLINE)] public static f8 F(float a) => Vector256.Create(a);
@@ -39,7 +40,7 @@ static unsafe class Vec
     [MethodImpl(INLINE)] public static f8 both(f8 a, f8 b) => a & b;
     [MethodImpl(INLINE)] public static f8 either(f8 a, f8 b) => a | b;
     [MethodImpl(INLINE)] public static f8 but(f8 a, f8 b) => a & ~b;                                            // a and not b
-    [MethodImpl(INLINE)] public static f8 sel(f8 m, f8 yes, f8 no) => Vector256.ConditionalSelect(m, yes, no);
+    [MethodImpl(INLINE)] public static f8 sel(f8 m, f8 yes, f8 no) => Avx.BlendVariable(no, yes, m);
     [MethodImpl(INLINE)] public static uint any(f8 m) => m.ExtractMostSignificantBits();                        // 0: nobody
     [MethodImpl(INLINE)] public static f8 keep(f8 m, f8 a) => m & a;                                            // a, or 0 where the mask is off
 
@@ -47,7 +48,7 @@ static unsafe class Vec
     [MethodImpl(INLINE)] public static f8 smooth(f8 a, f8 b, f8 x) { f8 t = clamp01((x - a) / (b - a)); return t * t * (F(3) - t * 2f); }
 
     // sin and cos to about 1e-6 for |x| < 10000
-    [MethodImpl(INLINE)] public static f8 vsin(f8 x)
+    [MethodImpl(ONCE)] public static f8 vsin(f8 x)
     {
         f8 n = vround(x * (1 / PI));
         x = Fma.MultiplyAddNegated(n, F(3.140625f), x);
@@ -57,7 +58,7 @@ static unsafe class Vec
     }
     [MethodImpl(INLINE)] public static f8 vcos(f8 x) => vsin(x + F(PI / 2));
 
-    [MethodImpl(INLINE)] public static f8 vexp(f8 x)                                                            // to about 3e-6
+    [MethodImpl(ONCE)] public static f8 vexp(f8 x)                                                            // to about 3e-6
     {
         x = vmin(vmax(x * 1.44269504f, F(-126)), F(126));
         f8 n = vfloor(x), f = x - n;
@@ -72,9 +73,9 @@ static unsafe class Vec
         f8 p = mad(mad(mad(mad(mad(F(-3.4436006e-2f), m, F(3.1821337e-1f)), m, F(-1.2315303f)), m, F(2.5988452f)), m, F(-3.3241990f)), m, F(3.1157899f));
         return mad(p, m - F(1), e) * .693147181f;
     }
-    [MethodImpl(INLINE)] public static f8 vpow(f8 a, f8 b) => keep(gt(a, f8.Zero), vexp(vlog(a) * b));
+    [MethodImpl(ONCE)] public static f8 vpow(f8 a, f8 b) => keep(gt(a, f8.Zero), vexp(vlog(a) * b));
 
-    [MethodImpl(INLINE)] public static f8 vatan2(f8 y, f8 x)                                                    // to about 1e-4
+    [MethodImpl(ONCE)] public static f8 vatan2(f8 y, f8 x)                                                    // to about 1e-4
     {
         f8 ax = vabs(x), ay = vabs(y), a = vmin(ax, ay) / vmax(vmax(ax, ay), F(1e-20f)), s = a * a;
         f8 r = mad(mad(mad(F(-.0464964749f), s, F(.15931422f)), s, F(-.327622764f)) * s, a, a);
@@ -82,10 +83,10 @@ static unsafe class Vec
         r = sel(lt(x, f8.Zero), F(PI) - r, r);
         return r | (y & F(-0f));
     }
-    [MethodImpl(INLINE)] public static f8 vasin(f8 x) => vatan2(x, vsqrt(F(1) - x * x));
+    [MethodImpl(ONCE)] public static f8 vasin(f8 x) => vatan2(x, vsqrt(F(1) - x * x));
 
     // a number 0..1 that belongs to a pair of whole numbers, and smooth noise made of them
-    [MethodImpl(INLINE)] public static f8 hash(f8 a, f8 b)
+    [MethodImpl(ONCE)] public static f8 hash(f8 a, f8 b)
     {
         i8 h = Avx.ConvertToVector256Int32(a) * 0x27d4eb2d + Avx.ConvertToVector256Int32(b) * 0x165667b1;
         h = (h ^ (h >>> 15)) * 0x2c1b3c6d;
@@ -118,17 +119,17 @@ static unsafe class Vec
         return V(Avx2.GatherVector256(table, j, 4), Avx2.GatherVector256(table + 1, j, 4), Avx2.GatherVector256(table + 2, j, 4));
     }
 
-    // one number at a time, for frame()
-    public static float sin1(float x) => vsin(F(x)).ToScalar();
-    public static float cos1(float x) => vcos(F(x)).ToScalar();
-    public static float exp1(float x) => vexp(F(x)).ToScalar();
-    public static float pow1(float a, float b) => vpow(F(a), F(b)).ToScalar();
-    public static float atan1(float y, float x) => vatan2(F(y), F(x)).ToScalar();
-    public static float sqrt1(float x) => vsqrt(F(x)).ToScalar();
-    public static float floor1(float x) => vfloor(F(x)).ToScalar();
-    public static float min1(float a, float b) => a < b ? a : b;
-    public static float max1(float a, float b) => a > b ? a : b;
+    // one number at a time, for frame(): one copy each, small is better than fast there
+    [MethodImpl(ONCE)] public static float sin1(float x) => vsin(F(x)).ToScalar();
+    [MethodImpl(ONCE)] public static float cos1(float x) => sin1(x + PI / 2);
+    [MethodImpl(ONCE)] public static float exp1(float x) => vexp(F(x)).ToScalar();
+    [MethodImpl(ONCE)] public static float pow1(float a, float b) => vpow(F(a), F(b)).ToScalar();
+    [MethodImpl(ONCE)] public static float atan1(float y, float x) => vatan2(F(y), F(x)).ToScalar();
+    [MethodImpl(INLINE)] public static float sqrt1(float x) => Sse.SqrtScalar(Vector128.CreateScalarUnsafe(x)).ToScalar();
+    [MethodImpl(INLINE)] public static float floor1(float x) => vfloor(F(x)).ToScalar();
+    [MethodImpl(INLINE)] public static float min1(float a, float b) => Sse.MinScalar(Vector128.CreateScalarUnsafe(a), Vector128.CreateScalarUnsafe(b)).ToScalar();
+    [MethodImpl(INLINE)] public static float max1(float a, float b) => Sse.MaxScalar(Vector128.CreateScalarUnsafe(a), Vector128.CreateScalarUnsafe(b)).ToScalar();
     public static float mix1(float a, float b, float k) => a + (b - a) * k;
-    public static float smooth1(float a, float b, float x) { x = max1(0, min1(1, (x - a) / (b - a))); return x * x * (3 - 2 * x); }
-    public static float hash1(float a, float b) => hash(F(a), F(b)).ToScalar();
+    [MethodImpl(ONCE)] public static float smooth1(float a, float b, float x) { x = max1(0, min1(1, (x - a) / (b - a))); return x * x * (3 - 2 * x); }
+    [MethodImpl(ONCE)] public static float hash1(float a, float b) => hash(F(a), F(b)).ToScalar();
 }

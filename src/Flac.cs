@@ -16,6 +16,7 @@ static unsafe partial class Decode
     // A guess is a row of pairs, left and right: by how many bits the sum is moved, 36 weights with the one for the newest
     // sample first, and how many bits were left out at the bottom.
     const int WEIGHTS = 2, WASTE = 74, GUESS = 76;
+    struct Guesses { public fixed long at[2 * GUESS]; }
 
     struct Flac { public byte* file; public nint bytes, start; public float* pcm; public long total, block; public int bits; }
 
@@ -33,7 +34,7 @@ static unsafe partial class Decode
         }
         return c;
     }
-    static void crc_table()
+    [MethodImpl(INLINE)] static void crc_table()
     {
         if (crc != null) return;
         crc = (ushort*)mem(8 * 256 * 2);
@@ -110,9 +111,10 @@ static unsafe partial class Decode
     [MethodImpl(INLINE)] static Vector128<long> times(Vector128<long> x, long* w) => Sse41.Multiply(x.AsInt32(), Sse2.LoadVector128(w).AsInt32());
     [MethodImpl(INLINE)] static Vector256<long> times(Vector256<long> x, long* w) => Avx2.Multiply(x.AsInt32(), Avx.LoadVector256((int*)w));
 
+    struct Sums { public fixed long at[4 * 20]; }
     static void predict(int* s, int n, long* g, int pairs)
     {
-        long* room = stackalloc long[4 * 20], sum = (long*)((nint)room + 31 & ~31), w = g + WEIGHTS;
+        Sums room; long* sum = (long*)((nint)(&room) + 31 & ~31), w = g + WEIGHTS;
         for (int i = 0; i < 4 * (pairs + 1); i++) sum[i] = 0;
         Vector128<long> next = Vector128<long>.Zero;                        // the sum for the next sample
         Vector128<ulong> shift = Sse2.LoadVector128(g).AsUInt64();
@@ -136,13 +138,13 @@ static unsafe partial class Decode
 
     // ---- one frame ---------------------------------------------------------------------------------------------------
     static int sign_last(int v) => v << 1 ^ v >> 31;                        // 0 -1 1 -2 2 -> 0 1 2 3 4
-    static int get_signed(Bits* b, int n) => n != 0 ? (int)(get(b, n) << (32 - n)) >> (32 - n) : 0;
+    [MethodImpl(ONCE)] static int get_signed(Bits* b, int n) => n != 0 ? (int)(get(b, n) << (32 - n)) >> (32 - n) : 0;
 
     // One channel of a frame: the first samples as they are, then how far each one is from its guess. `g` is its place
     // in the guesses for predict(). step = 0: nobody wants to hear it, only find its end.
     static bool channel(Bits* b, int* s, int step, int n, int bits, long* g, int* most)
     {
-        System.ReadOnlySpan<sbyte> simple = [1, 0, 0, 0, 2, -1, 0, 0, 3, -3, 1, 0, 4, -6, 4, -1];
+        sbyte* simple = Table<sbyte>([1, 0, 0, 0, 2, -1, 0, 0, 3, -3, 1, 0, 4, -6, 4, -1]);
         int kind = (int)get(b, 8), order, first, waste = 0, i;
         if ((kind & 1) != 0) do waste++; while (get(b, 1) == 0 && waste < bits);        // the lowest bits are all 0 and left out
         kind >>= 1;
@@ -185,10 +187,11 @@ static unsafe partial class Decode
     }
 
     // Whole numbers, left right left right.., become floats, and what two channels have in common two channels again.
+    [MethodImpl(INLINE)]
     static void finish(int* s, int n, int mode, long* waste, float scale)
     {
         i8 lost = Vector256.Create((int)waste[0], (int)waste[1], (int)waste[0], (int)waste[1], (int)waste[0], (int)waste[1], (int)waste[0], (int)waste[1]);
-        int* last = stackalloc int[8];
+        i8 room; int* last = (int*)&room;
         for (; n > 0; n -= 4, s += 8)
         {
             int* p = s;
@@ -229,7 +232,7 @@ static unsafe partial class Decode
 
         int nowhere, most = 1, channels = mode < 8 ? mode + 1 : 2;
         int* to = want < 0 ? &nowhere : (int*)f->pcm + 2 * want;
-        long* g = stackalloc long[2 * GUESS];                               // the second one for what is not heard
+        Guesses room; long* g = (long*)&room;                               // the second one for what is not heard
         zero(g, 2 * GUESS * 8);
         bool good = true;
         for (int c = 0; c < channels && good; c++)
@@ -255,7 +258,7 @@ static unsafe partial class Decode
         Flac* f = (Flac*)ctx;
         nint at = f->start + (nint)i * PIECE, end = (nint)least(at + PIECE, f->bytes), size;
         long want = -1;
-        long* spot = stackalloc long[2];
+        Vector128<long> two; long* spot = (long*)&two;
         for (; at < end; at += size != 0 ? size : 1)
         {
             size = want < 0 ? 0 : frame(f, at, want, spot);
@@ -268,7 +271,7 @@ static unsafe partial class Decode
     {
         Flac f = default;
         nint at = 4;
-        long* spot = stackalloc long[2];
+        Vector128<long> two; long* spot = (long*)&two;
         f.file = file; f.bytes = bytes;
         if ((file[4] & 127) != 0) return false;                             // the first box is always the one with the numbers
         f.block = file[10] << 8 | file[11];

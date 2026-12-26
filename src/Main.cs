@@ -1,8 +1,10 @@
 // Main.cs - the show: which scene when, the clock of the music, the picture rate in the corner, the test switches.
 // Knows nothing about Windows or Linux; those are Windows.cs and Linux.cs. Follows main.c of the C version.
+using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.X86;
 using System.Threading;
+using static Engine;
 
 #pragma warning disable CS0414              // a few switches only mean something on Windows
 
@@ -11,12 +13,8 @@ static unsafe partial class Demo
     static int hud, want_window, want_gdi, want_mute, threads, song_rate, width, height;
     static int quit, paused, sound_order;
     static byte* own_song;                          // a file given on the command line
-    static Scene* scene_list;
-    static int scene_count;
-    static float* step_ms;                          // engine: milliseconds of the last picture: scene, choosing, setting
 
     static double floor_(double x) { double n = (long)x; return n > x ? n - 1 : n; }
-    static double wrap(double x, double len) => len > 0 ? x - floor_(x / len) * len : x;
     static double abs_(double x) => x < 0 ? -x : x;
 
     // ---- small text ---------------------------------------------------------------------------------------------
@@ -25,8 +23,9 @@ static unsafe partial class Demo
 
     static byte* num(byte* p, double v, int digits, int decimals)       // right-aligned to `digits` before the point
     {
-        byte* t = stackalloc byte[24];
-        int n = 0, unit = decimals == 2 ? 100 : decimals != 0 ? 10 : 1;
+        Pad room; byte* t = (byte*)&room;
+        int n = 0, unit = 1;
+        for (int d = 0; d < decimals; d++) unit *= 10;
         if (v < 0) v = 0;
         if (v > 1e8) v = 1e8;
         long u = (long)(v * unit + .5);
@@ -55,37 +54,36 @@ static unsafe partial class Demo
     }
 
     // ---- which scene --------------------------------------------------------------------------------------------
-    static Scene* scene_at(double bar, float* k, int* index, double* start)
-    {
-        double all = 0, at = 0;
-        for (int j = 0; j < scene_count; j++) all += scene_list[j].bars;
-        double x = wrap(bar, all);
-        int i = 0;
-        while (i < scene_count - 1 && x >= at + scene_list[i].bars) at += scene_list[i++].bars;
-        *k = (float)((x - at) / scene_list[i].bars);
-        *index = i;
-        *start = bar - (x - at);
-        return scene_list + i;
-    }
-
+    // The bars of the show are counted through: the music begins again after its last second, the show goes on.
     static double bar_at(double t) { Beat b; music_at(t, &b); return b.bar; }
+    static double round_() => floor_(bar_at(music_length() - .01) + 1);         // how many bars the music has
 
-    static double time_of(double bar)                                   // the bars only ever grow: halve until found
+    static Act* act_at(double bar, double* start)
     {
-        double a = 0, b = music_length();
-        while (b - a > 1e-4) { double m = (a + b) / 2; if (bar_at(m) < bar) a = m; else b = m; }
-        return b;
+        double all = 0;
+        for (int i = 0; i < acts; i++) all += plan[i].bars;
+        double at = floor_(bar / all) * all;
+        Act* p = plan;
+        while (p < plan + acts - 1 && bar >= at + p->bars) at += p++->bars;
+        *start = at;
+        return p;
     }
 
-    static double jump(double t, int by)                                // where the scene before or after this one starts
+    [MethodImpl(INLINE)] static double time_of(double bar)                                   // the bars only ever grow: halve until found
     {
-        float k; int i; double start, len = music_length();
-        t = wrap(t, len);
-        Scene* s = scene_at(bar_at(t), &k, &i, &start);
-        if (by > 0) start += s->bars;
-        else if (k * s->bars < 1) scene_at(start - .5, &k, &i, &start); // right after the start: the one before
-        if (start < 0) scene_at(bar_at(len - .01), &k, &i, &start);
-        return start >= bar_at(len - .01) ? 0 : time_of(start);
+        double len = music_length(), all = round_(), n = floor_(bar / all), a = 0, b = len;
+        bar -= n * all;
+        while (b - a > 1e-4) { double m = (a + b) / 2; if (bar_at(m) < bar) a = m; else b = m; }
+        return n * len + b;
+    }
+
+    static double jump(double t, int by)                                // where the act before or after this one starts
+    {
+        double start, len = music_length(), n = floor_(t / len), bar = n * round_() + bar_at(t - n * len);
+        Act* p = act_at(bar, &start);
+        if (by > 0) start += p->bars;
+        else if (bar - start < 1) act_at(start - .5, &start);           // right after the start: the one before
+        return start < 0 ? 0 : time_of(start);
     }
 
     // ---- clock --------------------------------------------------------------------------------------------------
@@ -95,10 +93,11 @@ static unsafe partial class Demo
     static int running;
 
     static void clock_set(double song, int run) { frozen = song; shift = song - now(); Volatile.Write(ref running, run); }
+    [MethodImpl(INLINE)]
     static void clock_heard(double song, double when)
     {
         double off = song - when - shift;
-        shift += abs_(off) > .06 ? off : off * .03;
+        shift += abs_(off) > .06 ? off : off * .015;
     }
     static double clock_at(double when) => Volatile.Read(ref running) != 0 ? shift + when : frozen;
 
@@ -115,10 +114,11 @@ static unsafe partial class Demo
 
     // ---- a song from a file -------------------------------------------------------------------------------------
     static int card_rate;                           // what the sound card runs at, 0 = not known yet
-    static float* song, song_before;                // the samples of this one and the one before
+    static Song* song_before;                       // the one that played before this one
+    static float song_ms;                           // milliseconds listen() took
     static byte* no_song => Text("Cannot play this file. FLAC up to 24 bits, MP3 or WAV.\n"u8);
 
-    static int song_load(byte* path)                // decodes, looks for the beat; returns the rate, 0 = cannot read it
+    [MethodImpl(INLINE)] static int song_load(byte* path)                // decodes, looks for the beat; returns the rate, 0 = cannot play it
     {
         float* s = null;
         long frames = 0;
@@ -127,15 +127,17 @@ static unsafe partial class Demo
         byte* file = file_load(path, &bytes);
         bool ok = file != null && Decode.decode(file, bytes, &s, &frames, &rate) && frames > rate;      // shorter than a second is no song
         give(file);
-        if (ok && card_rate != 0 && card_rate != rate)              // then the system has nothing left to convert
+        double from = now();
+        Song* song = ok ? Song.analyse(s, frames, rate) : null;     // before the change of the rate: the same show on every computer
+        song_ms = (float)((now() - from) * 1000);
+        if (song == null) { give(s); return 0; }
+        if (card_rate != 0 && card_rate != rate)                    // then the system has nothing left to convert
         {
             float* same = Decode.resample(s, &frames, rate, card_rate);
             if (same != null) { give(s); s = same; rate = card_rate; }
         }
-        if (!ok) { give(s); return 0; }
-        Song.analyse(s, frames, rate);
-        song_before = song;
-        song = s;
+        song_before = Song.own;
+        Song.play(song, s, frames, rate);
         return rate;
     }
 
@@ -180,29 +182,21 @@ static unsafe partial class Demo
     }
 
     // ---- picture rate -------------------------------------------------------------------------------------------
-    // Letters of 3 x 5 dots, 15 bits each: digits, A to Z, point.
-    static System.ReadOnlySpan<ushort> dots => [
-        0x7b6f, 0x2c97, 0x73e7, 0x72cf, 0x5bc9, 0x79cf, 0x79ef, 0x7292, 0x7bef, 0x7bcf,
-        0x2bed, 0x6bae, 0x3923, 0x6b6e, 0x79a7, 0x79a4, 0x396b, 0x5bed, 0x7497, 0x126a, 0x5bad, 0x4927, 0x5fed,
-        0x6b6d, 0x2b6a, 0x6ba4, 0x2b73, 0x6bad, 0x388e, 0x7492, 0x5b6f, 0x5b6a, 0x5bfd, 0x5aad, 0x5a92, 0x72a7, 0x0002];
-
     static void letters(uint* bgra, int pitch, int line, byte* s)
     {
-        int dot = (width < height ? width : height) / 300, n = 0;
+        int dot = (width < height ? width : height) / 450, n = 0, accent;
         if (dot < 1) dot = 1;
         while (s[n] != 0) n++;
-        int wide = (n * 4 + 1) * dot;
-        if (wide > width || (line + 1) * 7 * dot > height) return;
-        for (int y = 0; y < 7 * dot; y++)
+        int wide = (n * 6 + 1) * dot;
+        if (wide > width || (line + 1) * 8 * dot > height) return;
+        for (int y = 0; y < 8 * dot; y++)
         {
-            uint* row = bgra + (nint)(line * 7 * dot + y) * pitch;
+            uint* row = bgra + (nint)(line * 8 * dot + y) * pitch;
             int v = y / dot - 1;
             for (int x = 0; x < wide; x++)
             {
-                int u = x / dot - 1, c = u < 0 ? ' ' : s[u / 4], on = 0;
-                int g = c >= '0' && c <= '9' ? c - '0' : c >= 'A' && c <= 'Z' ? c - 'A' + 10 : c >= 'a' && c <= 'z' ? c - 'a' + 10 : c == '.' ? 36 : -1;
-                if (g >= 0 && u >= 0 && u % 4 < 3 && v >= 0 && v < 5) on = dots[g] >> (14 - v * 3 - u % 4) & 1;
-                row[x] = on != 0 ? 0xffffc0ff : 0xff000000;
+                int u = x / dot - 1;
+                row[x] = u >= 0 && u % 6 < 5 && v >= 0 && v < 6 && (text_dots(s[u / 6] - ' ', &accent) >> (29 - v * 5 - u % 6) & 1) != 0 ? 0xffffc0ff : 0xff000000;
             }
         }
     }
@@ -239,17 +233,16 @@ static unsafe partial class Demo
     }
 
     // ---- drawing ------------------------------------------------------------------------------------------------
-    static void show_init()
+    [MethodImpl(INLINE)] static void show_init()
     {
-        step_ms = (float*)mem(3 * 4);
         gap = (float*)mem(KEEP * 4);
         draw = (float*)mem(KEEP * 4);
         hud_text = (byte*)mem(3 * 64);
         scenes();
-        for (int i = 0; i < scene_count; i++) if (scene_list[i].init != null) scene_list[i].init();
+        engine_first();
     }
 
-    static void show_size(int w, int h)
+    [MethodImpl(INLINE)] static void show_size(int w, int h)
     {
         mem_part(1);
         engine_init(width = w, height = h);
@@ -259,9 +252,13 @@ static unsafe partial class Demo
     static Scene* picture(double t, uint* bgra, int pitch)
     {
         Beat b;
-        int i; double start;
-        music_at(wrap(t, music_length()), &b);
-        Scene* s = scene_at(b.bar, &b.k, &i, &start);
+        double start, len = music_length(), n = floor_(t / len);
+        music_at(t - n * len, &b);
+        double bar = n * round_() + b.bar;
+        Act* p = act_at(bar, &start);
+        Scene* s = scene_list + p->scene;
+        b.k = (float)((p->from + bar - start) / s->bars);
+        engine_turned = p->turned;
         engine_draw(&b, s, bgra, pitch);
         return s;
     }
@@ -274,26 +271,30 @@ static unsafe partial class Demo
         if (hud != 0) rate_display(bgra, pitch, s->name);
     }
 
-    // ---- test switches ------------------------------------------------------------------------------------------
+#if !SMALLEST
+    // ---- test switches: not in the packed program ---------------------------------------------------------------
     // --bench: every scene for the same time, as fast as it goes. "least" is the number to compare on a busy machine.
     static int bench(double seconds)
     {
         uint* bgra = (uint*)mem((nint)width * height * 4);
         byte* report = (byte*)mem(8192), p = report;
-        double bar = 0;
+        double bar = 0, all = 0;
+        for (int i = 0; i < acts; i++) all += plan[i].bars;
         p = num(p, width, 0, 0); p = put(p, " x "u8); p = num(p, height, 0, 0); p = put(p, ", "u8); p = num(p, threads, 0, 0);
         p = put(p, " threads. Milliseconds for one picture:\n"u8);
-        p = put(p, "                   least average   worst |  scene  choose     set | pictures/s\n"u8);
+        p = put(p, "  bar              least average   worst |  scene  choose     set | pictures/s\n"u8);
         double all_sum = 0, all_worst = 0; int all_n = 0;
         double* step = stackalloc double[3];
 #if FULL                                                                        // the small build has nothing that could be measured
         long made = System.GC.GetTotalAllocatedBytes(true); int cleaned = System.GC.CollectionCount(0);
 #endif
-        for (int i = 0; i < scene_count; bar += scene_list[i++].bars)
+        for (int i = 0; i < acts; bar += plan[i++].bars)
         {
+            Scene* s = scene_list + plan[i].scene;
+            if (plan[i].bars == 0) continue;
             double sum = 0, least = 1e9, worst = 0;
             step[0] = step[1] = step[2] = 0;
-            double from = time_of(bar), secs = time_of(bar + scene_list[i].bars) - from, until = now() + seconds / scene_count;
+            double from = time_of(bar), secs = time_of(bar + plan[i].bars) - from, until = now() + seconds * plan[i].bars / all;
             int n = 0;
             for (double t = 0; now() < until || n < 8; n++)
             {
@@ -309,9 +310,10 @@ static unsafe partial class Demo
                 for (int j = 0; j < 3; j++) step[j] += step_ms[j];
             }
             n -= 3;
+            p = num(p, bar, 5, 0); p = put(p, "  "u8);
             byte* line = p;
-            p = put(p, scene_list[i].name);
-            while (p - line < 16) *p++ = (byte)' ';
+            p = put(p, s->name);
+            while (p - line < 9) *p++ = (byte)' ';
             p = num(p, least, 5, 2); p = num(p, sum / n, 5, 2); p = num(p, worst, 5, 2);
             p = put(p, " |"u8);
             for (int j = 0; j < 3; j++) p = num(p, step[j] / n, 5, 2);
@@ -366,27 +368,65 @@ static unsafe partial class Demo
         return file_save(file, h, (nint)bytes + 44);
     }
 
+    // --listen: what the program hears in the song, as JSON. Beats, first beats of the bars and beginnings of the parts in seconds,
+    // drops (the strongest first), how sure it is of beats and bars (.5 and more: it builds on them), milliseconds it took.
+    static byte* list(byte* p, System.ReadOnlySpan<byte> name, int n)
+    {
+        Heard* h = &Song.own->heard;
+        int kind = name[0], k = 0;
+        p = put(p, name); p = put(p, "\": ["u8);
+        for (int i = 0; i < n; i++)
+        {
+            int j = kind != 'd' ? i : i == 0 ? h->best : i <= h->best ? i - 1 : i;      // the best one, then the others
+            if (kind == 'd' && h->part[j].kind != Listen.DROP) continue;
+            if (k++ != 0) p = put(p, ", "u8);
+            p = num(p, name[1] == 'e' ? h->beat[j] : kind == 'b' ? h->bar[j] : h->bar[h->part[j].bar], 0, 3);
+        }
+        return put(p, "], \""u8);
+    }
+    static int listened()
+    {
+        Heard* h = &Song.own->heard;
+        byte* text = (byte*)mem((nint)(h->beats + h->bars + 2 * h->parts) * 12 + 256), p = put(text, "{\""u8);
+        p = list(p, "beats"u8, h->beats); p = list(p, "bars"u8, h->bars); p = list(p, "parts"u8, h->parts); p = list(p, "drops"u8, h->parts);
+        p = put(p, "sure\": {\"beat\": "u8); p = num(p, h->beat_sure, 0, 3); p = put(p, ", \"bar\": "u8); p = num(p, h->bar_sure, 0, 3);
+        p = put(p, "}, \"ms\": "u8); p = num(p, song_ms, 0, 1); put(p, "}\n"u8);
+        say(text);
+        return 0;
+    }
+#endif
+
     // The switches. Returns the exit code, or -1 = none that ends here: open the window.
     static int app_main(int argc, byte** argv)
     {
+        byte* title = Text(TITLE_TEXT), sign = Text(SIGN_TEXT);
+#if !SMALLEST
         byte* shot_file = null, wav_file = null;
         double shot_t = 0, bench_s = 0;
         int w = 1080, h = 1920;
+        bool listen_only = false;
+#endif
         for (int i = 1; i < argc; i++)
         {
 #if TEST
             if (same(argv[i], "--test"u8)) break;
 #endif
             byte* a = argv[i], v = i + 1 < argc ? argv[i + 1] : Text(""u8);
+#if !SMALLEST
             if (same(a, "--shot"u8) && i + 2 < argc) { shot_t = number(&v); shot_file = argv[i + 2]; i += 2; }
             else if (same(a, "--bench"u8)) { bench_s = number(&v); if (bench_s > 0) i++; else bench_s = 10; }
             else if (same(a, "--wav"u8) && *v != 0) { wav_file = v; i++; }
+            else if (same(a, "--listen"u8) && *v != 0) { own_song = v; listen_only = true; i++; }
             else if (same(a, "--size"u8) && *v != 0) { w = (int)number(&v); if (*v != 0) v++; h = (int)number(&v); i++; }
-            else if (same(a, "--threads"u8) && *v != 0) { threads = (int)number(&v); i++; }
+            else
+#endif
+            if (same(a, "--threads"u8) && *v != 0) { threads = (int)number(&v); i++; }
             else if (same(a, "--window"u8)) want_window = 1;
             else if (same(a, "--gdi"u8)) want_gdi = 1;
             else if (same(a, "--mute"u8)) want_mute = 1;
             else if (same(a, "--rate"u8)) hud = 1;
+            else if (same(a, "--title"u8)) { title = v; i++; }
+            else if (same(a, "--sign"u8)) { sign = v; i++; }
             else if (a[0] != '-' || a[1] != '-') own_song = a;
             else
             {
@@ -394,19 +434,28 @@ static unsafe partial class Demo
                     artscii [song]            the show, full screen, with the song you give it (FLAC, MP3, WAV) or its own
                       --window                in a window
                       --rate                  with the picture rate (key F)
+                      --title TEXT            first the text in large letters, | ends a line
+                      --sign TEXT             the text small in the lower right corner
                       --mute                  without sound
                       --threads N             number of threads
-                      --shot SECOND FILE.bmp  one picture into a file
-                      --bench [SECONDS]       how fast is it here?
-                      --wav FILE.wav          the music into a file
-                      --size WxH              size for --shot and --bench
                     Keys: Esc end, F picture rate, W window or full screen, space pause, left and right other scenes
 
                     """u8));
+#if !SMALLEST
+                say(Text("""
+                      --shot SECOND FILE.bmp  one picture into a file
+                      --bench [SECONDS]       how fast is it here?
+                      --wav FILE.wav          the music into a file
+                      --listen SONG           what the program hears in the song, as JSON
+                      --size WxH              size for --shot and --bench
+
+                    """u8));
+#endif
                 return 1;
             }
         }
-        if (w < 64 || h < 64 || w > 8192 || h > 8192) { w = 1080; h = 1920; }
+        text_read(text_title, TITLE_MAX, title);
+        text_read(text_sign, SIGN_MAX, sign);
         if (threads < 1) threads = cores();
         if (threads > 32) threads = 32;                                 // more only stand in each other's way
         pool_init(threads);
@@ -416,11 +465,17 @@ static unsafe partial class Demo
 #if TEST
         if (argc > 2 && same(argv[1], "--test"u8)) return Test.run(argc - 2, argv + 2);
 #endif
-        if (wav_file == null && shot_file == null && bench_s == 0) return -1;
+#if !SMALLEST
+        if (wav_file == null && shot_file == null && bench_s == 0 && !listen_only) return -1;
+        if (w < 64 || h < 64 || w > 8192 || h > 8192) { w = 1080; h = 1920; }
         if (own_song != null && (song_rate = song_load(own_song)) == 0) { say(no_song); return 1; }
+        if (listen_only) return listened();
         if (wav_file != null) return wav(wav_file);
         show_init();
         show_size(w, h);
         return shot_file != null ? shot(shot_t, shot_file) : bench(bench_s);
+#else
+        return -1;
+#endif
     }
 }

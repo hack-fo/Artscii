@@ -1,4 +1,5 @@
-# Builds artscii.exe on a real Windows, small and full, lets it run there and keeps programs, pictures and times.
+# Builds artscii.exe on a real Windows: packed, the same not packed, with the test switches, with the .NET library inside. Lets them
+# run there and keeps programs, pictures and times.
 name: C# version
 on: [push, workflow_dispatch]
 permissions:
@@ -17,54 +18,76 @@ jobs:
         shell: cmd
         run: |
           call build.bat || exit /b 1
+          mkdir result
+          copy out\artscii.exe result\artscii.exe
+          copy out\artscii-plain.exe result\artscii-plain.exe
+          set PACK=0
+          call build.bat || exit /b 1
+          copy out\artscii.exe result\artscii-test.exe
+          rem the program with the test switches once more, packed: does the packed one draw and play the same?
+          dotnet out\press\press.dll out\artscii.exe result\artscii-test-packed.exe -v || exit /b 1
           call build.bat full || exit /b 1
+          copy out\full\artscii.exe result\artscii-full.exe
 
       # A window program does not make the shell wait and has no console: Start-Process waits and catches the text.
-      - name: Pictures and times
+      - name: Pictures, music, songs, times
         shell: pwsh
         run: |
-          New-Item -ItemType Directory result | Out-Null
-          foreach ($kind in 'small', 'full') {
-            $exe = if ($kind -eq 'small') { 'out\artscii.exe' } else { 'out\full\artscii.exe' }
-            Copy-Item $exe "result\artscii-$kind.exe"
+          mkdir work | Out-Null
+          foreach ($kind in 'test', 'test-packed', 'full') {
             foreach ($run in @(
-                @('shot', '--shot 1 result\shot-KIND.bmp'),
-                @('wide', '--size 1920x1080 --shot 1 result\wide-KIND.bmp'),
-                @('track', '--wav track-KIND.wav'),                         # the own track; then the same file as somebody's own song
-                @('song', '--wav song-KIND.wav track-KIND.wav'),
-                @('song-shot', '--shot 20 result\song-shot-KIND.bmp track-KIND.wav'),
+                @('cube', '--shot 12 work\cube-KIND.bmp'),
+                @('tower', '--shot 46.4 work\tower-KIND.bmp'),
+                @('flower', '--size 1920x1080 --shot 75 work\flower-KIND.bmp'),
+                @('mirrors', '--size 1920x1080 --shot 80 work\mirrors-KIND.bmp --title TEXT --sign windows'),
+                @('track', '--wav work\track-KIND.wav'),                     # the own track; then the same file as somebody's own song
+                @('listen', '--listen work\track-KIND.wav'),
+                @('song', '--shot 20 work\song-KIND.bmp work\track-KIND.wav'),
                 @('bench', '--bench 10'),
                 @('bench-1-thread', '--bench 10 --threads 1'))) {
-              $p = Start-Process $exe $run[1].Replace('KIND', $kind) -Wait -PassThru -RedirectStandardOutput "result\$($run[0])-$kind.txt"
+              if ($kind -eq 'test-packed' -and $run[0] -like 'bench*') { continue }
+              $p = Start-Process "result\artscii-$kind.exe" $run[1].Replace('KIND', $kind) -Wait -PassThru -RedirectStandardOutput "result\$($run[0])-$kind.txt"
               Write-Host "$kind $($run[0]): exit code $($p.ExitCode)"
-              Get-Content "result\$($run[0])-$kind.txt"
+              if ($run[0] -ne 'listen') { Get-Content "result\$($run[0])-$kind.txt" }
               if ($p.ExitCode -ne 0) { exit 1 }
             }
+            # the same samples as on every other machine: docs/MUSIC.md
+            if ((Get-FileHash "work\track-$kind.wav").Hash -ne 'EA0443A5B779BAE0A28020AEB557783D3ED5C3C977ACE755527C5EBA518E7DA5') { Write-Host "$kind`: the own track is not the same as elsewhere"; exit 1 }
+            $heard = Get-Content "result\listen-$kind.txt" | ConvertFrom-Json
+            Write-Host "$kind heard $($heard.beats.Count) beats, $($heard.bars.Count) bars, $($heard.parts.Count) parts, drops at $($heard.drops)"
+            if ($heard.beats.Count -ne 352 -or $heard.bars.Count -ne 88) { Write-Host 'not the beats of the own track'; exit 1 }
           }
-          foreach ($file in 'result\shot-KIND.bmp', 'result\wide-KIND.bmp', 'result\song-shot-KIND.bmp', 'track-KIND.wav', 'song-KIND.wav') {
-            if ((Get-FileHash $file.Replace('KIND', 'small')).Hash -ne (Get-FileHash $file.Replace('KIND', 'full')).Hash) { Write-Host "$file is not the same in both builds"; exit 1 }
+          foreach ($file in 'cube', 'tower', 'flower', 'mirrors', 'song') {
+            $one = (Get-FileHash "work\$file-test.bmp").Hash
+            foreach ($kind in 'test-packed', 'full') { if ((Get-FileHash "work\$file-$kind.bmp").Hash -ne $one) { Write-Host "$file is not the same in $kind"; exit 1 } }
+            Copy-Item "work\$file-test.bmp" "result\$file.bmp"
           }
-          # and the same samples as on every other machine
-          if ((Get-FileHash track-small.wav).Hash -ne 'EA0443A5B779BAE0A28020AEB557783D3ED5C3C977ACE755527C5EBA518E7DA5') { Write-Host 'the own track is not the same as elsewhere'; exit 1 }
-          Get-ChildItem result | Format-Table Name, Length
+          Get-FileHash result\*.bmp | Format-Table Hash, Path
+          Get-ChildItem result\*.exe | Format-Table Name, Length
 
-      # The window itself, on the desktop of the machine: does it open, does it stay alive, what does it look like?
+      # The window itself, on the desktop of the machine: does it open, does it stay alive, what does it look like, does it close?
       - name: Window
         shell: pwsh
         run: |
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-          foreach ($kind in 'small', 'full') {
-            foreach ($way in '', '--gdi') {
-              $p = Start-Process "result\artscii-$kind.exe" "--window --rate $way" -PassThru
-              Start-Sleep 6
-              $all = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-              $picture = New-Object System.Drawing.Bitmap $all.Width, $all.Height
-              [System.Drawing.Graphics]::FromImage($picture).CopyFromScreen($all.Location, [System.Drawing.Point]::Empty, $all.Size)
-              $picture.Save("$pwd\result\window-$kind$way.png")
-              if ($p.HasExited) { Write-Host "$kind $way ended by itself, exit code $($p.ExitCode)"; exit 1 }
-              Stop-Process $p
-              Write-Host "$kind $way was still running after 6 seconds"
-            }
+          $n = 0
+          foreach ($run in @(
+              @('artscii', '--window --rate'), @('artscii-plain', '--window --rate'), @('artscii-full', '--window --rate'),
+              @('artscii', ''), @('artscii-plain', ''),
+              @('artscii', '--window --rate --gdi'),
+              @('artscii', '--window --rate work\track-test.wav'), @('artscii-plain', '--window --rate work\track-test.wav'))) {
+            $n++
+            $p = Start-Process "result\$($run[0]).exe" "$($run[1]) --sign windows" -PassThru
+            Start-Sleep 12
+            $all = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $picture = New-Object System.Drawing.Bitmap $all.Width, $all.Height
+            [System.Drawing.Graphics]::FromImage($picture).CopyFromScreen($all.Location, [System.Drawing.Point]::Empty, $all.Size)
+            $picture.Save("$pwd\result\window-$n-$($run[0]).png")
+            if ($p.HasExited) { Write-Host "$run ended by itself, exit code $($p.ExitCode)"; exit 1 }
+            $p.CloseMainWindow() | Out-Null
+            if (-not $p.WaitForExit(5000)) { Write-Host "$run does not close"; $p.Kill(); exit 1 }
+            if ($p.ExitCode -ne 0) { Write-Host "$run closed with exit code $($p.ExitCode)"; exit 1 }
+            Write-Host "$n $run was running after 12 seconds and closed"
           }
 
       - uses: actions/upload-artifact@v7

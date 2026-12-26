@@ -16,12 +16,11 @@ static unsafe partial class Decode
 {
     public const int PAD = 64, LONGEST = 1 << 28;                           // frames: 100 minutes at 44100, 2 GB
     const int STRETCH = 1 << 16;                                            // frames for one core at a time
-    const MethodImplOptions INLINE = MethodImplOptions.AggressiveInlining;
 
-    static long least(long a, long b) => a < b ? a : b;
+    [MethodImpl(ONCE)] static long least(long a, long b) => a < b ? a : b;
     static uint little(byte* p, int n) { uint v = 0; while (n-- != 0) v = v << 8 | p[n]; return v; }
-    static bool usual(int rate) => rate >= 4000 && rate <= 400000;
-    static int pieces(long all, int size) => (int)((all + size - 1) / size);
+    [MethodImpl(INLINE)] static bool usual(int rate) => rate >= 8000 && rate <= 400000;
+    [MethodImpl(ONCE)] static int pieces(long all, int size) => (int)((all + size - 1) / size);
     static void zero(void* p, nint bytes)
     {
         byte* q = (byte*)p, end = q + bytes;
@@ -113,7 +112,7 @@ static unsafe partial class Decode
     static void rate_piece(void* ctx, int i)
     {
         Rate* r = (Rate*)ctx;
-        float* edge = stackalloc float[4096];
+        Hall room; float* edge = (float*)&room;
         for (long k = (long)i * STRETCH, end = least(k + STRETCH, r->count); k < end; k++)
         {
             long at = k * r->from, first = at / r->to - r->taps / 2 + 1;

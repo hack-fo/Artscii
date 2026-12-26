@@ -61,18 +61,18 @@ static unsafe partial class Demo
         if (p != 0 && used1 != 0) { VirtualFree(part1, (nint)used1, 0x4000); used1 = 0; }
     }
     // Large pieces that go back to the system.
-    public static void* take(nint bytes) => VirtualAlloc(null, bytes, 0x3000, 4);
-    public static void give(void* p) { if (p != null) VirtualFree(p, 0, 0x8000); }
+    [MethodImpl(ONCE)] public static void* take(nint bytes) => VirtualAlloc(null, bytes, 0x3000, 4);
+    [MethodImpl(ONCE)] public static void give(void* p) { if (p != null) VirtualFree(p, 0, 0x8000); }
 
     static double tick;
-    static double now()
+    public static double now()
     {
         long t;
         if (tick == 0) { QueryPerformanceFrequency(&t); tick = 1.0 / t; }
         QueryPerformanceCounter(&t);
         return t * tick;
     }
-    static int cores() { int* s = stackalloc int[12]; GetSystemInfo(s); return s[8]; }
+    static int cores() { Pad room; int* s = (int*)&room; GetSystemInfo(s); return s[8]; }
 
     static void sys_thread(delegate* unmanaged<void*, uint> fn, void* arg) => CloseHandle(CreateThread(null, 0, fn, arg, 0, null));
     static void sys_sleep_on(ref int p, int seen) { fixed (int* q = &p) WaitOnAddress(q, &seen, 4, 0xffffffff); }
@@ -81,10 +81,10 @@ static unsafe partial class Demo
     // This thread: numbers near zero count as zero, they are slow otherwise. C# has no word for that switch. But Windows can
     // write down all registers of a thread and set them again, and the switch is one of them. Setting them also brings the
     // thread back to where they were written down, so the way through here goes twice past the first call.
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(ONCE)]
     static void fast_floats()
     {
-        byte* room = stackalloc byte[1232 + 15], registers = (byte*)((nint)room + 15 & ~15);
+        Path room; byte* registers = (byte*)((nint)(&room) + 15 & ~15);     // 1232 bytes
         int passes = 0;
         RtlCaptureContext(registers);
         if (Interlocked.Add(ref passes, 1) > 1) return;
@@ -112,7 +112,7 @@ static unsafe partial class Demo
         nint f = GetStdHandle(-11);                                         // sent to a file or another program
         if (f == 0 && AttachConsole(-1) != 0)                               // typed into a console window
         {
-            char* con = stackalloc char[8];
+            Pad room; char* con = (char*)&room;
             MultiByteToWideChar(65001, 0, Text("CONOUT$"u8), -1, con, 8);
             f = CreateFileW(con, 0xC0000000, 3, null, 3, 0, 0);
         }
@@ -120,9 +120,10 @@ static unsafe partial class Demo
     }
 
     const int PATH = 2048;                                                  // letters of a path at most
+    struct Path { public fixed char at[PATH]; }
     static nint file_open(byte* path, uint access, uint share, uint how)
     {
-        char* wide = stackalloc char[PATH];
+        Path room; char* wide = (char*)&room;
         return MultiByteToWideChar(65001, 0, path, -1, wide, PATH) != 0 ? CreateFileW(wide, access, share, null, how, 0, 0) : -1;
     }
     static int file_save(byte* path, void* data, nint bytes)
@@ -161,28 +162,27 @@ static unsafe partial class Demo
         {
             song_rate = r; paused = 0; clock_set(0, 0);
             Interlocked.Add(ref sound_order, 1);
-            if (song_before != null) { Sleep(500); give(song_before); song_before = null; }      // the sound thread may just be reading it
+            if (song_before != null) { Sleep(500); give(song_before->pcm); give(song_before); }       // the sound thread may just be reading it
         }
         Volatile.Write(ref loading, 0);                                     // before the message: the show does not wait for somebody to read it
         if (r == 0) MessageBoxA(window, no_song, Text("artscii"u8), 0x40);
         return 0;
     }
-    static void load_soon(byte* path) { if (Interlocked.Exchange(ref loading, 1) == 0) sys_thread(&song_thread, path); }
+    [MethodImpl(INLINE)] static void load_soon(byte* path) { if (Interlocked.Exchange(ref loading, 1) == 0) sys_thread(&song_thread, path); }
 
     // ---- COM: an object is a pointer to a table of functions, a method is its number in that table ----------------
     static void** table(void* o) => *(void***)o;
-    static void drop(ref void* o) { if (o != null) ((delegate* unmanaged<void*, uint>)table(o)[2])(o); o = null; }
+    [MethodImpl(ONCE)] static void drop(ref void* o) { if (o != null) call(o, 2); o = null; }
     static bool ask(void* o, int method, int kind, out void* p)             // methods like QueryInterface(iid, &p)
     {
         void* q = null;
-        int r = ((delegate* unmanaged<void*, byte*, void**, int>)table(o)[method])(o, Text(iids) + kind * 16, &q);
+        int r = call(o, method, Text(iids) + kind * 16, &q);
         p = q;
         return r >= 0;
     }
-    static int call(void* o, int method) => ((delegate* unmanaged<void*, int>)table(o)[method])(o);
-    static int call(void* o, int method, void* a) => ((delegate* unmanaged<void*, void*, int>)table(o)[method])(o, a);
-    static int call(void* o, int method, void* a, void* b) => ((delegate* unmanaged<void*, void*, void*, int>)table(o)[method])(o, a, b);
-    static int call(void* o, int method, uint a, uint b) => ((delegate* unmanaged<void*, uint, uint, int>)table(o)[method])(o, a, b);
+    // Always with three arguments: a function that wants fewer does not look at the others. One copy, called: 98 bytes packed less.
+    [MethodImpl(ONCE)]
+    static int call(void* o, int method, void* a = null, void* b = null, void* c = null) => ((delegate* unmanaged[SuppressGCTransition]<void*, void*, void*, void*, int>)table(o)[method])(o, a, b, c);
 
     const int MMDeviceEnumerator = 0, IMMDeviceEnumerator = 1, IAudioClient = 2, IAudioRenderClient = 3, IAudioClock = 4, IAudioStreamVolume = 5,
         IDXGIDevice = 6, IDXGIFactory2 = 7, IDXGISwapChain2 = 8, ID3D11Texture2D = 9;
@@ -207,25 +207,26 @@ static unsafe partial class Demo
     static void* devices, card, writer, heard, volume;
     static char* card_id;
     static uint card_frames;
-    static int silent;
+    static int silent;                                                      // after `quit`: the sound has faded out
 
     struct WaveFormat { public ushort kind, channels; public int rate, bytes; public ushort block, bits, extra; }
 
     static void* cards() { void* o = null; CoCreateInstance(Text(iids), null, 23, Text(iids) + 16, &o); return o; }
+    [MethodImpl(ONCE)]
     static void* usual_card(void* all)
     {
         void* d = null;
-        if (all != null) ((delegate* unmanaged<void*, int, int, void**, int>)table(all)[4])(all, 0, 1, &d);        // GetDefaultAudioEndpoint
+        if (all != null) ((delegate* unmanaged[SuppressGCTransition]<void*, int, int, void**, int>)table(all)[4])(all, 0, 1, &d);        // GetDefaultAudioEndpoint
         return d;
     }
     static void* client(void* d)
     {
         void* c = null;
-        if (d != null) ((delegate* unmanaged<void*, byte*, uint, void*, void**, int>)table(d)[3])(d, Text(iids) + IAudioClient * 16, 23, null, &c);     // Activate
+        if (d != null) ((delegate* unmanaged[SuppressGCTransition]<void*, byte*, uint, void*, void**, int>)table(d)[3])(d, Text(iids) + IAudioClient * 16, 23, null, &c);     // Activate
         return c;
     }
 
-    static void card_ask()                                                  // at which rate does it run? With objects of its own: the sound may be playing
+    [MethodImpl(INLINE)] static void card_ask()                                                  // at which rate does it run? With objects of its own: the sound may be playing
     {
         CoInitializeEx(null, 0);
         void* all = cards(), d = usual_card(all), c = client(d);
@@ -251,7 +252,7 @@ static unsafe partial class Demo
         f.kind = 3; f.channels = 2; f.rate = song_rate; f.bytes = song_rate * 8; f.block = 8; f.bits = 32; f.extra = 0;     // floats
         uint n;
         // shared; convert the rate, and well; half a second
-        if (card != null && ((delegate* unmanaged<void*, uint, uint, long, long, WaveFormat*, void*, int>)table(card)[3])(card, 0, 0x88000000, 5000000, 0, &f, null) >= 0
+        if (card != null && ((delegate* unmanaged[SuppressGCTransition]<void*, uint, uint, long, long, WaveFormat*, void*, int>)table(card)[3])(card, 0, 0x88000000, 5000000, 0, &f, null) >= 0
             && call(card, 4, &n) >= 0 && ask(card, 14, IAudioRenderClient, out writer) && ask(card, 14, IAudioClock, out heard) && ask(card, 14, IAudioStreamVolume, out volume))
         {
             card_frames = n;
@@ -261,18 +262,19 @@ static unsafe partial class Demo
         return false;
     }
 
-    static void loud(float from, float to)                                  // no clicks: down or up within 60 milliseconds
+    static void loud(float from, float to, int steps)                       // no clicks, and a soft end
     {
-        float* both = stackalloc float[2];
-        for (int i = 1; i <= 4; i++)
+        double two; float* both = (float*)&two;
+        for (int i = 1; i <= steps; i++)
         {
-            both[0] = both[1] = from + (to - from) * i / 4;
-            ((delegate* unmanaged<void*, uint, float*, int>)table(volume)[6])(volume, 2, both);
+            both[0] = both[1] = from + (to - from) * i / steps;
+            call(volume, 6, (void*)2, both);
             Sleep(15);
         }
     }
 
     // Plays until something is wrong with the card: it was pulled out, another one became the usual one, the song has another rate.
+    [MethodImpl(INLINE)]
     static void play()
     {
         int seen = Volatile.Read(ref sound_order) - 1, rate = Volatile.Read(ref song_rate);
@@ -285,7 +287,7 @@ static unsafe partial class Demo
         {
             if (seen != Volatile.Read(ref sound_order))
             {
-                if (playing) loud(1, 0);
+                if (playing) loud(1, 0, 4);
                 call(card, 11);                                             // Stop
                 call(card, 12);                                             // Reset: its clock is at 0 again
                 seen = Volatile.Read(ref sound_order);
@@ -302,16 +304,17 @@ static unsafe partial class Demo
             for (int i = 0; (i < 10 || !playing) && card_frames - waiting >= 480; i++, waiting += 480, written += 480)
             {
                 float* p;
-                if (((delegate* unmanaged<void*, uint, float**, int>)table(writer)[3])(writer, 480, &p) < 0) return;
+                if (call(writer, 3, (void*)480, &p) < 0) return;
                 music_render(p, first + written, 480);
-                call(writer, 4, 480, 0);
+                call(writer, 4, (void*)480);
             }
             if (!playing)
             {
                 double t = clock_at(now());
                 call(card, 10);                                             // Start
+                if (seen != Volatile.Read(ref sound_order)) continue;       // a key meanwhile: what the card has is from the old place
                 clock_set(t, 1);
-                loud(0, 1);
+                loud(0, 1, 4);
                 playing = true;
             }
             if (call(heard, 4, &at, &when) >= 0 && at != 0) clock_heard((double)first / rate + (double)at / unit, when * 1e-7);
@@ -330,13 +333,14 @@ static unsafe partial class Demo
             }
             Sleep(10);
         }
-        if (playing) loud(1, 0);
+        if (playing) loud(1, 0, quit != 0 ? 20 : 4);
     }
 
     [UnmanagedCallersOnly]
     static uint sound(void* _)
     {
         CoInitializeEx(null, 0);
+        fast_floats();
         SetThreadPriority(GetCurrentThread(), 2);
         while (Volatile.Read(ref quit) == 0)
         {
@@ -348,7 +352,7 @@ static unsafe partial class Demo
                 Sleep(10);
             }
         }
-        silent = 1;
+        Volatile.Write(ref silent, 1);
         return 0;
     }
 
@@ -392,14 +396,14 @@ static unsafe partial class Demo
             void* a = null;
             if (call(d, 7, &a) >= 0 && ask(a, 6, IDXGIFactory2, out void* f))
             {
-                if (((delegate* unmanaged<void*, void*, nint, SwapChain*, void*, void*, void**, int>)table(f)[15])(f, o, window, &s, null, null, &c) >= 0)
+                if (((delegate* unmanaged[SuppressGCTransition]<void*, void*, nint, SwapChain*, void*, void*, void**, int>)table(f)[15])(f, o, window, &s, null, null, &c) >= 0)
                 {
                     chain = c;
-                    ((delegate* unmanaged<void*, nint, uint, int>)table(f)[8])(f, window, 3);           // Alt+Enter is ours
+                    call(f, 8, (void*)window, (void*)3);           // Alt+Enter is ours
                     if (ask(chain, 0, IDXGISwapChain2, out void* two))      // wine has no such thing
                     {
-                        ((delegate* unmanaged<void*, uint, int>)table(two)[31])(two, AHEAD);            // one picture in reserve for a slow moment
-                        ready = ((delegate* unmanaged<void*, nint>)table(two)[33])(two);
+                        call(two, 31, (void*)AHEAD);            // one picture in reserve for a slow moment
+                        ready = ((delegate* unmanaged[SuppressGCTransition]<void*, nint>)table(two)[33])(two);
                         drop(ref two);
                     }
                 }
@@ -415,11 +419,11 @@ static unsafe partial class Demo
     {
         if (device == null) { sets_up = GetCurrentThreadId(); plain = (uint*)mem((nint)w * h * 4); sets_up = 0; return true; }
         drop(ref texture);
-        if (((delegate* unmanaged<void*, uint, int, int, int, uint, int>)table(chain)[13])(chain, 0, w, h, 0, WAITABLE) < 0) return false;
+        if (((delegate* unmanaged[SuppressGCTransition]<void*, uint, int, int, int, uint, int>)table(chain)[13])(chain, 0, w, h, 0, WAITABLE) < 0) return false;
         Texture t = default;
         t.w = w; t.h = h; t.mips = t.slices = 1; t.format = 87; t.samples = 1; t.usage = 2; t.bind = 8; t.cpu = 0x10000;    // written anew every time
         void* o = null;
-        int r = ((delegate* unmanaged<void*, Texture*, void*, void**, int>)table(device)[5])(device, &t, null, &o);
+        int r = call(device, 5, &t, null, &o);
         texture = o;
         return r >= 0;
     }
@@ -429,7 +433,8 @@ static unsafe partial class Demo
     {
         if (device == null)
         {
-            int* info = stackalloc int[11] { 40, w, -h, 1 | 32 << 16, 0, 0, 0, 0, 0, 0, 0 }, r = stackalloc int[4];
+            Pad room = default; int* info = (int*)&room, r = info + 11;
+            info[0] = 40; info[1] = w; info[2] = -h; info[3] = 1 | 32 << 16;
             show_draw(t, plain, w);
             nint dc = GetDC(window);
             GetClientRect(window, r);
@@ -440,22 +445,21 @@ static unsafe partial class Demo
             return true;
         }
         Mapped m;
-        if (((delegate* unmanaged<void*, void*, uint, int, uint, Mapped*, int>)table(context)[14])(context, texture, 0, 4, 0, &m) < 0) return false;
+        if (((delegate* unmanaged[SuppressGCTransition]<void*, void*, uint, int, uint, Mapped*, int>)table(context)[14])(context, texture, 0, 4, 0, &m) < 0) return false;
         show_draw(t, (uint*)m.data, m.pitch / 4);
-        ((delegate* unmanaged<void*, void*, uint, void>)table(context)[15])(context, texture, 0);
+        call(context, 15, texture);
         void* next = null;
-        if (((delegate* unmanaged<void*, uint, byte*, void**, int>)table(chain)[9])(chain, 0, Text(iids) + ID3D11Texture2D * 16, &next) < 0) return false;
-        ((delegate* unmanaged<void*, void*, void*, void>)table(context)[47])(context, next, texture);
+        if (call(chain, 9, null, Text(iids) + ID3D11Texture2D * 16, &next) < 0) return false;
+        call(context, 47, next, texture);
         drop(ref next);
-        int shown = call(chain, 8, (uint)every, 0);
+        int shown = call(chain, 8, (void*)every);
         if (shown == 0x087a0001) Sleep(20);                                 // nobody can see it
         return shown >= 0;
     }
 
     static double refresh()                                                 // seconds between two pictures of this screen
     {
-        int* m = stackalloc int[26], d = stackalloc int[39];
-        for (int i = 0; i < 39; i++) d[i] = 0;
+        Pad room = default; int* m = (int*)&room, d = m + 18;
         m[0] = 72;                                                          // MONITORINFOEXA: the name of the screen at 40
         ((short*)d)[18] = 156;                                              // DEVMODEA: its own size, the picture rate at 120
         GetMonitorInfoA(MonitorFromWindow(window, 2), m);
@@ -466,15 +470,15 @@ static unsafe partial class Demo
     [UnmanagedCallersOnly]
     static uint draw_thread(void* _)
     {
-        int w = 0, h = 0, failed = want_gdi != 0 ? 9 : 0;
+        int w = 0, h = 0, failed = want_gdi != 0 ? 9 : 0, hasty = 0;
         double period = 1 / 60.0, last = 0;
         nint screen = 0;
-        int* r = stackalloc int[4];
+        Pad room; int* r = (int*)&room;
         fast_floats();
         show_init();
         while (Volatile.Read(ref loading) != 0 && Volatile.Read(ref quit) == 0) Sleep(10);         // started with a song: begin with it
         sys_thread(&sound, null);
-        while (Volatile.Read(ref quit) == 0)
+        while (Volatile.Read(ref silent) == 0)
         {
             nint s = MonitorFromWindow(window, 2);
             GetClientRect(window, r);
@@ -485,16 +489,19 @@ static unsafe partial class Demo
             if ((r[2] != w || r[3] != h) && (Volatile.Read(ref sizing) == 0 || w == 0))     // while somebody pulls at the edge the old size is stretched
             {
                 show_size(w = r[2], h = r[3]);
-                if (!screen_size(w, h)) { screen_close(); failed++; continue; }
+                if (!screen_size(w, h)) { screen_close(); failed++; w = 0; continue; }
             }
             if (ready != 0) WaitForSingleObject(ready, 200);                // until the screen can take another picture
-            while (now() - last < period * .4) Sleep(1);                    // a screen that is asleep never makes us wait
+            // A screen that is asleep never makes us wait. Only after many hasty pictures, though: one or two are normal
+            // after a slow moment, and Sleep() may take 15 milliseconds.
+            if (now() - last < period * .4) { if (hasty < 20) hasty++; } else if (hasty > 0) hasty--;
+            if (hasty > 10) Sleep(8);
             last = now();
             int each = show_every(period);
             double t = clock_at(show_pace(last, period * each) + period * each * (device != null ? AHEAD : 1));
-            if (!screen_show(t, w, h, each)) { screen_close(); failed++; } else if (device != null) failed = 0;
+            if (screen_show(t, w, h, each)) { if (device != null) failed = 0; }
+            else { screen_close(); failed++; w = 0; Sleep(300); }           // take everything new; after five times the plain way
         }
-        for (int i = 0; i < 40 && Volatile.Read(ref silent) == 0; i++) Sleep(10);           // the sound fades out
         screen_close();
         PostMessageA(window, WM_APP, 0, 0);
         return 0;
@@ -516,6 +523,8 @@ static unsafe partial class Demo
     [DllImport(U), Direct] static extern int SetWindowPos(nint w, nint after, int x, int y, int cx, int cy, uint flags);
     [DllImport(U), Direct] static extern nint SetCursor(nint c);
     [DllImport(U), Direct] static extern nint LoadCursorA(nint module, nint name);
+    [DllImport(U), Direct] static extern nint LoadIconA(nint module, nint name);
+    [DllImport(K), Direct] static extern nint GetModuleHandleA(byte* name);
     [DllImport(U), Direct] static extern nint SetTimer(nint w, nint id, uint ms, void* fn);
     [DllImport(U), Direct] static extern int SetProcessDpiAwarenessContext(nint how);
     [DllImport(U), Direct] static extern ushort RegisterClassA(WindowClass* c);
@@ -534,7 +543,7 @@ static unsafe partial class Demo
     static int* before;                                                     // WINDOWPLACEMENT, 44 bytes: where the window was
     static void full_screen(int on)
     {
-        int* m = stackalloc int[10];
+        Pad room; int* m = (int*)&room;
         m[0] = 40;                                                          // MONITORINFO: size, the whole screen
         GetMonitorInfoA(MonitorFromWindow(window, 2), m);
         bool have = before != null;
@@ -580,9 +589,9 @@ static unsafe partial class Demo
                 if (full == 0) { int* r = (int*)more; SetWindowPos(w, 0, r[0], r[1], r[2] - r[0], r[3] - r[1], 0x14); }
                 return 0;
             case 0x233:                                                     // a file was dropped on the window
-                byte* files = (byte*)GlobalLock(key), path = (byte*)mem(3 * PATH);      // DROPFILES: five numbers, then the paths
+                byte* files = (byte*)GlobalLock(key), path = (byte*)mem(5 * PATH);      // DROPFILES: five numbers, then the paths
                 if (files == null) return 0;
-                char* first = (char*)(files + *(uint*)files), wide = stackalloc char[PATH];
+                char* first = (char*)(files + *(uint*)files), wide = (char*)(path + 3 * PATH);
                 if (((int*)files)[4] == 0) { MultiByteToWideChar(0, 0, (byte*)first, -1, wide, PATH); first = wide; }     // from a very old program
                 if (WideCharToMultiByte(65001, 0, first, -1, path, 3 * PATH, null, null) != 0) load_soon(path);
                 GlobalFree(key);
@@ -598,15 +607,14 @@ static unsafe partial class Demo
 
     static void show_window()
     {
-        int* p = stackalloc int[2];
-        nint* m = stackalloc nint[6];
+        Pad room; int* p = (int*)&room; nint* m = (nint*)&room + 1;
         dirty = new_screen = 1;
         SetProcessDpiAwarenessContext(-4);
         WindowClass c = default;
-        c.proc = &on_message; c.cursor = LoadCursorA(0, 32512); c.name = Text("artscii"u8);
+        c.proc = &on_message; c.icon = LoadIconA(GetModuleHandleA(null), 1); c.cursor = LoadCursorA(0, 32512); c.name = Text("artscii"u8);
         RegisterClassA(&c);
         GetCursorPos(p);                                                    // the screen with the mouse is the one people look at
-        window = CreateWindowExA(0x10, c.name, c.name, 0x80000000, p[0], p[1], 1, 1, 0, 0, 0, null);         // 0x10: files may be dropped on it
+        window = CreateWindowExA(0x10, c.name, Text("artscii   (W full screen   F picture rate   space pause   < > scenes   Esc end)"u8), 0x80000000, p[0], p[1], 1, 1, 0, 0, 0, null);         // 0x10: files may be dropped on it
         if (window == 0) ExitProcess(1);
         full_screen(want_window ^ 1);
         ShowWindow(window, 5);
@@ -619,7 +627,7 @@ static unsafe partial class Demo
     }
 
     // ---- start ---------------------------------------------------------------------------------------------------
-    static bool good_processor()
+    [MethodImpl(INLINE)] static bool good_processor()
     {
         if (IsProcessorFeaturePresent(40) != 0) return true;                // says it has AVX2
         // Windows 10 before 2020 does not know the question. If it knows "AVX" (39) but not this, the answer is no.

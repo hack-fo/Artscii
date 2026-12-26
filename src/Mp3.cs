@@ -39,9 +39,9 @@ static unsafe partial class Decode
         if (power != null) return;
         power = (float*)mem(8208 * 4); leaf = (ulong*)mem(1600 * 8); quick = (uint*)mem(TREES * 512 * 4);
         back = (float*)mem(2 * 4 * 18 * 64 * 4); wave = (float*)mem(16 * 64 * 4); window = (float*)mem(16 * 32 * 4); band = (byte*)mem(7 * 35);
-        System.ReadOnlySpan<byte> sides = [2, 3, 3, 4, 4, 6, 6, 6, 8, 8, 8, 16, 16, 16, 16, 1, 1];     // x is below this; y too, but 0 to 15 for the fours
+        byte* sides = Table<byte>([2, 3, 3, 4, 4, 6, 6, 6, 8, 8, 8, 16, 16, 16, 16, 1, 1]);     // x is below this; y too, but 0 to 15 for the fours
         sbyte* p = Table(given);
-        byte* left = stackalloc byte[257];
+        Hall room; byte* left = (byte*)&room;
         int i, j, k, n = 0;
         left[256] = 0;
         for (k = 0; k < TREES; k++)
@@ -188,30 +188,32 @@ static unsafe partial class Decode
         public fixed float x[576 + 8], over[32 * 24], v[33 * 64], pcm[576];
     }
 
+    struct Two { Part a, b; }
+
     static float quarter(int e)                                             // 2 to the power of e / 4
     {
-        System.ReadOnlySpan<float> root = [1, 1.1892071f, 1.4142136f, 1.6817928f];
+        float* root = Table<float>([1, 1.1892071f, 1.4142136f, 1.6817928f]);
         int two = (127 + (e >> 2)) << 23;
         return root[e & 3] * *(float*)&two;
     }
 
-    static System.ReadOnlySpan<byte> slen => [0, 1, 2, 3, 48, 17, 18, 19, 33, 34, 35, 49, 50, 51, 66, 67];      // MPEG 1: the length in the first bands * 16 + in the last ones
-    static System.ReadOnlySpan<byte> bends => [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 3, 3, 3, 2, 0];
-    static System.ReadOnlySpan<byte> which => [                             // which of the trees a table number means, + 16 * how many more bits follow a 15; 255 = all is 0
-        255, 0, 1, 2, 255, 3, 4, 5, 6, 7, 8, 9, 10, 11, 255, 12, 29, 45, 61, 77, 109, 141, 173, 221, 78, 94, 110, 126, 142, 158, 190, 222];
-    static System.ReadOnlySpan<byte> many => [                              // MPEG 2: how many scales have the 1st, 2nd.. length; long, short, mixed bands
+    static byte* slen => Table<byte>([0, 1, 2, 3, 48, 17, 18, 19, 33, 34, 35, 49, 50, 51, 66, 67]); // MPEG 1: the length in the first bands * 16 + in the last ones
+    static byte* bends => Table<byte>([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 3, 3, 3, 2, 0]);
+    static byte* which => Table<byte>([                             // which of the trees a table number means, + 16 * how many more bits follow a 15; 255 = all is 0
+        255, 0, 1, 2, 255, 3, 4, 5, 6, 7, 8, 9, 10, 11, 255, 12, 29, 45, 61, 77, 109, 141, 173, 221, 78, 94, 110, 126, 142, 158, 190, 222]);
+    static byte* many => Table<byte>([                              // MPEG 2: how many scales have the 1st, 2nd.. length; long, short, mixed bands
         6, 5, 5, 5,   9, 9, 9, 9,    6, 9, 9, 9,        6, 5, 7, 3,  9, 9, 12, 6,   6, 9, 12, 6,
         11, 10, 0, 0, 18, 18, 0, 0,  15, 18, 0, 0,      7, 7, 7, 0,  12, 12, 12, 0, 6, 15, 12, 0,
-        6, 6, 6, 3,   12, 9, 9, 6,   6, 12, 9, 6,       8, 8, 5, 0,  15, 12, 9, 0,  6, 18, 9, 0];
-    static System.ReadOnlySpan<byte> digits => [5, 4, 4, 5, 4, 1, 3, 1, 1, 6, 6, 1, 4, 4, 1, 3, 1, 1];
-    static System.ReadOnlySpan<short> ranges => [0, 400, 500, 0, 180, 244, 0];      // of `code`, each with another way to cut it up
+        6, 6, 6, 3,   12, 9, 9, 6,   6, 12, 9, 6,       8, 8, 5, 0,  15, 12, 9, 0,  6, 18, 9, 0]);
+    static byte* digits => Table<byte>([5, 4, 4, 5, 4, 1, 3, 1, 1, 6, 6, 1, 4, 4, 1, 3, 1, 1]);
+    static short* ranges => Table<short>([0, 400, 500, 0, 180, 244, 0]); // of `code`, each with another way to cut it up
 
     // Reads one channel: `side` stands at its description, `b` at its bits.
     static void huffman(Music* m, Bits* side, Bits* b, Part* p, int again, bool right)
     {
         float* x = p->x;
         int bits = (int)get(side, 12), count = 2 * (int)get(side, 9), gain = (int)get(side, 8) - 210, code = (int)get(side, m->low != 0 ? 9 : 4);
-        int* table = stackalloc int[3], end = stackalloc int[3], less = stackalloc int[3], size = stackalloc int[4];
+        Pad room; int* table = (int*)&room, end = table + 3, less = end + 3, size = less + 3;
         int i, j, k, n, first = 8, second = 22;
         nint last = b->pos + bits;
         if (count > 576) count = 576;
@@ -299,7 +301,7 @@ static unsafe partial class Decode
     // joint: 1 = above what the right channel holds, one channel and a direction for every band; 2 = middle and difference
     static void both_sides(Music* m, Part* s, int joint)
     {
-        System.ReadOnlySpan<float> parts = [0, .21132487f, .3660254f, .5f, .6339746f, .78867513f, 1];       // tan(way * 15 degrees) = l / r, and l + r = 1
+        float* parts = Table<float>([0, .21132487f, .3660254f, .5f, .6339746f, .78867513f, 1]);  // tan(way * 15 degrees) = l / r, and l + r = 1
         Part* p = s + 1;
         int at = 576, heard = 0, step = p->longs == p->bands ? 1 : 3;       // heard: bit 0..2 = the right channel has something at this short moment
         for (int i = p->bands; i-- > 0;)
@@ -328,12 +330,12 @@ static unsafe partial class Decode
         }
     }
 
-    static System.ReadOnlySpan<float> keeps => [0.857492926f, 0.881741997f, 0.949628649f, 0.983314592f, 0.995517816f, 0.999160558f, 0.999899195f, 0.999993155f];
-    static System.ReadOnlySpan<float> leaks => [-0.514495755f, -0.471731969f, -0.313377454f, -0.1819132f, -0.0945741925f, -0.0409655829f, -0.0141985686f, -0.00369997467f];
+    static float* keeps => Table<float>([0.857492926f, 0.881741997f, 0.949628649f, 0.983314592f, 0.995517816f, 0.999160558f, 0.999899195f, 0.999993155f]);
+    static float* leaks => Table<float>([-0.514495755f, -0.471731969f, -0.313377454f, -0.1819132f, -0.0945741925f, -0.0409655829f, -0.0141985686f, -0.00369997467f]);
 
     static void sound(Part* p)
     {
-        float* x = p->x, line = stackalloc float[32 * 24], twice = stackalloc float[36], both = stackalloc float[16 * 48], sum = stackalloc float[64], sorted = stackalloc float[576], to = sorted;
+        Hall room; float* x = p->x, line = (float*)&room, both = line + 32 * 24, sorted = both + 16 * 48, sum = sorted + 576, twice = sum + 64, to = sorted;
         int i, j, k;
         // short: the same tone at three moments goes side by side
         for (i = p->longs; i < p->bands; i += 3) for (k = 0; k < p->width[i]; k++, to += 3)
@@ -381,9 +383,8 @@ static unsafe partial class Decode
     static void group(void* ctx, int number)
     {
         Music* m = (Music*)ctx;
-        byte* room = stackalloc byte[2 * sizeof(Part)];
-        Part* s = (Part*)room;                                              // left, right
-        zero(s, 2 * sizeof(Part));
+        Two room; Part* s = (Part*)&room;                                   // left, right
+        zero(s, sizeof(Two));
         int first = number * GROUP, f = first - 1 - m->low;
         for (f = f < 0 ? 0 : f; f < first + GROUP && f < m->count; f++)
         {
@@ -423,7 +424,7 @@ static unsafe partial class Decode
     // 0 to 2 = 44100, 48000, 32000, then the same for half (MPEG 2) and a quarter (2.5) of it.
     static int which_rate(uint h) => (int)(h >> 10 & 3) + 3 * (2 - (int)((h >> 19 & 3) + 1 >> 1));
     static int hertz(int r) => (r % 3 == 0 ? 44100 : r % 3 == 1 ? 48000 : 32000) >> r / 3;
-    static System.ReadOnlySpan<byte> speeds => [0, 8, 10, 12, 14, 16, 20, 24, 28, 32, 40, 48, 56, 64, 80, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 14, 16, 18, 20, 0];
+    static byte* speeds { [MethodImpl(INLINE)] get => Table<byte>([0, 8, 10, 12, 14, 16, 20, 24, 28, 32, 40, 48, 56, 64, 80, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 14, 16, 18, 20, 0]); }
 
     // The length of the frame at byte `at`, if there is one, of the kind `like` (0 = any), and n more behind it: the pattern may
     // stand anywhere by chance, but not three times in a row.
@@ -445,7 +446,7 @@ static unsafe partial class Decode
         byte* row = (byte*)take(bytes * 2 + SILENCE + 64);                  // the bits of all frames without the heads; then the list of frames
         if (row == null) return false;
         Head* list = (Head*)(row + (bytes + SILENCE + 7 & ~7));
-        nint at = 0, filled = 0, seen = 0;
+        nint at = 0, filled = 0, seen = 0, end = 0;
         uint h = 0;
         int late = 0, early = 0;
         bool known = false, first = true;
@@ -483,15 +484,16 @@ static unsafe partial class Decode
             list[m.count].at = (uint)(p - file);
             list[m.count++].bits = (uint)filled;
             seen += size;
+            end = at;
             while (side < size) row[filled++] = p[side++];
         }
-        list[m.count].bits = (uint)filled;
+        list[m.count].bits = (uint)filled;                                  // a song, if from the first to the last frame at least a quarter is frames: around them may lie pictures of any size
         int r = which_rate(h);
         *rate = hertz(r);
         m.size = 1152 >> m.low;
         m.skip = late;
         m.total = (long)m.count * m.size - m.skip - (early > DELAY ? early - DELAY : 0);
-        if (seen > bytes / 4 && m.total > 0 && m.total <= LONGEST && (m.pcm = (float*)take((nint)m.total * 8)) != null)
+        if (seen > (end - (nint)list[0].at) / 4 && m.total > 0 && m.total <= LONGEST && (m.pcm = (float*)take((nint)m.total * 8)) != null)
         {
             tables();
             m.band = band + 35 * (r == 8 ? 6 : r > 5 ? 5 : r);

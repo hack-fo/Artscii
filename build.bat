@@ -9,11 +9,18 @@ rem  b) lld-link from LLVM and the import libraries of GCC for Windows (smaller;
 rem    winget install LLVM.LLVM
 rem    winget install BrechtSanders.WinLibs.POSIX.UCRT
 rem Then open a new command window and start build.bat.
+rem
+rem Before it, if wanted:
+rem    set "TITLE=TEXT"    built-in --title        set "SIGN=TEXT"   built-in --sign
+rem    set PACK=0          artscii.exe is the plain program, with the test switches; otherwise it is packed (docs\PRESS.md)
+rem                        and artscii-plain.exe lies beside it
+rem    set PRESS=-t 120    the packer searches for two minutes; it prints what it found, which is as good as searching again
+rem    set EXTRAS=1        does not stop above 64 KB; for scenes of your own
 setlocal
 cd /d "%~dp0"
 set "PATH=%PATH%;%ProgramFiles%\dotnet;%ProgramFiles%\LLVM\bin"
 
-dotnet --version >nul 2>nul
+dotnet --version >nul 2>&1
 if errorlevel 1 (
     echo Not found: the .NET SDK. The first lines of build.bat say how to get it.
     exit /b 1
@@ -25,6 +32,9 @@ if /i "%~1"=="full" (
     exit /b 0
 )
 
+set MORE=
+if not "%PACK%"=="0" set MORE=-p:Smallest=true
+
 rem Is Visual Studio's linker there? If not: lld-link.
 set VS=
 pushd "%ProgramFiles(x86)%\Microsoft Visual Studio\Installer" 2>nul && (
@@ -32,23 +42,41 @@ pushd "%ProgramFiles(x86)%\Microsoft Visual Studio\Installer" 2>nul && (
     popd
 )
 if defined VS (
-    dotnet publish -r win-x64
+    dotnet publish -r win-x64 %MORE%
     goto done
 )
 set LIBS=
 for /f "delims=" %%i in ('gcc -print-file-name^=libd3d11.a 2^>nul') do set "LIBS=%%~dpi"
-where lld-link >nul 2>nul
+where lld-link >nul 2>&1
 if errorlevel 1 set LIBS=
 if not defined LIBS (
     echo Not found: a linker. The first lines of build.bat say how to get one.
     exit /b 1
 )
-dotnet publish -r win-x64 -p:Lld=true "-p:ImportLibs=%LIBS%."
+dotnet publish -r win-x64 -p:Lld=true "-p:ImportLibs=%LIBS%." %MORE%
 
 :done
 if errorlevel 1 goto failed
-for %%f in (out\artscii.exe) do echo Done: %%f, %%~zf bytes
-exit /b 0
+if "%PACK%"=="0" goto size
+move /y out\artscii.exe out\artscii-plain.exe >nul
+dotnet build -c Release -v quiet -o out\press tools\press\press.csproj
+if errorlevel 1 goto failed
+dotnet out\press\press.dll out\artscii-plain.exe out\artscii.exe -v %PRESS%
+if errorlevel 1 goto failed
+
+:size
+set LIMIT=65536
+for %%f in (out\artscii.exe) do set SIZE=%%~zf
+set /a LEFT=LIMIT-SIZE
+if %SIZE% leq %LIMIT% (
+    echo out\artscii.exe: %SIZE% bytes, %LEFT% below the limit of %LIMIT%
+    exit /b 0
+)
+echo out\artscii.exe: %SIZE% bytes, larger than %LIMIT%
+if "%PACK%"=="0" exit /b 0
+if defined EXTRAS exit /b 0
+echo Too large for 64k.
+exit /b 1
 
 :failed
 echo Something went wrong, see above.

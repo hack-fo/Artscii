@@ -72,7 +72,7 @@ static unsafe partial class Demo
         if (p != null) munmap((byte*)p - 64, *(nint*)((byte*)p - 64));
     }
 
-    static double now() { long* t = stackalloc long[2]; clock_gettime(1, t); return t[0] + t[1] * 1e-9; }
+    public static double now() { long* t = stackalloc long[2]; clock_gettime(1, t); return t[0] + t[1] * 1e-9; }
 
     // ---- threads -------------------------------------------------------------------------------------------------
     static void sys_thread(delegate* unmanaged<void*, uint> fn, void* arg) { nint id; pthread_create(&id, null, fn, arg); }
@@ -112,18 +112,17 @@ static unsafe partial class Demo
 
     // ---- sound ---------------------------------------------------------------------------------------------------
     // ALSA, looked for only when it is needed: without it the show runs silently.
-    static void** alsa;                                                     // its functions, in the order of the names below
+    static void** alsa;                                                     // its functions, in the order of the names below; room for them comes from run()
     [UnmanagedCallersOnly] static void quiet(byte* file, int line, byte* where, int no, byte* text) { }      // no card is no error
 
     static void* sound_open()
     {
         void* card = null;
         if (want_mute != 0) return null;
-        if (alsa == null)
+        if (alsa[0] == null)
         {
             void* lib = dlopen(Text("libasound.so.2"u8), 2);
             if (lib == null) { want_mute = 1; return null; }
-            alsa = (void**)mem(9 * 8);
             byte* name = Text("snd_pcm_open\0snd_pcm_close\0snd_pcm_drop\0snd_pcm_prepare\0snd_pcm_set_params\0snd_pcm_delay\0snd_pcm_recover\0snd_pcm_writei\0snd_lib_error_set_handler\0"u8);
             for (int i = 0; i < 9; i++) { alsa[i] = dlsym(lib, name); while (*name++ != 0) ; }
             ((delegate* unmanaged<delegate* unmanaged<byte*, int, byte*, int, byte*, void>, int>)alsa[8])(&quiet);
@@ -153,6 +152,7 @@ static unsafe partial class Demo
                     double t = clock_at(now());
                     at = (long)(t * song_rate);
                     if (card != null) { ((delegate* unmanaged<void*, int>)alsa[2])(card); ((delegate* unmanaged<void*, int>)alsa[3])(card); }
+                    if (seen != Volatile.Read(ref sound_order)) continue;       // a key meanwhile
                     clock_set(t, paused ^ 1);
                 }
                 if (card == null && now() > until) break;                   // no sound card: look again every two seconds
@@ -170,6 +170,7 @@ static unsafe partial class Demo
 
     // ---- window --------------------------------------------------------------------------------------------------
     [DllImport(X), Direct] static extern nint XOpenDisplay(byte* name);
+    [DllImport(X), Direct] static extern byte* XDisplayString(nint d);
     [DllImport(X), Direct] static extern nint XDefaultRootWindow(nint d);
     [DllImport(X), Direct] static extern int XDefaultScreen(nint d);
     [DllImport(X), Direct] static extern int XDisplayWidth(nint d, int s);
@@ -177,17 +178,22 @@ static unsafe partial class Demo
     [DllImport(X), Direct] static extern nint XDefaultVisual(nint d, int s);
     [DllImport(X), Direct] static extern int XDefaultDepth(nint d, int s);
     [DllImport(X), Direct] static extern nint XDefaultGC(nint d, int s);
-    [DllImport(X), Direct] static extern nint XCreateWindow(nint d, nint parent, int x, int y, int w, int h, int border, int depth, uint kind, nint visual, nint mask, void* attributes);
-    [DllImport(X), Direct] static extern int XDestroyWindow(nint d, nint w);
+    [DllImport(X), Direct] static extern nint XCreateSimpleWindow(nint d, nint parent, int x, int y, int w, int h, int border, nint line, nint ground);
+    [DllImport(X), Direct] static extern int XSelectInput(nint d, nint w, nint mask);
     [DllImport(X), Direct] static extern int XMapRaised(nint d, nint w);
+    [DllImport(X), Direct] static extern int XMoveResizeWindow(nint d, nint w, int x, int y, int width, int height);
     [DllImport(X), Direct] static extern int XStoreName(nint d, nint w, byte* name);
     [DllImport(X), Direct] static extern nint XInternAtom(nint d, byte* name, int only);
     [DllImport(X), Direct] static extern int XSetWMProtocols(nint d, nint w, nint* atoms, int n);
-    [DllImport(X), Direct] static extern int XSetInputFocus(nint d, nint w, int revert, nint t);
+    [DllImport(X), Direct] static extern int XChangeProperty(nint d, nint w, nint property, nint type, int format, int mode, void* data, int n);
+    [DllImport(X), Direct] static extern int XSendEvent(nint d, nint w, int further, nint mask, void* e);
     [DllImport(X), Direct] static extern int XPending(nint d);
     [DllImport(X), Direct] static extern int XNextEvent(nint d, void* e);
     [DllImport(X), Direct] static extern nint XLookupKeysym(void* e, int index);
     [DllImport(X), Direct] static extern int XSync(nint d, int discard);
+    [DllImport(X), Direct] static extern XImage* XCreateImage(nint d, nint visual, int depth, int format, int offset, void* data, int w, int h, int pad, int line);
+    [DllImport(X), Direct] static extern int XPutImage(nint d, nint w, nint gc, XImage* i, int sx, int sy, int x, int y, int dx, int dy);
+    [DllImport(XE), Direct] static extern int XShmQueryExtension(nint d);
     [DllImport(XE), Direct] static extern XImage* XShmCreateImage(nint d, nint visual, int depth, int format, void* data, Shm* info, int w, int h);
     [DllImport(XE), Direct] static extern int XShmAttach(nint d, Shm* info);
     [DllImport(XE), Direct] static extern int XShmDetach(nint d, Shm* info);
@@ -196,51 +202,65 @@ static unsafe partial class Demo
     struct XImage { public int width, height, xoffset, format; public void* data; public int order, unit, bit, pad, depth, bytes_per_line; }
     struct Shm { public nint seg; public int id; public void* at; public int read_only; }
 
-    static nint x_display, x_window, x_gone;
+    static nint x_display, x_window;
+    static int x_screen;
+    static bool x_shared;                                                   // shared memory: only with a screen on this machine
     static XImage* x_image;
-    static Shm x_shm;
+    static Shm* x_shm;
 
-    static void x_open(int full)
-    {
-        int s = XDefaultScreen(x_display), sw = XDisplayWidth(x_display, s), sh = XDisplayHeight(x_display, s), w = sw, h = sh;
-        if (full == 0) { h = sh * 8 / 10; w = h * 9 / 16; }
-        int* attributes = stackalloc int[28];                               // XSetWindowAttributes, 112 bytes
-        for (int i = 0; i < 28; i++) attributes[i] = 0;
-        *(nint*)(attributes + 18) = 1 | 1 << 17;                            // event mask: keys, change of size
-        attributes[22] = full;                                              // override redirect: without the window manager
-        x_window = XCreateWindow(x_display, XDefaultRootWindow(x_display), full != 0 ? 0 : (sw - w) / 2, full != 0 ? 0 : (sh - h) / 2, w, h, 0, 0, 1, 0, 0x2 | 0x800 | 0x200, attributes);
-        XStoreName(x_display, x_window, Text("artscii"u8));
-        fixed (nint* gone = &x_gone) { *gone = XInternAtom(x_display, Text("WM_DELETE_WINDOW"u8), 0); XSetWMProtocols(x_display, x_window, gone, 1); }
-        XMapRaised(x_display, x_window);
-        XSync(x_display, 0);
-        if (full != 0) XSetInputFocus(x_display, x_window, 1, 0);
-        x_size(w, h);
-    }
+    static nint atom(System.ReadOnlySpan<byte> name) => XInternAtom(x_display, Text(name), 0);
 
     static void x_size(int w, int h)
     {
-        fixed (Shm* shm = &x_shm)
+        nint visual = XDefaultVisual(x_display, x_screen);
+        int depth = XDefaultDepth(x_display, x_screen);
+        if (x_image != null && x_shared) { XShmDetach(x_display, x_shm); XSync(x_display, 0); shmdt(x_shm->at); }
+        else if (x_image != null) give(x_image->data);
+        if (x_shared)
         {
-            if (x_image != null) { XShmDetach(x_display, shm); shmdt(shm->at); }
-            int s = XDefaultScreen(x_display);
-            x_image = XShmCreateImage(x_display, XDefaultVisual(x_display, s), XDefaultDepth(x_display, s), 2, null, shm, w, h);
-            shm->id = shmget(0, x_image->bytes_per_line * (nint)h, 0x3ff);
-            x_image->data = shm->at = shmat(shm->id, null, 0);
-            XShmAttach(x_display, shm);
+            x_image = XShmCreateImage(x_display, visual, depth, 2, null, x_shm, w, h);
+            x_shm->id = shmget(0, x_image->bytes_per_line * (nint)h, 0x380);
+            x_image->data = x_shm->at = shmat(x_shm->id, null, 0);
+            XShmAttach(x_display, x_shm);
             XSync(x_display, 0);
-            shmctl(shm->id, 0, null);                                       // goes away with the last user
+            shmctl(x_shm->id, 0, null);                                     // goes away with the last user
         }
+        else x_image = XCreateImage(x_display, visual, depth, 2, 0, take((nint)w * h * 4), w, h, 32, 0);
         show_size(w, h);
+    }
+
+    static void x_full(int on)
+    {
+        nint* e = stackalloc nint[24];                                      // XEvent, 192 bytes; here a message for the window manager
+        for (int i = 0; i < 24; i++) e[i] = 0;
+        *(int*)e = 33; e[4] = x_window; e[5] = atom("_NET_WM_STATE"u8); *(int*)(e + 6) = 32;
+        e[7] = on; e[8] = atom("_NET_WM_STATE_FULLSCREEN"u8);
+        XSendEvent(x_display, XDefaultRootWindow(x_display), 0, 3 << 19, e);
+        int sw = XDisplayWidth(x_display, x_screen), sh = XDisplayHeight(x_display, x_screen), h = sh * 4 / 5;      // the window: 9 to 16, like a phone
+        if (on != 0) XMoveResizeWindow(x_display, x_window, 0, 0, sw, sh);
+        else XMoveResizeWindow(x_display, x_window, (sw - h * 9 / 16) / 2, sh / 10, h * 9 / 16, h);
     }
 
     static int run()
     {
         x_display = XOpenDisplay(null);
-        if (x_display == 0) { say(Text("No display. Try --shot or --bench.\n"u8)); return 1; }
-        int full = want_window == 0 ? 1 : 0;
+        if (x_display == 0) { say(Text("No window here (it needs X11). --shot, --bench and --wav work without one.\n"u8)); return 1; }
+        x_screen = XDefaultScreen(x_display);
+        x_shared = *XDisplayString(x_display) == ':' && XShmQueryExtension(x_display) != 0;
+        x_shm = (Shm*)mem(sizeof(Shm));
+        alsa = (void**)mem(9 * 8);                                          // not in the sound thread: while x_size() works, mem() gives room that does not last
+        int w = XDisplayWidth(x_display, x_screen), h = XDisplayHeight(x_display, x_screen), full = want_window ^ 1, have_w = 0, have_h = 0;
+        bool dirty = true;
+        x_window = XCreateSimpleWindow(x_display, XDefaultRootWindow(x_display), 0, 0, w, h, 0, 0, 0);
+        XSelectInput(x_display, x_window, 1 | 1 << 15 | 1 << 17);           // keys, uncovered, change of size
+        nint gone = atom("WM_DELETE_WINDOW"u8), whole = atom("_NET_WM_STATE_FULLSCREEN"u8);
+        XSetWMProtocols(x_display, x_window, &gone, 1);
+        if (full != 0) XChangeProperty(x_display, x_window, atom("_NET_WM_STATE"u8), 4, 32, 0, &whole, 1);
+        XStoreName(x_display, x_window, Text("artscii   (W full screen   F picture rate   space pause   < > scenes   Esc end)"u8));
+        XMapRaised(x_display, x_window);
+        x_full(full);
         show_init();
         if (own_song != null) { int r = song_load(own_song); if (r != 0) song_rate = r; else say(no_song); }
-        x_open(full);
         sys_thread(&sound, null);
         int* e = stackalloc int[48];                                        // XEvent, 192 bytes
         double next = now();
@@ -250,24 +270,26 @@ static unsafe partial class Demo
             while (XPending(x_display) > 0)
             {
                 XNextEvent(x_display, e);
-                if (e[0] == 2)
-                {
-                    nint key = XLookupKeysym(e, 0);
-                    if (key == 0xff1b) quit = 1;
-                    else if (key == 'f') show_key('F');
-                    else if (key == ' ') show_key(' ');
-                    else if (key == 0xff51) show_key('<');
-                    else if (key == 0xff53) show_key('>');
-                    else if (key == 'w') { XDestroyWindow(x_display, x_window); full ^= 1; x_open(full); }
-                }
-                else if (e[0] == 22 && (e[14] != width || e[15] != height)) x_size(e[14], e[15]);
-                else if (e[0] == 33 && *(nint*)(e + 14) == x_gone) quit = 1;
+                dirty = true;
+                if (e[0] == 22) { w = e[14]; h = e[15]; }
+                if (e[0] == 33 && *(nint*)(e + 14) == gone) quit = 1;
+                if (e[0] != 2) continue;
+                nint key = XLookupKeysym(e, 0);
+                if (key == 0xff1b) quit = 1;
+                if (key == 'w') x_full(full ^= 1);
+                if (key == 'f' || key == ' ') show_key(key == 'f' ? 'F' : ' ');
+                if (key == 0xff51 || key == 0xff53) show_key(key == 0xff51 ? '<' : '>');
             }
-            double woke = now();
-            if (woke < next) { usleep((uint)((next - woke) * 1e6)); woke = now(); }
-            next = woke > next + period ? woke + period : next + period;
-            show_draw(clock_at(show_pace(woke, period)), (uint*)x_image->data, x_image->bytes_per_line / 4);
-            XShmPutImage(x_display, x_window, XDefaultGC(x_display, XDefaultScreen(x_display)), x_image, 0, 0, 0, 0, width, height, 0);
+            if (paused != 0 && !dirty) { usleep(20000); next = now(); continue; }
+            dirty = false;
+            if (w != have_w || h != have_h) x_size(have_w = w, have_h = h);
+            double t = now();
+            if (t < next) { usleep((uint)((next - t) * 1e6)); t = now(); }
+            next = t - next > .1 ? t : next + period;
+            show_draw(clock_at(show_pace(t, period)), (uint*)x_image->data, x_image->bytes_per_line / 4);
+            nint gc = XDefaultGC(x_display, x_screen);
+            if (x_shared) XShmPutImage(x_display, x_window, gc, x_image, 0, 0, 0, 0, w, h, 0);
+            else XPutImage(x_display, x_window, gc, x_image, 0, 0, 0, 0, w, h);
             XSync(x_display, 0);
         }
         return 0;

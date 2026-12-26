@@ -1,442 +1,675 @@
-// Engine.cs - from light to letters, in three steps. Every step is cut into rows of letters and shared by all cores.
+// Engine.cs - light into letters. A scene gives 3 x 5 samples of light for every letter cell; this file makes the picture of it.
+// The C# side of engine.c and letters.asm, same names, and the same picture for the same light.
 //
-//   scene     the scene fills a small field of light: 3 x 4 samples behind every letter, about 100 000 in all
-//   choosing  for every cell: which letter, which ink, which paper; and what is bright enough to glow, blurred
-//   setting   the letters are set sharp in full resolution, the glow is spread softly between them
+//   1  scene->rows()   the light, one row of cells at a time, on all cores
+//   2  choose()        a letter, an ink and a ground colour for every cell
+//   3  the glow        what is really bright is blurred over the cells, twice: tight and wide
+//   4  set_row()       the letters sharp at full resolution, with the glow in and between them
 //
-// Stand-in for the port of the finished C engine: the steps and the hot loop are the real thing, the taste
-// (families of letters, calm between pictures) is only as far as the test pattern needs it.
+// Only the last step touches every pixel of the screen. The first two run right after each other on the same row, while it is in the cache.
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.X86;
+using static Demo;
 
-static unsafe partial class Demo
+[SkipLocalsInit]
+static unsafe partial class Engine
 {
-    const int LETTERS = 95, LEVELS = 32;                    // letters ' ' to '~'; shades
-    const int REACH = 10, BELL = REACH + 1;                 // how many cells the glow reaches
+    const MethodImplOptions INLINE = MethodImplOptions.AggressiveInlining, ONCE = MethodImplOptions.NoInlining;
+    const int SX = 3, SY = 5, LETTERS = 95, NEAR = 5, FAR = 17, BORDER = 24, CURVE = 1024, LEVELS = 20;
 
-    static int cw, ch;                                      // one letter in dots
-    static byte* atlas;                                     // every letter as an image, 0..127, cw bytes a row
-    static byte* shades;                                    // the letter for every shade of the ramp
-    static byte* shapes;                                    // the letter for every on/off pattern of 3 x 4 samples
-    static byte* glyph;                                     // the picture as letters
-    static float* ink, paper, spill, half, glow;            // planes of cells, 3 colours each, with a margin all round
-    static int pitch_c, plane_c;                            // floats from cell row to cell row, from colour to colour
-    static float* bells;                                    // the glow is a narrow and a wide bell: both across, both down
-    static short* dither;                                   // 4 x 4 pattern that hides the steps in dark gradients
+    // Letters from dark to bright in twenty steps, one line for each M_... of Demo.cs: grass looks like grass and glass like glass.
+    static byte* family { [MethodImpl(INLINE)] get => Text(" ....::++==x%%%OO#@@ ....::++===EEEE#HB@ ''',~;/|<vv%YVX#&WM ....-~~++==xxx$$XX# ....::++**xxooOO0@@ ...,~:;;***xxooXXX# ....::!!||[[]III##H ``````..---::::+++="u8); }
+
+    public static int engine_turned;                                // other colours for the scene: 1 red green blue out of blue red green, 2 red and green change places
+#if !SMALLEST                                                       // only --bench wants to know
+    public static float* step_ms;                                   // scene, choosing letters, setting letters: milliseconds of the last picture
+    static float* cost;                                             // seconds for scene and letters, for every row
+#endif
+
     static Field field;
+    static nint samples;                                            // of one colour of the field
+    static int width, height, cw, ch, cols, rows, line, plane;      // cell in pixels; cells; cells of a row in memory, of one colour in memory
+    static byte* atlas;                                             // the pictures of the letters: ALPHABET x ch x cw
+    static float* miss, curve, grain;
+    static int* ramps, letter, turns, thirds;
+    static byte* shape;
+    static float* told, held, ink, paper, lum, near, far;           // ink ...: one r, one g and one b row for every row of cells
+    static float* near_x, far_x, near_y, far_y;                     // blur, measured from the corner between two cells
+    static short* down, dither;
+    static byte* drawn;                                             // the outlines with places instead of steps
+    static Line* sign_line;                                         // the words in the corner
+    static int sign_lines;
+    static float* inked;                                            // how much of its cell a letter covers
+    static float* shine;                                            // the glow at the corners of the cells: one r, one g and one b row for every line between two rows
 
-    // what the threads need to know about the picture in work
-    static Beat* now_beat;
-    static Scene* now_scene;
-    static uint* now_bgra;
-    static int now_pitch;
+    [MethodImpl(INLINE)] static float* floats(nint n) => (float*)mem(n * 4);
 
-    static void engine_init(int width, int height)
+    // ------------------------------------------------------------------------------------------------ the letters
+    // Draws letter c (33 = '!') w x h pixels large into cover[0..1]. Horizontal strokes are moved on to whole pixels, or small letters look soft.
+    static void draw_letter(int c, int w, int h, float* cover)
     {
-        int low = width < height ? width : height;
-        cw = (low + 180) / 360 * 4;                         // 90 letters across the short side: 12 x 20 dots in full HD
-        if (cw < 4) cw = 4;
-        ch = (cw * 5 + 1) / 3;
-        int cols = (width + cw - 1) / cw, rows = (height + ch - 1) / ch;
+        byte* p = drawn;
+        for (int k = 33; k < c; k++) for (int n = *p++; n > 0; n--) p += 1 + 2 * *p;
+        for (int i = 0; i < w * h; i++) cover[i] = 0;
+        float to_x = w / 61.65f, foot = h * .8f, to_y = h / (c >= 130 && c < 135 ? 123 : 102.4f);      // Á Í Ó Ú Ý lower, for the accent has to fit
 
-        field.cols = cols; field.rows = rows; field.sx = 3; field.sy = 4;
-        field.w = cols * 3; field.h = rows * 4;
-        nint n = field.row_len * (nint)field.h;
-        field.r = (float*)mem(n * 5 * 4); field.g = field.r + n; field.b = field.g + n; field.z = field.b + n; field.m = field.z + n;
+        // The heights where the outline runs level, from the top down; each goes to the nearest line of pixels.
+        Room room; float* level = (float*)&room, to = level + 24, X = level + 48, Y = X + 256;
+        int levels = 0;
+        byte* q = p;
+        for (int n = *q++; n > 0; n--)
+        {
+            int m = *q++;
+            for (int i = 0; i < m; i++)
+            {
+                if (q[2 * i + 1] != q[2 * ((i + 1) % m) + 1]) continue;
+                float y = foot - (q[2 * i + 1] - 25) * to_y;
+                int at = 0;
+                while (at < levels && level[at] < y - .02f) at++;
+                if ((at < levels && level[at] < y + .02f) || levels == 24) continue;
+                for (int k = levels++; k > at; k--) level[k] = level[k - 1];
+                level[at] = y;
+            }
+            q += 2 * m;
+        }
+        for (int k = 0; k < levels; k++)
+        {
+            to[k] = floor1(level[k] + .5f);
+            if (k == 0) continue;
+            float gap = level[k] - level[k - 1];
+            to[k] = gap > h * .04f ? max1(to[k], to[k - 1] + max1(1, floor1(gap + .4f))) : to[k - 1];       // no stroke gets lost
+        }
 
-        pitch_c = (cols + 2 * REACH + 15) & ~7;
-        plane_c = pitch_c * (rows + 2 * REACH);
-        ink = (float*)mem(plane_c * 3 * 4); paper = (float*)mem(plane_c * 3 * 4);
-        spill = (float*)mem(plane_c * 3 * 4); half = (float*)mem(plane_c * 6 * 4); glow = (float*)mem(plane_c * 3 * 4);
-        glyph = (byte*)mem(cols * rows);
-
-        bells = (float*)mem(4 * BELL * 4);
-        float flat = (float)cw / ch;                        // letters are taller than wide: a round glow is flatter in cells
-        bell(bells, 1.0f, 1); bell(bells + BELL, 4.0f, 1);
-        bell(bells + 2 * BELL, 1.0f * flat, .64f); bell(bells + 3 * BELL, 4.0f * flat, .98f);
-        dither = (short*)mem(4 * 32);
-        System.ReadOnlySpan<byte> bayer = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
-        for (int i = 0; i < 64; i++) dither[i] = (short)(bayer[i / 4] * 8 + 4);
-        draw_letters();
+        for (int n = *p++; n > 0; n--)
+        {
+            int m = *p++;
+            for (int i = 0; i < m; i++)
+            {
+                float y = foot - (p[2 * i + 1] - 25) * to_y;
+                int k = 0;
+                while (k < levels && level[k] < y) k++;
+                if (k == 0 || k == levels) { if (levels > 0) { if (k > 0) k--; y += to[k] - level[k]; } }
+                else y = mix1(to[k - 1], to[k], (y - level[k - 1]) / (level[k] - level[k - 1]));
+                X[i] = (p[2 * i] >> 1) * to_x; Y[i] = y;
+            }
+            // Points off the curve are the handles of parabolas; between two handles lies a point of the curve.
+            int start = 0;
+            while ((p[2 * start] & 1) == 0) start++;
+            float x0 = X[start], y0 = Y[start], hx = 0, hy = 0;
+            bool handle = false;
+            for (int i = 1; i <= m; i++)
+            {
+                int j = (start + i) % m;
+                bool on = (p[2 * j] & 1) != 0;
+                float x1 = X[j], y1 = Y[j], ex = x1, ey = y1;
+                if (!on && !handle) { hx = x1; hy = y1; handle = true; continue; }
+                if (!on) { ex = (hx + x1) / 2; ey = (hy + y1) / 2; }
+                float ax = x0, ay = y0;
+                for (int s = 1; s <= 8; s++)                        // eight straight pieces; a straight line is one piece
+                {
+                    float u = s / 8f, bx = ex, by = ey;
+                    if (handle) { bx = mix1(mix1(x0, hx, u), mix1(hx, ex, u), u); by = mix1(mix1(y0, hy, u), mix1(hy, ey, u), u); }
+                    // 16 scan lines a pixel: everything to the right of the edge is inside (going down) or outside (going up).
+                    float sign = by > ay ? 1 / 16f : -1 / 16f, t0 = min1(ay, by), t1 = max1(ay, by);
+                    for (int l = whole(max1(t0, 0) * 16 + .5f); l < h * 16 && (l + .5f) / 16 < t1; l++)
+                    {
+                        float yy = (l + .5f) / 16;
+                        if (yy < t0) continue;
+                        float x = max1(0, min1(w, ax + (bx - ax) * (yy - ay) / (by - ay)));
+                        int c0 = whole(x);
+                        float* dot = cover + (l >> 4) * w + c0;
+                        x -= c0;
+                        if (c0 < w) dot[0] += sign * (1 - x);
+                        if (c0 + 1 < w) dot[1] += sign * x;
+                    }
+                    ax = bx; ay = by;
+                    if (!handle) break;
+                }
+                x0 = ex; y0 = ey;
+                handle = !on;
+                if (!on) { hx = x1; hy = y1; }
+            }
+            p += 2 * m;
+        }
+        for (int y = 0; y < h; y++)
+        {
+            float sum = 0;
+            for (int x = 0; x < w; x++, cover++) { sum += *cover; *cover = min1(1, sum < 0 ? -sum : sum); }
+        }
     }
 
-    static void bell(float* k, float sigma, float gain)
+    // What does not depend on the size of the window.
+    static void tables()
+    {
+        byte* o = outlines, p = (byte*)mem(OUTLINES), end = o + OUTLINES;
+        drawn = p;
+        while (o < end) for (int n = *p++ = *o++; n > 0; n--)
+            {
+                int m = *p++ = *o++;
+                for (int x = 0, y = 0; m > 0; m--) { x = (x & 254) + *o++; *p++ = (byte)x; y += *o++; *p++ = (byte)y; }
+            }
+
+        curve = floats(3 * CURVE);
+        for (int i = 0; i < CURVE; i++)
+        {
+            float x = (i + .5f) / (CURVE / 2); x *= x;
+            float bright = 1 - exp1(-2.1f * x);
+            curve[i] = pow1(bright, .72f);                          // brightness of an even area
+            curve[CURVE + i] = .8f * bright;                        // brightness of a thin line in a dark cell
+            curve[2 * CURVE + i] = min1(1, pow1(.13f / x, .75f));   // how much of a bright sky goes from the ground into the letters
+        }
+
+        // How much each letter covers of each of the 15 parts of its cell, and what it costs if light and letter disagree there.
+        Room room; float* cover = (float*)&room, part = cover + 24 * 40;
+        miss = floats(ALPHABET * 96);
+        for (int g = 0; g < LETTERS; g++)
+        {
+            if (g > 0) draw_letter(32 + g, 24, 40, cover);
+            for (int j = 0; j < 15; j++) part[j] = 0;
+            for (int i = 0; g > 0 && i < 24 * 40; i++) part[i / 24 / 8 * 3 + i % 24 / 8] += cover[i] / 64;
+            for (int k = 0; k < 96; k++)
+            {
+                float sum = 0;
+                for (int j = 0; j < 5; j++)
+                {
+                    float c = min1(1, part[k / 32 * 5 + j] / .72f);
+                    sum += (k >> j & 1) != 0 ? (1 - c) * (1 - c) : 1.25f * c * c;
+                }
+                miss[g * 96 + k] = sum;
+            }
+        }
+        shape = (byte*)mem(32768 + 32);                             // four bytes at a time are read
+        for (int hi = 1; hi < 32 * 32 * 32; hi++)
+        {
+            float best = 1e9f;
+            for (int g = 1; g < LETTERS; g++)
+            {
+                float* e = miss + g * 96;
+                if (g >= '0' - 32 && g <= '9' - 32) continue;       // a 3 in an outline looks like a misprint
+                float cost = e[hi & 31] + e[32 + (hi >> 5 & 31)] + e[64 + (hi >> 10)];
+                if (cost < best) { best = cost; shape[hi] = (byte)g; }
+            }
+        }
+
+        ramps = (int*)mem(8 * LEVELS * 4);
+        for (int i = 0; i < 8 * LEVELS; i++) ramps[i] = family[i] - 32;
+        thirds = (int*)mem(48 * 4);                                 // for 24 samples of a row: which cell, which bit of the pattern
+        for (int i = 0; i < 24; i++) { thirds[i] = i / 3; thirds[24 + i] = 1 << i % 3; }
+
+        // Half a bell curve over the cells, weight in all; from the corner between two cells: 0 is the cell next to it.
+        near_x = floats(4 * 32); far_x = near_x + 32; near_y = far_x + 32; far_y = near_y + 32;
+        bell(near_x, NEAR, 1.01f, 1); bell(far_x, FAR, 4.35f, 1);
+        bell(near_y, NEAR, .61f, .75f * .85f * .55f * 1.9f); bell(far_y, FAR, 2.61f, 1.15f * .85f * .55f * 1.9f);     // cells are taller than wide
+
+#if !SMALLEST
+        step_ms = floats(3);
+#endif
+        inked = floats(ALPHABET);
+        sign_line = (Line*)mem((SIGN_MAX + 1) * sizeof(Line));
+        for (int i = 0; i < FLASHES; i++) H->flash[i] = -9;
+    }
+    static void bell(float* w, int n, float wide, float weight)
     {
         float sum = 0;
-        for (int i = 0; i < BELL; i++) { k[i] = exp1(-.5f * i * i / (sigma * sigma)); sum += i == 0 ? k[i] : 2 * k[i]; }
-        for (int i = 0; i < BELL; i++) k[i] *= gain / sum;
+        for (int i = 0; i < n; i++) { w[i] = exp1(-.5f * i * i / (wide * wide)); sum += i > 0 ? 2 * w[i] : w[i]; }
+        for (int i = 0; i < n; i++) w[i] = (w[i] + w[i + 1]) * .5f * weight / sum;
     }
 
-    // ---- the letters as images ----------------------------------------------------------------------------------
-    // Exact coverage: every edge adds the area to its right to the dots it touches; a running sum along the row fills it.
-    static void edge(float* area, float x0, float y0, float x1, float y1)
-    {
-        if (y0 == y1) return;
-        float dir = 1;
-        if (y0 > y1) { dir = -1; float s = x0; x0 = x1; x1 = s; s = y0; y0 = y1; y1 = s; }
-        float slope = (x1 - x0) / (y1 - y0), x = x0;
-        if (y0 < 0) x -= y0 * slope;
-        for (int y = (int)max1(0, y0); y < ch && y < y1; y++)
-        {
-            float dy = min1(y + 1, y1) - max1(y, y0), next = x + slope * dy, d = dir * dy;
-            float a = max1(0, min1(cw, min1(x, next))), b = max1(0, min1(cw, max1(x, next)));
-            float* row = area + y * (cw + 2);
-            int i = (int)a, j = (int)b;
-            if (i == j) { float m = (a + b) * .5f - i; row[i] += d * (1 - m); row[i + 1] += d * m; }
-            else
-            {
-                float s = d / (b - a);                      // the edge crosses several dots of this row
-                for (float at = a; i <= j; i++)
-                {
-                    float to = min1(i + 1, b), part = s * (to - at), m = (at + to) * .5f - i;
-                    row[i] += part * (1 - m); row[i + 1] += part * m;
-                    at = to;
-                }
-            }
-            x = next;
-        }
-    }
+    static bool fresh;                                              // the next picture has nothing to do with the last one
 
-    static void draw_letters()
+    public static void engine_init(int w, int h)
     {
-        atlas = (byte*)mem(LETTERS * cw * ch + 32);
-        shades = (byte*)mem(LEVELS); shapes = (byte*)mem(4096);
-        float* area = (float*)mem((cw + 2) * ch * 4), black = (float*)mem(LETTERS * 4), part = (float*)mem(LETTERS * 12 * 4);
-        float scale = ch / 204.8f, foot = ch * .8f + 50 * scale;
-        fixed (byte* data = outlines)
+        width = w; height = h;
+        // About 90 letters across the shorter side: large enough to read on a phone. Always a multiple of four pixels wide.
+        cw = ((w < h ? w : h) / 90 + 2) / 4 * 4;
+        if (cw < 4) cw = 4;
+        ch = (cw * 5 + 1) / 3;
+        cols = (w + cw - 1) / cw;                                   // the last ones may stick out: the picture always reaches the edge
+        rows = (h + ch - 1) / ch;
+
+        field.cols = cols; field.rows = rows; field.sx = SX; field.sy = SY; field.w = cols * SX; field.h = rows * SY;
+        samples = field.row_len * (nint)field.h + 64;               // choose() reads whole groups of eight cells, a little past the end
+        field.r = floats(5 * samples); field.g = field.r + samples; field.b = field.g + samples; field.z = field.b + samples; field.m = field.z + samples;
+
+        line = ((cols + 7) & ~7) + 2 * BORDER;                      // dark cells left and right: the blur needs no special case at the edge
+        plane = line * (rows + 2 * FAR);                            // and dark rows above and below
+        int cells = line * rows;
+        near = floats((nint)plane * 4 * 6) + FAR * line * 3 + BORDER; far = near + 3 * plane;
+        ink = far + 3 * plane; paper = ink + 3 * cells; lum = paper + 3 * cells;
+        told = lum + 3 * cells; held = told + cells; grain = held + cells;
+        letter = (int*)mem(cells * 4);
+        shine = floats((cells + line) * 3);
+        for (int i = 0; i < cells; i++) grain[i] = (hash1(i % line, i / line) - .5f) * .06f;
+        turns = (int*)mem(line * 4 * 4);                            // who may change: one half of the cells, the other half, everybody, nobody
+        for (int i = 0; i < line; i++) { turns[i] = -(i / 3 & 1); turns[line + i] = ~turns[i]; turns[2 * line + i] = -1; }
+
+#if !SMALLEST
+        cost = floats(2 * rows);
+#endif
+        int dots = cw * ch;
+        atlas = (byte*)mem(ALPHABET * dots);
+        float* cover = floats(dots);
+        for (int g = 1; g < ALPHABET; g++)
         {
-            byte* p = data;
-            for (int c = 1; c < LETTERS; c++)
-            {
-                for (int i = 0; i < (cw + 2) * ch; i++) area[i] = 0;
-                for (int contours = *p++; contours > 0; contours--)
-                {
-                    int n = *p++;
-                    byte* last = p + n * 2 - 2;
-                    // Between two points off the curve lies one on it, halfway. The pen starts on such a point.
-                    float x0 = (p[0] >> 1), y0 = p[1];
-                    if ((p[0] & 1) == 0)
-                    {
-                        float back = (last[0] & 1) != 0 ? 1 : .5f;
-                        x0 = mix1(x0, last[0] >> 1, back); y0 = mix1(y0, last[1], back);
-                    }
-                    x0 *= scale; y0 = foot - y0 * scale;
-                    float px = x0, py = y0, cx = 0, cy = 0;             // pen, and the point that pulls at the curve
-                    bool pull = false;
-                    for (int k = 0; k <= n; k++, p += 2)
-                    {
-                        bool on = k == n || (p[0] & 1) != 0;
-                        float x = k == n ? x0 : (p[0] >> 1) * scale, y = k == n ? y0 : foot - p[1] * scale;
-                        if (pull)
-                        {
-                            float ex = on ? x : (cx + x) * .5f, ey = on ? y : (cy + y) * .5f, ax = px, ay = py;
-                            for (int i = 1; i <= 4; i++)                // four straight pieces are round enough at this size
-                            {
-                                float t = i * .25f, u = 1 - t;
-                                float bx = u * u * px + 2 * u * t * cx + t * t * ex, by = u * u * py + 2 * u * t * cy + t * t * ey;
-                                edge(area, ax, ay, bx, by);
-                                ax = bx; ay = by;
-                            }
-                            px = ex; py = ey;
-                        }
-                        else if (on) { edge(area, px, py, x, y); px = x; py = y; }
-                        pull = !on; cx = x; cy = y;
-                    }
-                    p -= 2;
-                }
-                for (int y = 0; y < ch; y++)
-                {
-                    float sum = 0;
-                    for (int x = 0; x < cw; x++)
-                    {
-                        sum += area[y * (cw + 2) + x];
-                        float a = min1(1, sum < 0 ? -sum : sum);
-                        black[c] += a / (cw * ch);
-                        part[c * 12 + y * 4 / ch * 3 + x * 3 / cw] += a * 12 / (cw * ch) / .72f;
-                        // Setting mixes finished colours, not light. A half covered dot must be brighter than half for that.
-                        atlas[(c * ch + y) * cw + x] = (byte)(pow1(a, .65f) * 127 + .5f);
-                    }
-                }
-            }
+            draw_letter(32 + g, cw, ch, cover);
+            float sum = 0;
+            // The edge of a letter is blended after the tone curve; this bends it back to what it is when blended before.
+            for (int i = 0; i < dots; i++) sum += atlas[g * dots + i] = (byte)whole(255 * cover[i] * 2 / (1 + cover[i]) + .5f);
+            inked[g] = sum / (255f * dots);
         }
-        // the ramp: even steps of ink
-        System.ReadOnlySpan<byte> family = " .-~=+*xX#$"u8;
-        float most = 0;
-        for (int i = 0; i < 11; i++) most = max1(most, black[family[i] - 32]);
-        for (int l = 0; l < LEVELS; l++)
+
+        down = (short*)mem(ch * 32);
+        for (int i = 0; i < ch * 16; i++) down[i] = (short)whole((i / 16 + .5f) / ch * 32767);
+        // The last bit of every colour is a pattern, not a step: no bands in the glow. Black stays black.
+        dither = (short*)mem(4 * 32);
+        for (int i = 0; i < 64; i++) dither[i] = (short)(8 + Table<byte>([0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5])[i / 4] * 7);
+        sign_lines = text_lines(text_sign, w / cw, true, null, sign_line);
+        fresh = true;
+    }
+    public static void engine_first() => tables();                  // before the first engine_init(): what stays
+
+    // ------------------------------------------------------------------------------------------------ one picture
+    struct Job { public Beat* beat; public Scene* scene; public uint* @out; public int pitch, turn; }
+
+    // The words of --sign: ordinary letters in the lower right corner, small and quiet, on black.
+    [MethodImpl(INLINE)] static void sign(int y)
+    {
+        int l = y - height / ch + sign_lines;                       // the last whole row is the last line
+        if (l < 0 || l >= sign_lines) return;
+        for (int i = sign_line[l].to, x = width / cw; x > 0 && i-- > sign_line[l].from;)
         {
-            float want = pow1(l / (LEVELS - 1f), 1.15f) * most, best = 9;
-            for (int i = l > 0 ? 1 : 0; i < 11; i++)
-            {
-                float d = black[family[i] - 32] - want;
-                if (d * d < best) { best = d * d; shades[l] = (byte)(family[i] - 32); }
-            }
-        }
-        // outlines: missing light costs a little less than ink where there should be none
-        for (int bits = 1; bits < 4096; bits++)
-        {
-            float best = 99;
-            for (int c = 1; c < LETTERS; c++)
-            {
-                float cost = 0;
-                for (int i = 0; i < 12; i++) { float a = min1(1, part[c * 12 + i]); cost += (bits >> i & 1) != 0 ? (1 - a) * (1 - a) : 1.25f * a * a; }
-                if (cost < best) { best = cost; shapes[bits] = (byte)c; }
-            }
+            letter[y * line + --x] = text_sign->letter[i];
+            for (int k = 0; k < 3; k++) { ink[(3 * y + k) * line + x] = Table<float>([.45f, .25f, .68f])[k]; paper[(3 * y + k) * line + x] = 0; }
         }
     }
 
-    // ---- one picture --------------------------------------------------------------------------------------------
-    static void engine_draw(Beat* b, Scene* s, uint* bgra, int pitch)
+    static void light_and_choose(void* ctx, int y)
     {
-        now_beat = b; now_scene = s; now_bgra = bgra; now_pitch = pitch;
+        Job* j = (Job*)ctx;
+        int stride = field.row_len, cells = y * line;
+#if !SMALLEST
         double t0 = now();
-        if (s->frame != null) s->frame(b, field.cols, field.rows, (float)width / height);
-        par_for(field.rows, &light_row, null);
+#endif
+        for (int i = 0; i < stride * SY; i += 8) store(field.m + y * SY * stride + i, f8.Zero);
+        Field f = field;
+        if (engine_turned == 1) { f.r = field.b; f.g = field.r; f.b = field.g; }
+        if (engine_turned == 2) { f.r = field.g; f.g = field.r; }
+        j->scene->rows(j->beat, &f, y * SY, y * SY + SY);
+#if !SMALLEST
         double t1 = now();
-        par_for(field.rows, &choose_row, null);
-        par_for(field.rows + 2, &glow_row, null);
+#endif
+
+        if (fresh) for (int i = 0; i < line; i++) { letter[cells + i] = 0; held[cells + i] = -9; }
+        choose(y, turns + (j->turn < 2 ? (y / 2 + j->turn) & 1 : j->turn) * line);
+        sign(y);
+
+        // The glow, across: from here on it is known at the corners of the cells.
+        Hall hall; float* tmp = (float*)&hall, @in = tmp + BORDER;
+        for (int k = 0; k < 3; k++)
+        {
+            float* a = near + (3 * y + k) * line, b = a + 3 * plane, l = lum + (3 * y + k) * line - BORDER;
+            for (int i = 0; i < line; i++) tmp[i] = i >= BORDER && i < BORDER + cols ? l[i] : 0;
+            for (int x = 0; x <= cols; x += 8)
+            {
+                f8 n = f8.Zero, w = n;
+                for (int i = 0; i < FAR; i++)
+                {
+                    f8 two = load(@in + x + i) + load(@in + x - 1 - i);
+                    w = mad(two, F(far_x[i]), w);
+                    if (i < NEAR) n = mad(two, F(near_x[i]), n);
+                }
+                store(a + x, n);
+                store(b + x, w);
+            }
+        }
+#if !SMALLEST
+        cost[2 * y] = (float)(t1 - t0); cost[2 * y + 1] = (float)(now() - t1);
+#endif
+    }
+
+    // ---- one row of cells: light in, letters and colours out; eight cells at a time, three samples in a row belong to one cell
+    // Of 24 numbers the first of every three. 0 3 6 stand in the first register, 9 12 15 in the second, 18 21 in the third.
+    [MethodImpl(INLINE)] static f8 firsts(f8 a, f8 b, f8 c) => Avx2.PermuteVar8x32(Avx.Blend(Avx.Blend(a, b, 0x92), c, 0x24), Vector256.Create(0, 3, 6, 1, 4, 7, 2, 5));
+    [MethodImpl(INLINE)] static f8 sum3(float* p) => load(p) + load(p + 1) + load(p + 2);
+    [MethodImpl(INLINE)] static f8 max3(f8 a, f8 b, f8 c) => vmax(vmax(a, b), c);
+    [MethodImpl(INLINE)] static f8 far_from(f8 a, float* p) => vabs(a - load(p));
+    [MethodImpl(INLINE)] static f8 look(float* table, i8 at) => Avx2.GatherVector256(table, at, 4);
+    // Three curves of CURVE steps over sqrt(light)
+    static f8 bent(int which, f8 light) => look(curve + which * CURVE, Avx2.ConvertToVector256Int32WithTruncation(vmin(Vector256.Sqrt(light) * (CURVE / 2f), F(CURVE - 1))));
+    static f8 fits(i8 g, i8 pattern)                                // how badly letter g fits the pattern: three numbers to be added
+    {
+        float* m = miss;
+        g = (g << 5) + (g << 6);
+        return look(m, g + (pattern & I(31))) + look(m + 32, g + ((pattern >>> 5) & I(31))) + look(m + 64, g + (pattern >>> 10));
+    }
+
+    static void choose(int y, int* turn)
+    {
+        int n = field.row_len, cells = y * line, next = line;
+        nint apart = samples;
+        float* p = field.r + y * SY * n;
+        int* old = letter + cells;
+        float* t_ = told + cells, h_ = held + cells, i_ = ink + 3 * cells, p_ = paper + 3 * cells, l_ = lum + 3 * cells, noise_ = grain + cells;
+        Room room; f8* sum = (f8*)&room; float* L = (float*)(sum + 8), column = L + 5 * 24;
+        f8 one = F(1), zero = f8.Zero;
+        for (int left = cols; left > 0; left -= 8)
+        {
+            // The light of the 15 samples: sums, brightest, darkest, and what of it lies behind everything (z = 0); first down the columns
+            for (int x = 0; x < 24; x += 8)
+            {
+                f8 R = zero, G = zero, B = zero, T = zero, none = zero, bR = zero, bG = zero, bB = zero, hi = zero, fam = zero, lo = F(1e9f);
+                float* q = p + x;
+                for (int j = 0; j < 5 * 24; j += 24, q += n)
+                {
+                    f8 r = load(q), g = load(q + apart), b = load(q + 2 * apart), l = mad(r, F(.32f), mad(g, F(.56f), mad(b, F(.12f), max3(r, g, b) * .10f)));
+                    store(L + j + x, l);
+                    R += r; G += g; B += b; T += l;
+                    lo = vmin(lo, l);
+                    fam = sel(gt(l, hi), load(q + 4 * apart), fam);
+                    hi = vmax(l, hi);
+                    f8 behind = Vector256.Equals(load(q + 3 * apart), zero);
+                    none += behind & one; bR += behind & r; bG += behind & g; bB += behind & b;
+                }
+                float* c = column + x;
+                store(c, R); store(c + 32, G); store(c + 64, B); store(c + 96, T); store(c + 128, bR); store(c + 160, bG); store(c + 192, bB); store(c + 224, none);
+                store(c + 256, lo); store(c + 288, hi); store(c + 320, fam);
+            }
+            // and then three columns are one cell
+            for (int k = 0; k < 8; k++) { float* c = column + 32 * k; sum[k] = firsts(sum3(c), sum3(c + 8), sum3(c + 16)); }
+            f8 low = firsts(min_of(column + 256), min_of(column + 264), min_of(column + 272));
+            f8 top = firsts(max_of(column + 288), max_of(column + 296), max_of(column + 304));
+            f8 kind = firsts(kind_of(column + 288), kind_of(column + 296), kind_of(column + 304));
+
+            f8 r_ = sum[0] * (1 / 15f), g_ = sum[1] * (1 / 15f), b_ = sum[2] * (1 / 15f), big = vmax(max3(r_, g_, b_), F(1e-4f)), empty = sum[7];
+            f8 tone = bent(0, sum[3] * (1 / 15f)), sky = Vector256.Equals(empty, F(15));
+            i8 was = Avx.LoadVector256(old), had = Vector256.GreaterThan(was, i8.Zero);
+
+            // an even area: a letter as dense as it is bright; the brightness it is chosen for lags a little
+            f8 keeps = load(h_);
+            keeps = sel(lt(vabs(tone - keeps), sel(sky, F(.028f), F(.10f))), keeps, tone);
+            i8 f = Avx2.ConvertToVector256Int32WithTruncation(kind);
+            f += Vector256.Equals(f, i8.Zero) & sky.AsInt32() & I(7);           // the empty sky has its own family
+            f = (f << 4) + (f << 2) + Avx2.ConvertToVector256Int32WithTruncation(vmin(vmax((keeps + load(noise_)) * LEVELS, zero), F(LEVELS - 1)));
+            i8 choice = Avx2.GatherVector256(ramps, f, 4);
+
+            // An outline or a wire runs through the cell: the letter whose shape is closest. The old one stays while it does nearly as well.
+            f8 edge = ((gt(empty, one) & lt(empty, F(13))) | gt(top - low, (top + F(.03f)) * .80f)) & gt(top, F(.10f));
+            edge = but(edge, but(sky, Vector256.Equals(kind, F(M_WIRE))));      // in the empty sky only where it is a wire
+            if (any(edge) != 0)
+            {
+                tone = sel(edge, vmax(tone, bent(1, top)), tone);
+                keeps = sel(edge, tone, keeps);
+                f8 cut = mad(top - low, F(.42f), low);
+                for (int x = 0; x < 24; x += 8)
+                {
+                    f8 at = Avx2.PermuteVar8x32(cut, Avx.LoadVector256(thirds + x));
+                    i8 bits = i8.Zero;
+                    for (int j = 4 * 24; j >= 0; j -= 24) bits = (bits << 3) | (gt(load(L + j + x), at).AsInt32() & Avx.LoadVector256(thirds + 24 + x));
+                    Avx.Store((int*)column + x, bits);
+                }
+                i8 pattern = firsts(or_of(column), or_of(column + 8), or_of(column + 16)).AsInt32();
+                i8 best = Avx2.GatherVector256((int*)shape, pattern, 1) & I(255);
+                best = pick(lt(fits(was, pattern) - fits(best, pattern), F(7.5f)).AsInt32() & had, was, best);
+                choice = pick(edge.AsInt32(), best, choice);
+            }
+            store(h_, keeps);
+
+            // Ink for the letter, a darker shade of it for the ground. The empty sky is mostly ground: calm behind everything.
+            f8 k_ = sel(sky, F(1.9f) - vmax((tone - F(.5f)) * 1.2f, zero), mad(tone, F(1.22f), F(.14f)) / big), lift = sel(sky, F(.006f), tone * .04f);
+            f8 ir = mad(r_, k_, lift), ig = mad(g_, k_, lift), ib = mad(b_, k_, lift);
+            k_ = sel(sky, bent(2, big) * .80f, F(.30f));
+            // where sky shows through, its ground goes on
+            f8 part = one / vmax(empty, one), more = but(bent(2, max3(sum[4], sum[5], sum[6]) * part) * .80f * part, sky);
+            f8 pr = vmax(r_ * k_, sum[4] * more), pg = vmax(g_ * k_, sum[5] * more), pb = vmax(b_ * k_, sum[6] * more);
+            k_ = F(.55f) / vmax(max3(pr, pg, pb), F(.55f));         // never brighter than that
+            pr *= k_; pg *= k_; pb *= k_;
+
+            // Letters take turns to change, unless the light has jumped; and colours do not change for nothing.
+            f8 then = load(t_);
+            choice = pick(but(lt(vabs(tone - then), F(.30f)) & had.AsSingle(), Avx.LoadVector256(turn).AsSingle()).AsInt32(), was, choice);
+            Avx.Store(old, choice);
+            f8 stays = Vector256.Equals(choice, was).AsSingle(), calm = sel(sky, F(.25f), one);
+            store(t_, sel(stays, then, tone));
+            stays &= lt(max3(far_from(ir, i_), far_from(ig, i_ + next), far_from(ib, i_ + 2 * next)), mad(max3(ir, ig, ib), F(.10f), F(.02f)) * calm)
+                   & lt(max3(far_from(pr, p_), far_from(pg, p_ + next), far_from(pb, p_ + 2 * next)), mad(max3(pr, pg, pb), F(.08f), F(.004f)) * calm);
+            set3(i_, next, ir, ig, ib, stays); set3(p_, next, pr, pg, pb, stays);
+
+            // Only what is really bright glows.
+            k_ = vmin(vmax(big - F(.42f), zero) * sel(sky, F(.55f), one), F(2.2f)) / big;
+            store(l_, r_ * k_); store(l_ + next, g_ * k_); store(l_ + 2 * next, b_ * k_);
+
+            p += 24; old += 8; turn += 8; t_ += 8; h_ += 8; i_ += 8; p_ += 8; l_ += 8; noise_ += 8;
+        }
+    }
+    [MethodImpl(INLINE)] static f8 min_of(float* c) => vmin(vmin(load(c), load(c + 1)), load(c + 2));
+    [MethodImpl(INLINE)] static f8 max_of(float* c) => max3(load(c), load(c + 1), load(c + 2));
+    [MethodImpl(INLINE)] static f8 or_of(float* c) => load(c) | load(c + 1) | load(c + 2);
+    [MethodImpl(ONCE)] static f8 kind_of(float* c)                // what the brightest of three is made of; that stands 32 further on
+    {
+        f8 a = load(c), b = load(c + 1);
+        return sel(gt(load(c + 2), vmax(a, b)), load(c + 34), sel(gt(b, a), load(c + 33), load(c + 32)));
+    }
+    [MethodImpl(INLINE)] static i8 pick(i8 m, i8 yes, i8 no) => sel(m.AsSingle(), yes.AsSingle(), no.AsSingle()).AsInt32();
+    static void set3(float* p, int next, f8 r, f8 g, f8 b, f8 stays)
+    {
+        store(p, sel(stays, load(p), r)); store(p + next, sel(stays, load(p + next), g)); store(p + 2 * next, sel(stays, load(p + 2 * next), b));
+    }
+
+    // The tone curve: linear light 0..infinity to the 255 steps of the screen, times 128.
+    static float dim;                                               // see hold()
+    [MethodImpl(INLINE)] static f8 tone(f8 t) { t = t * dim; return vmin(t * mad(t, F(.0625f), F(1)) / (t + F(1)), F(1)) * (254.5f * 128); }
+
+    // ---- never more than three flashes a second, whatever a scene does and whatever song plays
+    // The picture is cut into 4 x 7 fields. A flash: within 1/15 s a quarter of them more gain a tenth of full light than lose as much.
+    // Three in the last second: until the first of them is a second old, the light is held just below the next one.
+    const int FIELDS = 28, FLASHES = 3;
+    const float RISE = .10f, SURE = .0125f;                         // SURE: more than fields_() is off at most (.009), against the pixels on the screen
+    struct Held
+    {
+        public fixed double flash[FLASHES]; public double was;
+        public fixed float lo[FIELDS], hi[FIELDS], rose[FIELDS], fell[FIELDS];      // when a field last rose or fell by a tenth, and what it was between
+        public fixed sbyte up[FIELDS];
+    }
+    static Held flashes;
+    static Held* H => at(ref flashes);
+
+    static void glow_down(void* _, int y)                           // the glow on the line above row y
+    {
+        nint to_far = 3 * plane, row = 3 * line;
+        for (int k = 0; k < 3; k++) for (int x = 0; x <= cols; x += 8)
+            {
+                f8 s = f8.Zero;
+                float* dn = near + (3 * y + k) * line + x, up = dn - row;
+                for (int i = 0; i < 11; i++, dn += row, up -= row)  // far_y is nearly nothing after that
+                {
+                    s = mad(load(up + to_far) + load(dn + to_far), F(far_y[i]), s);
+                    if (i < NEAR) s = mad(load(up) + load(dn), F(near_y[i]), s);
+                }
+                store(shine + (3 * y + k) * line + x, s);
+            }
+    }
+
+    static void fields_(float* v)                                   // light of the fields, 0..1, as the screen will show them with this `dim`
+    {
+        float w = width / (4f * cw), h = height / (7f * ch);        // size of a field in cells
+        for (int f = 0; f < FIELDS; f++)
+        {
+            float x0 = f % 4 * w, x1 = x0 + w, y0 = f / 4 * h, y1 = y0 + h, sum = 0;
+            for (int y = whole(y0); y < y1 - .01f; y++) for (int x = whole(x0) & ~7; x < x1; x += 8)
+                {
+                    f8 i = steps8(x, 1), part = vmax(vmin(i + F(1), F(x1)) - vmax(i, F(x0)), f8.Zero) * (min1(y + 1, y1) - max1(y, y0));      // of a cell in this field
+                    f8 cover = look(inked, Avx.LoadVector256(letter + y * line + x)), grey = f8.Zero;
+                    for (int k = 0; k < 3; k++)
+                    {
+                        int at = (3 * y + k) * line + x;
+                        float* up = shine + at, dn = up + 3 * line;
+                        f8 glow = (load(up) + load(up + 1) + load(dn) + load(dn + 1)) * .25f;
+                        f8 lo = load(paper + at) * 1.9f + glow, a = tone(lo), b = tone(lo + load(ink + at) * 1.9f + glow);
+                        grey = mad(mad(b - a, cover, a), F(Table<float>([.299f, .587f, .114f])[k]), grey);
+                    }
+                    sum += Vector256.Sum(grey * part);
+                }
+            v[f] = pow1(sum / (w * h * 255 * 128) + 1e-6f, 2.2f);
+        }
+    }
+
+    static void hold(float t)
+    {
+        Held* s = H;
+        double* flash = s->flash;
+        Pad pad; float* v = (float*)&pad;
+        if (t < s->was || t > s->was + 1)                           // the music begins again: what was a moment ago still is
+        {
+            double jump = t - s->was - .01;
+            for (int i = 0; i < FLASHES; i++) flash[i] += jump;
+            for (int f = 0; f < 2 * FIELDS; f++) s->rose[f] += (float)jump;     // and fell, right behind it
+        }
+        s->was = t;
+        bool same = t - flash[FLASHES - 1] < .062;                  // the last flash is still coming up
+        int full = !same && t - flash[0] < 1.05 ? 1 : 0;            // that was the last one for now
+        for (dim = 1; ; dim *= .9f)
+        {
+            int most = 0;
+            fields_(v);
+            for (float ago = .008f; ago < .06f; ago += .0165f)      // what falls at the same time counts against it
+            {
+                int n = 0;
+                for (int f = 0; f < FIELDS; f++)
+                {
+                    if ((s->up[f] <= 0 && v[f] - s->lo[f] >= RISE - SURE) || t - s->rose[f] < ago) n++;
+                    if ((s->up[f] >= 0 && s->hi[f] - v[f] >= RISE + SURE) || t - s->fell[f] < ago) n--;
+                }
+                if (n > most) most = n;
+            }
+            if (most < FIELDS / 4 - 1 - full) break;                // the pixels may show one or two fields more than fields_()
+            if (full == 0)
+            {
+                if (!same) { flash[0] = flash[1]; flash[1] = flash[2]; flash[2] = t; }
+                break;
+            }
+            if (dim < .02f) break;
+        }
+        for (int f = 0; f < FIELDS; f++)
+        {
+            float x = v[f];
+            if (s->up[f] <= 0 && x - s->lo[f] >= RISE) { s->up[f] = 1; s->rose[f] = t; s->lo[f] = s->hi[f] = x; }
+            else if (s->up[f] >= 0 && s->hi[f] - x >= RISE) { s->up[f] = -1; s->fell[f] = t; s->lo[f] = s->hi[f] = x; }
+            s->lo[f] = min1(s->lo[f], x); s->hi[f] = max1(s->hi[f], x);
+        }
+    }
+
+    // b g r 0 of one row of colours
+    [MethodImpl(INLINE)] static f4 bgr(float* p) => Vector128.Create(p[2 * line], p[line], p[0], 0);
+    [MethodImpl(INLINE)] static f8 twice(f4 a) => Avx.InsertVector128(a.ToVector256Unsafe(), a, 1);
+
+    static void set_row(void* ctx, int y)
+    {
+        Job* j = (Job*)ctx;
+        // For every cell: ground and letter colour at its four corners after the tone curve, as start and step of a line of pixels, above
+        // (16 numbers: ground b g r 0, letter - ground b g r 0, step of the ground, step of letter - ground), and how all that changes to the lower edge.
+        short* light = stackalloc short[(cols + 1) * 32 + 16];
+        light = (short*)(((nint)light + 31) & ~31);
+        f8 step = F(1f / cw);
+        for (int x = 0; x < cols; x++)
+        {
+            int at = 3 * y * line + x;
+            f8 ground = twice(bgr(paper + at)) * 1.9f, both_ = ground + twice(bgr(ink + at)) * 1.9f;
+            Vector256<short> above = default;
+            for (int e = 0; e < 2; e++)
+            {
+                float* s = shine + at + 3 * e * line;               // the glow along the upper and the lower edge of the row
+                f8 glow = Avx.InsertVector128(bgr(s).ToVector256Unsafe(), bgr(s + 1), 1);       // left corner, right corner
+                f8 lo = tone(ground + glow), hi = tone(both_ + glow + glow) - lo;
+                f8 l0 = Avx.Permute2x128(lo, lo, 0x00), l1 = (Avx.Permute2x128(lo, lo, 0x11) - l0) * step;
+                f8 h0 = Avx.Permute2x128(hi, hi, 0x00), h1 = (Avx.Permute2x128(hi, hi, 0x11) - h0) * step;
+                l0 = mad(l1, F(.5f), l0); h0 = mad(h1, F(.5f), h0);
+                var edge = Avx2.PackSignedSaturate(Avx.ConvertToVector256Int32(Avx.Blend(l0, l1, 0xf0)), Avx.ConvertToVector256Int32(Avx.Blend(h0, h1, 0xf0)));
+                Avx.Store(light + x * 32 + 16 * e, edge - above);
+                above = edge;
+            }
+        }
+
+        int cells = width / cw, over = width - cells * cw, lines = height - y * ch;
+        if (lines > ch) lines = ch;
+        uint* o = j->@out + (nint)(y * ch) * j->pitch;
+        letters_set(o, j->pitch, y, 0, cells, lines, light);
+        if (over > 0)                                               // the last cell sticks out of the picture
+        {
+            uint* cell = stackalloc uint[cw * ch];
+            letters_set(cell, cw, y, cells, 1, lines, light + cells * 32);
+            for (int l = 0; l < lines; l++) for (int x = 0; x < over; x++) o[l * j->pitch + cells * cw + x] = cell[l * cw + x];
+        }
+    }
+
+    // The hot loop: `lines` lines of pixels through `cells` cells. Ground + (letter - ground) * cover, both blended between the corners of the cell.
+    // 16-bit numbers, 128 = one step of the screen. The memory of the graphics driver likes to be written once, from left to right, and never read.
+    static void letters_set(uint* o, int pitch, int y, int first, int cells, int lines, short* light)
+    {
+        var spread = Vector256.Create(0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 3, 3).AsByte();
+        var across = Vector256.Create(0, 0, 0x00010001, 0x00010001, 0x00020002, 0x00020002, 0x00030003, 0x00030003).AsInt16();
+        int fours = cw / 4, dots = cw * ch;
+        int* which = letter + y * line + first;
+        for (int l = 0; l < lines; l++, o += pitch)
+        {
+            var far = Avx.LoadVector256(down + l * 16);             // how far down in the cell
+            var dots4 = Avx.LoadVector256(dither + ((y * ch + l) & 3) * 16);
+            byte* to = (byte*)o, letters = atlas + l * cw;
+            short* t = light;
+            for (int c = 0; c < cells; c++, t += 32)
+            {
+                // at this line: ground, letter - ground, and their steps from pixel to pixel
+                var v = (Avx.LoadVector256(t) + Avx2.MultiplyHighRoundScale(Avx.LoadVector256(t + 16), far)).AsInt64();
+                var lo_ = Avx2.Permute4x64(v, 0xaa).AsInt16(); var up_ = Avx2.Permute4x64(v, 0xff).AsInt16();
+                var lo = Avx2.Permute4x64(v, 0x00).AsInt16() + lo_ * across + dots4; var up = Avx2.Permute4x64(v, 0x55).AsInt16() + up_ * across;
+                lo_ <<= 2; up_ <<= 2;
+                int* cover = (int*)(letters + which[c] * dots);
+                for (int i = fours; i > 0; i--, cover++, to += 16)
+                {
+                    var a = Avx2.Shuffle(Vector256.Create(*cover).AsByte(), spread).AsUInt16();
+                    var q = (Avx2.MultiplyHigh(a, up.AsUInt16()).AsInt16() + lo) >>> 7;
+                    Sse2.Store(to, Sse2.PackUnsignedSaturate(q.GetLower(), q.GetUpper()));
+                    lo += lo_; up += up_;
+                }
+            }
+        }
+    }
+
+    static Scene* last;
+    static float then;
+    static int tick;
+    public static void engine_draw(Beat* beat, Scene* scene, uint* bgra, int pitch)
+    {
+        // Letters may change thirty times a second, one half of the cells and then the other, however fast the screen is: that keeps the picture calm.
+        int now_ = whole(beat->t * 30);
+        if (scene != last || beat->t < then || beat->t > then + .3f) fresh = true;
+        Job j;
+        j.beat = beat; j.scene = scene; j.@out = bgra; j.pitch = pitch; j.turn = fresh ? 2 : now_ == tick ? 3 : now_ & 1;
+        last = scene; then = beat->t; tick = now_;
+
+#if !SMALLEST
+        double t0 = now();
+#endif
+        scene->frame(beat, cols, rows, (float)(cols * cw) / (rows * ch));
+#if !SMALLEST
+        double t1 = now();
+#endif
+        par_for(rows, &light_and_choose, &j);
+        par_for(rows + 1, &glow_down, null);
+        hold(beat->t);
+#if !SMALLEST
         double t2 = now();
-        par_for(field.rows, &set_row, null);
-        step_ms[0] = (float)(t1 - t0) * 1000; step_ms[1] = (float)(t2 - t1) * 1000; step_ms[2] = (float)(now() - t2) * 1000;
-    }
-
-    static void light_row(void* _, int gy)
-    {
-        fixed (Field* f = &field)
-        {
-            int n = f->row_len;
-            float* m = f->m + gy * 4 * n;
-            for (int x = 0; x < n * 4; x += 8) store(m + x, f8.Zero);
-            now_scene->rows(now_beat, f, gy * 4, gy * 4 + 4);
-        }
-    }
-
-    static void choose_row(void* _, int gy)
-    {
-        const int Q = 6;                                                // red, green, blue, brightness: sums; brightest, darkest
-        int cols = field.cols, n = field.row_len, at = (gy + REACH) * pitch_c + REACH;
-        float* r = field.r + gy * 4 * n, g = field.g + gy * 4 * n, b = field.b + gy * 4 * n;
-        int wide = n + 32;
-        float* light = stackalloc float[n * 4], up = stackalloc float[wide * Q];
-        // four samples on top of each other
-        for (int x = 0; x < n; x += 8)
-        {
-            f8 R = f8.Zero, G = R, B = R, S = R, top = R, low = F(1e9f);
-            for (int j = 0; j < 4 * n; j += n)
-            {
-                f8 cr = load(r + j + x), cg = load(g + j + x), cb = load(b + j + x);
-                f8 l = mad(cr, F(.32f), mad(cg, F(.56f), mad(cb, F(.12f), vmax(cr, vmax(cg, cb)) * .10f)));
-                store(light + j + x, l);
-                R += cr; G += cg; B += cb; S += l;
-                top = vmax(top, l); low = vmin(low, l);
-            }
-            store(up + x, R); store(up + wide + x, G); store(up + 2 * wide + x, B); store(up + 3 * wide + x, S);
-            store(up + 4 * wide + x, top); store(up + 5 * wide + x, low);
-        }
-        // and three next to each other: a cell; eight cells at a time
-        i8 third = Vector256.Create(0, 3, 6, 9, 12, 15, 18, 21);
-        float* thr = stackalloc float[8];
-        int* shade = stackalloc int[8];
-        for (int c = 0; c < cols; c += 8)
-        {
-            float* p = up + c * 3;
-            f8 R = three(p, third), G = three(p + wide, third), B = three(p + 2 * wide, third), S = three(p + 3 * wide, third);
-            p += 4 * wide;
-            f8 top = vmax(vmax(pick(p, third), pick(p + 1, third)), pick(p + 2, third));
-            p += wide;
-            f8 low = vmin(vmin(pick(p, third), pick(p + 1, third)), pick(p + 2, third));
-            const float expo = 1.25f;
-            R *= expo / 12; G *= expo / 12; B *= expo / 12;
-            f8 one = F(1), tone = vpow(one - vexp(S * (-2.1f * expo / 12)), F(.72f));
-            // half light, half dark: an edge goes through this cell, the letter follows its shape
-            f8 shape = both(gt((top - low) / (top + F(.03f)), F(.72f)), gt(top, F(.10f / expo)));
-            tone = sel(shape, vmax(tone, (one - vexp(top * (-2.1f * expo))) * .8f), tone);
-            store(thr, mad(top - low, F(.42f), low));
-            Avx.Store(shade, Avx.ConvertToVector256Int32(vmin(tone, one) * (LEVELS - 1f)));
-
-            f8 big = vmax(vmax(R, G), vmax(B, F(1e-4f))), k = mad(tone, F(1.22f), F(.14f)) / big, lift = tone * .04f;
-            store(ink + at + c, mad(R, k, lift)); store(ink + plane_c + at + c, mad(G, k, lift)); store(ink + 2 * plane_c + at + c, mad(B, k, lift));
-            k = vmin(F(.30f), F(.55f) / big);
-            store(paper + at + c, R * k); store(paper + plane_c + at + c, G * k); store(paper + 2 * plane_c + at + c, B * k);
-            k = vmin(vmax(big - F(.42f), f8.Zero), F(2.2f)) / big;
-            store(spill + at + c, R * k); store(spill + plane_c + at + c, G * k); store(spill + 2 * plane_c + at + c, B * k);
-
-            uint edges = any(shape);
-            for (int i = 0; i < 8 && c + i < cols; i++)
-            {
-                byte letter = shades[shade[i]];
-                if ((edges >> i & 1) != 0)
-                {
-                    float limit = thr[i];
-                    float* l = light + (c + i) * 3;
-                    int bits = 0;
-                    for (int j = 0; j < 4; j++, l += n)
-                        bits |= ((l[0] > limit ? 1 : 0) | (l[1] > limit ? 2 : 0) | (l[2] > limit ? 4 : 0)) << j * 3;
-                    letter = shapes[bits];
-                }
-                glyph[gy * cols + c + i] = letter;
-            }
-        }
-        // blur what glows along the row, narrow and wide
-        for (int at3 = at; at3 < at + 3 * plane_c; at3 += plane_c)
-        {
-            float* from = spill + at3, to = half + at3;
-            for (int i = cols; i < cols + 8; i++) from[i] = 0;
-            for (int c = 0; c < cols; c += 8)
-            {
-                f8 a = load(from + c) * bells[0], w = load(from + c) * bells[BELL];
-                for (int i = 1; i <= REACH; i++)
-                {
-                    f8 two = load(from + c - i) + load(from + c + i);
-                    a = mad(two, F(bells[i]), a); w = mad(two, F(bells[BELL + i]), w);
-                }
-                store(to + c, a); store(to + 3 * plane_c + c, w);
-            }
-        }
-    }
-    [MethodImpl(MethodImplOptions.AggressiveInlining)] static f8 pick(float* p, i8 i) => Avx2.GatherVector256(p, i, 4);
-    [MethodImpl(MethodImplOptions.AggressiveInlining)] static f8 three(float* p, i8 i) => pick(p, i) + pick(p + 1, i) + pick(p + 2, i);
-
-
-    // and down the columns; -1 and rows: the glow just outside the picture, for the corners of the outer cells
-    static void glow_row(void* _, int gy)
-    {
-        int at = (gy - 1 + REACH) * pitch_c + REACH, down = pitch_c;
-        for (int at3 = at; at3 < at + 3 * plane_c; at3 += plane_c)
-        {
-            float* a = half + at3, w = a + 3 * plane_c, to = glow + at3;
-            for (int c = -1; c < field.cols + 1; c += 8)
-            {
-                f8 sum = mad(load(a + c), F(bells[2 * BELL]), load(w + c) * bells[3 * BELL]);
-                for (int i = 1, j = down; i < REACH; i++, j += down)
-                {
-                    sum = mad(load(a + c - j) + load(a + c + j), F(bells[2 * BELL + i]), sum);
-                    sum = mad(load(w + c - j) + load(w + c + j), F(bells[3 * BELL + i]), sum);
-                }
-                store(to + c, sum);
-            }
-        }
-    }
-
-    // ---- setting the letters: the hot loop ----------------------------------------------------------------------
-    // Two million dots, so everything that can be is done once per cell: the light in the four corners of a cell is
-    // turned into finished colour there, in 16 bits. Between the corners it is mixed: down once per row, across and
-    // paper -> ink for four dots at a time. `lo` is paper + glow, `up` what the ink adds to it.
-    static void set_row(void* _, int gy)
-    {
-        int cols = field.cols, at = (gy + REACH) * pitch_c + REACH, down = pitch_c;
-        // per cell 2 x 32 bytes: [lo left, lo right - left, up left, up right - left] at the top edge, and bottom - top
-        byte* memory = stackalloc byte[(cols + 8) * 64 + 32 + (cols + 2) * cw * 4 + 32];
-        short* cells = (short*)(((nint)memory + 31) & ~31);
-        uint* line = (uint*)(cells + (cols + 8) * 32);
-        f8* q = stackalloc f8[24];                                      // [top, bottom][colour][lo l, lo r, up l, up r]
-        for (int c = 0; c < cols; c += 8)
-        {
-            for (int colour = 0; colour < 3; colour++)
-            {
-                int i = at + c + (2 - colour) * plane_c;                // the screen wants blue first
-                f8 pa = load(paper + i) * 1.9f, on = mad(load(ink + i), F(1.9f), pa);
-                float* g = glow + i;
-                f8 g0 = load(g - down - 1), g1 = load(g - down), g2 = load(g - down + 1), g3 = load(g - 1), g4 = load(g), g5 = load(g + 1);
-                f8* to = q + colour * 4;
-                corner(to, pa, on, (g0 + g1 + g3 + g4) * (.25f * 1.9f * .55f));
-                corner(to + 1, pa, on, (g1 + g2 + g4 + g5) * (.25f * 1.9f * .55f));
-                g0 = load(g + down - 1); g1 = load(g + down); g2 = load(g + down + 1);
-                corner(to + 12, pa, on, (g0 + g1 + g3 + g4) * (.25f * 1.9f * .55f));
-                corner(to + 13, pa, on, (g1 + g2 + g4 + g5) * (.25f * 1.9f * .55f));
-            }
-            turn(q, cells + c * 32);
-            turn(q + 12, cells + c * 32 + 16);
-            for (int i = c * 32; i < (c + 8) * 32; i += 32)
-                Avx.Store(cells + i + 16, Avx.LoadVector256(cells + i + 16) - Avx.LoadVector256(cells + i));
-        }
-
-        Vector256<byte> spread = Vector256.Create(-1, 0, -1, 0, -1, 0, -1, -1, -1, 1, -1, 1, -1, 1, -1, -1, -1, 2, -1, 2, -1, 2, -1, -1, -1, 3, -1, 3, -1, 3, -1, -1).AsByte();
-        short* across = stackalloc short[16 * 16];                      // how far to the right each dot is, 32768 = one cell
-        for (int x = 0; x < cw; x++) for (int i = 0; i < 4; i++) across[x * 4 + i] = (short)((x + .5f) / cw * 32768);
-        int wide = width, high = height - gy * ch;
-        if (high > ch) high = ch;
-        byte* letters_of = glyph + gy * cols;
-        for (int y = 0; y < high; y++)
-        {
-            var v = Vector256.Create((short)((y + .5f) / ch * 32768));
-            var rounding = Avx.LoadVector256(dither + (y & 3) * 16);
-            uint* to = line;
-            short* cell = cells;
-            for (int c = 0; c < cols; c++, cell += 32, to += cw)
-            {
-                var a = (Avx.LoadVector256(cell) + Avx2.MultiplyHighRoundScale(Avx.LoadVector256(cell + 16), v)).AsInt64();
-                var lo = Avx2.Permute4x64(a, 0x00).AsInt16();
-                var lod = Avx2.Permute4x64(a, 0x55).AsInt16();
-                var up = Avx2.Permute4x64(a, 0xaa).AsInt16();
-                var upd = Avx2.Permute4x64(a, 0xff).AsInt16();
-                int* cover = (int*)(atlas + (letters_of[c] * ch + y) * cw);
-                int x = 0;
-                for (; x < cw - 4; x += 8)
-                {
-                    var one = four_dots(across + x * 4, *(cover + x / 4), lo, lod, up, upd, spread) + rounding;
-                    var two = four_dots(across + x * 4 + 16, *(cover + x / 4 + 1), lo, lod, up, upd, spread) + rounding;
-                    var both = Avx2.PackUnsignedSaturate(one >>> 7, two >>> 7);
-                    Avx.Store((byte*)(to + x), Avx2.Permute4x64(both.AsInt64(), 0xd8).AsByte());
-                }
-                if (x < cw)                                             // four are left; the other four are overwritten by the next cell
-                {
-                    var one = (four_dots(across + x * 4, *(cover + x / 4), lo, lod, up, upd, spread) + rounding) >>> 7;
-                    Avx.Store((byte*)(to + x), Avx2.Permute4x64(Avx2.PackUnsignedSaturate(one, one).AsInt64(), 0xd8).AsByte());
-                }
-            }
-            // the finished line goes out in one stretch
-            byte* o = (byte*)(now_bgra + (nint)(gy * ch + y) * now_pitch), s = (byte*)line;
-            int bytes = wide * 4, k = 0;
-            if (((nint)o & 31) == 0) for (; k <= bytes - 32; k += 32) Avx.StoreAlignedNonTemporal(o + k, Avx.LoadVector256(s + k));
-            for (; k <= bytes - 32; k += 32) Avx.Store(o + k, Avx.LoadVector256(s + k));
-            for (; k < bytes; k += 4) *(int*)(o + k) = *(int*)(s + k);
-        }
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    static Vector256<short> four_dots(short* across, int cover, Vector256<short> lo, Vector256<short> lod, Vector256<short> up, Vector256<short> upd, Vector256<byte> spread)
-    {
-        var x = Avx.LoadVector256(across);
-        var a = Avx2.Shuffle(Vector256.Create(cover).AsByte(), spread).AsInt16();
-        lo += Avx2.MultiplyHighRoundScale(lod, x);
-        up += Avx2.MultiplyHighRoundScale(upd, x);
-        return lo + Avx2.MultiplyHighRoundScale(up, a);
-    }
-
-    // light -> what the screen shows: bright things bend over gently instead of clipping. 128 steps per grey level.
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    static f8 film(f8 t) => vmin(t * mad(t, F(.0625f), F(1)) * Avx.Reciprocal(t + F(1)), F(1)) * (255 * 128f);
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    static void corner(f8* to, f8 pa, f8 on, f8 g)
-    {
-        f8 lo = film(pa + g);
-        to[0] = lo;
-        to[2] = film(on + g * 2f) - lo;
-    }
-
-    // Eight cells, sorted by colour -> cell after cell. Left and right become left and the way from left to right.
-    static void turn(f8* q, short* to)
-    {
-        i8 low = I(0xffff);
-        i8* t = stackalloc i8[8];
-        for (int i = 0; i < 4; i++)
-        {
-            f8 b = q[i], g = q[4 + i], r = q[8 + i];
-            if ((i & 1) != 0) { b -= q[i - 1]; g -= q[4 + i - 1]; r -= q[8 + i - 1]; }
-            i8 bg = (Avx.ConvertToVector256Int32(b) & low) | (Avx.ConvertToVector256Int32(g) << 16), rx = (Avx.ConvertToVector256Int32(r) & low) | I(i == 0 ? 255 * 128 << 16 : 0);
-            t[i * 2] = Avx2.UnpackLow(bg, rx); t[i * 2 + 1] = Avx2.UnpackHigh(bg, rx);
-        }
-        for (int i = 0; i < 2; i++)                                     // cells 0 1 4 5, then 2 3 6 7
-        {
-            var a = Avx2.UnpackLow(t[i].AsInt64(), t[i + 2].AsInt64()); var b = Avx2.UnpackLow(t[i + 4].AsInt64(), t[i + 6].AsInt64());
-            var c = Avx2.UnpackHigh(t[i].AsInt64(), t[i + 2].AsInt64()); var d = Avx2.UnpackHigh(t[i + 4].AsInt64(), t[i + 6].AsInt64());
-            Avx.Store(to + i * 64, Avx2.Permute2x128(a, b, 0x20).AsInt16());
-            Avx.Store(to + i * 64 + 32, Avx2.Permute2x128(c, d, 0x20).AsInt16());
-            Avx.Store(to + i * 64 + 128, Avx2.Permute2x128(a, b, 0x31).AsInt16());
-            Avx.Store(to + i * 64 + 160, Avx2.Permute2x128(c, d, 0x31).AsInt16());
-        }
+#endif
+        par_for(rows, &set_row, &j);
+        fresh = false;
+#if !SMALLEST
+        double t3 = now();
+        float a = 0, b = 1e-9f;                                     // both halves of the first pass ran on all cores: share its time between them
+        for (int y = 0; y < rows; y++) { a += cost[2 * y]; b += cost[2 * y + 1]; }
+        a /= a + b;
+        step_ms[0] = (float)((t1 - t0) + (t2 - t1) * a) * 1000;
+        step_ms[1] = (float)((t2 - t1) * (1 - a)) * 1000;
+        step_ms[2] = (float)(t3 - t2) * 1000;
+#endif
     }
 }

@@ -5,6 +5,7 @@
 // so the length of the song and the place of every note are whole numbers, and each pass of the code gives the same bits.
 // For the same bits on every machine: 32-bit floats, only + - * / and conversions, no fused multiply-add, no reordering.
 // (.NET's compiler never does either by itself.)  docs/MUSIC.md explains score and sounds.
+using System.Runtime.CompilerServices;
 using static Demo;
 
 #pragma warning disable CS0649              // Drum comes out of a table
@@ -12,8 +13,9 @@ using static Demo;
 static unsafe partial class Demo
 {
     static void music_init(int rate) => Track.init(rate);
-    static float music_length() { Song* o = Song.own; return o != null ? Song.length(o) : Track.length(); }
-    static void music_at(double t, Beat* b) { Song* o = Song.own; if (o != null) Song.at(o, t, b); else Track.at(t, b); }
+    public static float music_length() { Song* o = Song.own; return o != null ? Song.length(o) : Track.length(); }
+    [MethodImpl(INLINE)] public static bool song_sure() { Song* o = Song.own; return o != null && o->heard.sure == Listen.SURE && o->heard.metre == 4; }     // beats, bars and parts of somebody's song are known
+    public static void music_at(double t, Beat* b) { Song* o = Song.own; if (o != null) Song.at(o, t, b); else Track.at(t, b); }
     static void music_render(float* stereo, long first, long frames)
     {
         Song* o = Song.own;
@@ -29,7 +31,7 @@ static unsafe class Track
     const int KICK = 0, SNARE = 1, GHOST = 2, HAT = 3, OPEN = 4, RIM = 5, CRASH = 6, BASS = 7, GROWL = 8, HOOK = 9, ARP = 10, LEVEL = 11, TRACKS = 12;
 
     // Patterns of 32 sixteenths. Drums: how hard (1-9). Bass and growl: see below. '.' = nothing new, '-' = note off.
-    static System.ReadOnlySpan<byte> pat =>
+    static byte* pat { [MethodImpl(INLINE)] get => Text(
         // kick
         /* a */ "9.........9.....9.........9....."u8 +
         /* b */ "9.........9.....9..7......9..6.."u8 +
@@ -83,8 +85,8 @@ static unsafe class Track
         /* M */ "6..............................."u8 +
         /* N */ "6...............6...........0..."u8 +      // the last beat before a drop is empty
         /* O */ "8..............................."u8 +
-        /* P */ "9..............................."u8;
-    static System.ReadOnlySpan<byte> order =>                               // [TRACKS][SLOTS]
+        /* P */ "9..............................."u8); }
+    static byte* order { [MethodImpl(INLINE)] get => Text(                                             // [TRACKS][SLOTS]
     //   intro   drop 1      brk drop 2          out
     //   0   8   16  24  32  40  48  56  64  72  80
         "....ccc.aabaaabebabe..c.abaebbbedd..bbbeaa.."u8 +      // kick
@@ -98,27 +100,27 @@ static unsafe class Track
         "........zzAzz.z.zzzA....AAABz.zABB..z.zA...."u8 +
         "....CDE....FCDEFGHIJCDE.....GHIJ..I.IHGJC.E."u8 +
         "KKKKKKKK........KKKKKKKK..........KKKKKKKKKK"u8 +
-        "L..M...NO.......P...L..NO...P...O.MNP...O.ML"u8;
-    static System.ReadOnlySpan<byte> chords => "01230123012301230123012301230123002321030123"u8;
-    static System.ReadOnlySpan<sbyte> root => [31, 29, 27, 26];             // G1 F1 Eb1 D1, as MIDI notes
-    static System.ReadOnlySpan<sbyte> tones => [55, 58, 62, 69, 53, 57, 60, 67, 51, 58, 62, 67, 54, 57, 60, 66];      // four chords of four
+        "L..M...NO.......P...L..NO...P...O.MNP...O.ML"u8); }
+    static byte* chords { [MethodImpl(INLINE)] get => Text("01230123012301230123012301230123002321030123"u8); }
+    static sbyte* root => Table<sbyte>([31, 29, 27, 26]);             // G1 F1 Eb1 D1, as MIDI notes
+    static sbyte* tones { [MethodImpl(INLINE)] get => Table<sbyte>([55, 58, 62, 69, 53, 57, 60, 67, 51, 58, 62, 67, 54, 57, 60, 66]); }      // four chords of four
     // Slow moves: where a control stands at the end of every slot (0-9). It goes there in a straight line; only when the
     // slot begins with a crash it is there at once.
     const int PAD = 0, PADCUT = 1, LEADCUT = 2, BASSVOL = 3, BASSCUT = 4, RISE = 5;
-    static System.ReadOnlySpan<byte> moves =>
+    static byte* moves { [MethodImpl(INLINE)] get => Text(
         "45666678222222223333777822223333556744445554"u8 +
         "11223457333333334444345733334444335755554321"u8 +
         "22221247555566677788345755557788346888996543"u8 +
         "55557775999999999999666499999999999999998765"u8 +
         "11111123445544565566112355666677334567784321"u8 +
-        "00000259000000000003025900000003004900000000"u8;
+        "00000259000000000003025900000003004900000000"u8); }
     // Drum voices: a tone that falls, a second tone, noise. A hit of the score starts one or more of them.
     struct Drum
     {
         public float hz, sweep, sweep_ms, tone, hold_ms, tone_ms, ratio, second;    // falls from hz+sweep to hz; second tone = hz*ratio
         public float noise, noise_ms, metal, lo, hi, drive, pan, room, wide;        // noise between lo and hi, metal 0..1, drive, -1..1, to the room, left differs from right
     }
-    static System.ReadOnlySpan<float> kit => [
+    static float* kit => Table<float>([
         //  hz sweep  ms  tone hold  ms  ratio 2nd | noise  ms metal  lo     hi   drive pan  room   wide
           50, 330,  15, 1,    45,  55, 0,    0,     0,    1, 0,   100,  9000, 1.6f, 0,    .00f, 0,    // 0 kick: body
          170,1400,   3,  .60f, 2,   9, 0,    0,    .80f,  5, 0,  2000, 14000, 1.2f, 0,    .02f, 0,    // 1 kick: click
@@ -130,7 +132,7 @@ static unsafe class Track
          400, 0,     5,  0,    1,   1, 0,    0,    .40f, 75, .5f,6500, 16000, 1.0f,-.2f,  .05f, .45f,    // 7 open hat, ride
          830, 200,   4,  .40f, 1,  16, 1.47f,.6f,  .12f, 10, 0,  2000,  9000, 1.0f,-.45f, .25f, 0,    // 8 rim
          400, 0,     5,  0,    1,   1, 0,    0,    .60f,600, .4f,3500, 15000, 1.0f, .1f,  .30f, .55f,    // 9 crash
-          34,  60, 110,  .80f, 60,330, 0,    0,    .10f,250, 0,   100,  1500, 1.4f, 0,    .20f, 0];    // 10 boom under the crash
+          34,  60, 110,  .80f, 60,330, 0,    0,    .10f,250, 0,   100,  1500, 1.4f, 0,    .20f, 0]);    // 10 boom under the crash
     const int DRUMS = 11;
 
     // ---------------------------------------------------------------- arithmetic
@@ -151,7 +153,7 @@ static unsafe class Track
         return x < 0 ? -a : a;
     }
     static float decay(float ms) => power2(-1442.695f / (ms * rate));       // factor per frame, 1/e after ms
-    static uint step_of(float hz) => (uint)whole(hz * per_hz);
+    [MethodImpl(ONCE)] static uint step_of(float hz) => (uint)whole(hz * per_hz);
     static float pitch(float note) => 440 * power2((note - 69) * (1 / 12f));
 
     // A saw tooth without the hard edge (which would fold back as wrong notes). d = 2 * step / 2^32.
@@ -163,9 +165,10 @@ static unsafe class Track
         return s;
     }
 
+    struct Cuts { public Cut a, b, c, d, e, f; }  struct Pair { public float l, r; } [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential, Size = 8 * N)] struct Block { public float v; }
     static void cut(Cut* c, float hz, float k, int kind) => cut_at(c, step_of(hz), k, kind);
-    static float once(Mem* m, Cut* c, float x) => filter(m, c, x);
-    static float two(Mem* m, Cut* c, float x) => once(m + 1, c + 1, once(m, c, x));
+    [MethodImpl(ONCE)] static float once(Mem* m, Cut* c, float x) => filter(m, c, x);
+    [MethodImpl(ONCE)] static float two(Mem* m, Cut* c, float x) => once(m + 1, c + 1, once(m, c, x));
     static float hiss_of(ref uint seed)                                     // white noise
     {
         seed = seed * 1664525 + 1013904223;
@@ -174,14 +177,14 @@ static unsafe class Track
 
     // A stack of saws: number 0, 3, 6.. in the middle, 1, 4, 7.. left, 2, 5, 8.. right.
     struct Stack { public fixed uint p[12], step[12]; public fixed float d[12], gain[12]; }
-    static void tune(Stack* v, int i, float hz, float gain)
+    static void tune(Stack* v, nint i, float hz, float gain)
     {
         v->step[i] = step_of(hz); v->d[i] = v->step[i] * (1 / 1073741824f); v->gain[i] = gain;
     }
     static void saws(Stack* v, int n, float* y)                             // one frame, left and right
     {
         float l = 0, r = 0;
-        for (int i = 0, side = 0; i < n; i++, side = side == 2 ? 0 : side + 1)
+        for (nint i = 0, side = 0; i < n; i++, side = side == 2 ? 0 : side + 1)
         {
             float x = saw(v->p[i], v->d[i]) * v->gain[i];
             v->p[i] += v->step[i];
@@ -224,15 +227,15 @@ static unsafe class Track
     static float* room_keep;
 
     const int SUB = DRUMS, REESE = 12, GROWLS = 13, LEAD = 14, PADS = 15, RING = 16, WIND = 17;
-    static System.ReadOnlySpan<float> volume => [
+    static float* volume => Table<float>([
     //  kick  click snare crack tail  ghost hat   open  rim   crash boom  sub   reese growl hook  pad   bells wind
-        1.0f, .55f, .75f, .95f, .90f, .75f,1.10f, .95f, .60f, .90f, .60f, .46f, .24f, .30f, .36f, .12f, .15f, .25f];
-    static System.ReadOnlySpan<float> send => [                             // to echo, to room (the drums have theirs in kit)
-        0, 0, 0, 0, 0, .07f, .22f, .14f, 0, .30f, .40f, .30f, 0, .20f];
+        1.0f, .55f, .75f, .95f, .90f, .75f,1.10f, .95f, .60f, .90f, .60f, .46f, .24f, .30f, .36f, .12f, .15f, .25f]);
+    static float* send => Table<float>([                             // to echo, to room (the drums have theirs in kit)
+        0, 0, 0, 0, 0, .07f, .22f, .14f, 0, .30f, .40f, .30f, 0, .20f]);
 
     // The block in the making: drums and music, left and right in turn; what goes to echo and room; the side chain.
     static float* drum, music, to_room, to_echo, duck, done;
-    static void put(int part, int i, int c, float x)
+    static void put(nint part, nint i, nint c, float x)
     {
         x *= volume[part];
         music[2 * i + c] += x;
@@ -242,15 +245,15 @@ static unsafe class Track
 
     // ---------------------------------------------------------------- the score in time
     static int step_start(int step) => (int)((long)step * blocks / STEPS);
-    static int late_by(int track, int step)                                 // odd sixteenths come 1/8 of a step late: swing
+    static int late_by(nint track, int step)                                 // odd sixteenths come 1/8 of a step late: swing
         => (step & 1) != 0 && (track == GHOST || track == HAT || track == RIM || track == ARP) ? blocks / (STEPS * 8) : 0;
-    static bool empty(int track, int step) => order[track * SLOTS + (step >> 5)] == '.';
-    static int cell(int track, int step)
+    [MethodImpl(INLINE)] static bool empty(nint track, int step) => order[track * SLOTS + (step >> 5)] == '.';
+    static int cell(nint track, int step)
     {
         int c = order[track * SLOTS + (step >> 5)];
         return c == '.' ? '.' : pat[(c <= 'Z' ? c - 'A' + 26 : c - 'a') * 32 + (step & 31)];
     }
-    static float level_at(int block)                                        // level of everything at this place, 0..1
+    [MethodImpl(INLINE)] static float level_at(int block)                                        // level of everything at this place, 0..1
     {
         for (int c, step = (int)((long)block * STEPS / blocks); step >= 0; step--)
             if ((c = cell(LEVEL, step)) != '.') return (c - '0') * (1 / 9f);
@@ -267,11 +270,11 @@ static unsafe class Track
     static void strike(int voice, float vel)
     {
         Hit* h = (Hit*)s->hit + voice;
-        Drum* d = (Drum*)Table(kit) + voice;
+        Drum* d = (Drum*)kit + voice;
         h->p = h->q = 0; h->seed = 77777u * (uint)(voice + 1); h->age = 0;
         h->fall = d->sweep; h->tone = d->tone; h->noise = d->noise; h->vel = vel;
     }
-    static void start(int track, int step)
+    static void start(nint track, int step)
     {
         int c = cell(track, step), chord = chords[step >> 5] - '0';
         if (empty(track, step))                                             // an empty slot ends the note
@@ -307,7 +310,7 @@ static unsafe class Track
                 break;
             case LEVEL: s->want = vel; break;
             case ARP:
-                int i = s->bells++ & (BELLS - 1);
+                nint i = s->bells++ & (BELLS - 1);
                 Bell* b = (Bell*)s->bell + i;
                 float hz = pitch(tones[chord * 4 + (c - '0' & 3)] + (c > '3' ? 24 : 12));
                 b->dp = step_of(hz); b->dq = step_of(hz * 2.76f);
@@ -322,21 +325,22 @@ static unsafe class Track
         float x = age / (ms * .001f * rate);
         return x >= 1 ? 1 : 1 - depth * (1 - x) * (1 - x);
     }
+    [MethodImpl(ONCE)]
     static float glide(ref float v, float want, float speed)                // goes a part of the way, says where it was
     {
         float old = v;
         v += (want - old) * speed;
         return old;
     }
-    static float between(float a, float b, int i) => a + (b - a) * i * (1f / N);
+    [MethodImpl(ONCE)] static float between(float a, float b, nint i) => a + (b - a) * i * (1f / N);
 
-    static void drums(int block)
+    [MethodImpl(INLINE)] static void drums(int block)
     {
         // "Metal" is six square waves that do not fit together; their phase follows from the time alone.
-        System.ReadOnlySpan<short> clang = [411, 609, 739, 1045, 1267, 1601];
-        float* metal = stackalloc float[N];
-        Cut* f = stackalloc Cut[2];
-        int i, k;
+        short* clang = Table<short>([411, 609, 739, 1045, 1267, 1601]);
+        Block block_; float* metal = &block_.v;
+        Cuts cuts; Cut* f = &cuts.a;
+        nint i, k;
         for (i = 0; i < N; i++) metal[i] = 0;
         for (k = 0; k < 6; k++)
         {
@@ -345,7 +349,7 @@ static unsafe class Track
         }
         for (k = 0; k < DRUMS; k++)
         {
-            Drum* d = (Drum*)Table(kit) + k;
+            Drum* d = (Drum*)kit + k;
             Hit* h = (Hit*)s->hit + k;
             if (h->tone + h->noise < 1e-4f) continue;
             float fallen = decay(d->sweep_ms), tone = decay(d->tone_ms), hiss = decay(d->noise_ms), hold = d->hold_ms * .001f * rate;
@@ -370,26 +374,26 @@ static unsafe class Track
     }
 
     // A pure sine below, above it saws that beat against each other, through two wandering notches and a low pass.
-    static void bass(int block, float place)
+    [MethodImpl(INLINE)] static void bass(int block, float place)
     {
-        System.ReadOnlySpan<float> apart = [2, 2.017f, 1.985f, 4.01f];
+        float* apart = Table<float>([2, 2.017f, 1.985f, 4.01f]);
         Bass* b = &s->bass;
         if (b->on == 0 && b->level < 1e-3f) return;
         glide(ref b->note, b->want, .3f);
         b->open *= decay(130 / (float)N);
-        float* y = stackalloc float[2];
-        Cut* f = stackalloc Cut[4];
+        Pair pair; float* y = &pair.l;
+        Cuts cuts; Cut* f = &cuts.a;
         float hz = pitch(b->note), l0 = glide(ref b->level, b->on, .15f), deep = move(BASSVOL, block);
         float wave = sine((uint)whole(place * (65536 / 16f)) << 16);        // once round in a bar
-        for (int k = 0; k < 4; k++) tune(&b->v, k, hz * apart[k], k < 3 ? 1 : .5f);
+        for (nint k = 0; k < 4; k++) tune(&b->v, k, hz * apart[k], k < 3 ? 1 : .5f);
         cut(f, 115, 1, HIGH); cut(f + 1, 620 * power2(1.5f * wave), 1.3f, NOTCH); cut(f + 2, 2200 * power2(-1.2f * wave), 1.3f, NOTCH);
         cut(f + 3, 240 * power2(4.4f * move(BASSCUT, block) + 1.6f * b->open), .8f, LOW);
-        for (int i = 0; i < N; i++)
+        for (nint i = 0; i < N; i++)
         {
             float g = between(l0, b->level, i) * duck[i] * deep, low = clip(1.3f * sine(b->p)) * g;
             b->p += step_of(hz);
             saws(&b->v, 4, y);
-            for (int c = 0; c < 2; c++)
+            for (nint c = 0; c < 2; c++)
             {
                 Mem* m = (Mem*)b->f + 4 * c;
                 put(SUB, i, c, low);
@@ -400,10 +404,10 @@ static unsafe class Track
     }
 
     // A tone bent by another one (FM), then the mouth: three filters that glide from vowel to vowel.
-    static void growl()
+    [MethodImpl(INLINE)] static void growl()
     {
-        System.ReadOnlySpan<float> vowel = [320, 700, 460, 900, 780, 1250, 480, 1900, 300, 2500];       // u o a e i
-        System.ReadOnlySpan<float> mouth = [.25f, .30f, .60f];
+        float* vowel = Table<float>([320, 700, 460, 900, 780, 1250, 480, 1900, 300, 2500]);       // u o a e i
+        float* mouth = Table<float>([.25f, .30f, .60f]);
         Growl* w = &s->growl;
         if (w->on == 0 && w->level < 1e-3f) return;
         float l0 = glide(ref w->level, w->on, .2f), hz = pitch(w->note), t = w->t += N / (.17f * rate);
@@ -411,18 +415,18 @@ static unsafe class Track
         float a1 = vowel[2 * w->from], a2 = vowel[2 * w->from + 1], f1 = a1 + (vowel[2 * w->to] - a1) * t, f2 = a2 + (vowel[2 * w->to + 1] - a2) * t;
         float bend = 20000 + 50000 * sine((uint)whole(t * 16384) << 16);    // how far the second tone bends the first, in 1/65536 turns
         uint dp = step_of(hz * (1 + .15f * (1 - t) * (1 - t))), dq = step_of(hz * .5f);
-        Cut* f = stackalloc Cut[6];
+        Cuts cuts; Cut* f = &cuts.a;
         cut(f, f1, .22f, BAND); cut(f + 1, f2, .18f, BAND); cut(f + 2, 2900, .3f, BAND);
         cut(f + 3, f1 * 1.05f, .22f, BAND); cut(f + 4, f2 * .94f, .18f, BAND); cut(f + 5, 3300, .3f, BAND);
-        for (int i = 0; i < N; i++)
+        for (nint i = 0; i < N; i++)
         {
             float x = sine(w->p + ((uint)whole(bend * sine(w->q)) << 16)) + .5f * saw(w->p, dp * (1 / 1073741824f));
             w->p += dp; w->q += dq;
             x = clip(2.2f * x);
-            for (int c = 0; c < 2; c++)
+            for (nint c = 0; c < 2; c++)
             {
                 float y = .25f * x;
-                for (int k = 0; k < 3; k++) y += mouth[k] * once((Mem*)w->f + 3 * c + k, f + 3 * c + k, x);
+                for (nint k = 0; k < 3; k++) y += mouth[k] * once((Mem*)w->f + 3 * c + k, f + 3 * c + k, x);
                 put(GROWLS, i, c, clip(2.2f * y) * between(l0, w->level, i) * duck[i]);
             }
         }
@@ -431,20 +435,20 @@ static unsafe class Track
     // Six saws side by side, and six more an octave higher.
     static void hook(int block)
     {
-        System.ReadOnlySpan<float> wide = [1, 1.0024f, .9975f, 1.0061f, 1.0098f, .9907f];
+        float* wide = Table<float>([1, 1.0024f, .9975f, 1.0061f, 1.0098f, .9907f]);
         Hook* h = &s->hook;
         if (h->on == 0 && h->level < 1e-3f) return;
         glide(ref h->note, h->want, .12f);                                  // slides quickly into the note
         h->open *= decay(180 / (float)N);
-        float* y = stackalloc float[2];
-        Cut* f = stackalloc Cut[2];
+        Pair pair; float* y = &pair.l;
+        Cuts cuts; Cut* f = &cuts.a;
         float hz = pitch(h->note), l0 = glide(ref h->level, h->on != 0 ? .55f + .45f * h->open : 0, .12f);
-        for (int k = 0; k < 12; k++) tune(&h->v, k, hz * (k < 6 ? wide[k] : 2 * wide[k - 6]), k < 6 ? 1 : .8f);
+        for (nint k = 0; k < 12; k++) tune(&h->v, k, hz * (k < 6 ? wide[k] : 2 * wide[k - 6]), k < 6 ? 1 : .8f);
         cut(f, 360, 1, HIGH); cut(f + 1, 300 * power2(5 * move(LEADCUT, block) + 1.2f * h->open), .7f, LOW);
-        for (int i = 0; i < N; i++)
+        for (nint i = 0; i < N; i++)
         {
             saws(&h->v, 12, y);
-            for (int c = 0; c < 2; c++)
+            for (nint c = 0; c < 2; c++)
                 put(LEAD, i, c, clip(.4f * two((Mem*)h->f + 2 * c, f, y[c])) * between(l0, h->level, i) * (.3f + .7f * duck[i]));
         }
     }
@@ -452,17 +456,17 @@ static unsafe class Track
     // The chord, three saws for every note.
     static void pad(int block)
     {
-        System.ReadOnlySpan<float> wide = [1, 1.0043f, .9958f];
+        float* wide = Table<float>([1, 1.0043f, .9958f]);
         int chord = chords[(int)((long)block * SLOTS / blocks)] - '0';
         float level = move(PAD, block);
-        float* y = stackalloc float[2];
-        Cut* f = stackalloc Cut[2];
-        for (int k = 0; k < 12; k++) tune(&s->pad.v, k, pitch(tones[4 * chord + k / 3]) * wide[k % 3], k % 3 != 0 ? 1 : .6f);
+        Pair pair; float* y = &pair.l;
+        Cuts cuts; Cut* f = &cuts.a;
+        for (nint k = 0; k < 12; k++) tune(&s->pad.v, k, pitch(tones[4 * chord + k / 3]) * wide[k % 3], k % 3 != 0 ? 1 : .6f);
         cut(f, 180, 1, HIGH); cut(f + 1, 200 * power2(6 * move(PADCUT, block)), .8f, LOW);
-        for (int i = 0; i < N; i++)
+        for (nint i = 0; i < N; i++)
         {
             saws(&s->pad.v, 12, y);
-            for (int c = 0; c < 2; c++) put(PADS, i, c, two((Mem*)s->pad.f + 2 * c, f, y[c]) * level * level * (.2f + .8f * duck[i]));
+            for (nint c = 0; c < 2; c++) put(PADS, i, c, two((Mem*)s->pad.f + 2 * c, f, y[c]) * level * level * (.2f + .8f * duck[i]));
         }
     }
 
@@ -470,12 +474,12 @@ static unsafe class Track
     static void bells_and_wind(int block)
     {
         float fade = decay(150), rise = move(RISE, block);
-        for (int k = 0; k < BELLS; k++)
+        for (nint k = 0; k < BELLS; k++)
         {
             Bell* b = (Bell*)s->bell + k;
             float l = b->level;
             if (l < 1e-3f) continue;
-            for (int i = 0; i < N; i++, l *= fade)
+            for (nint i = 0; i < N; i++, l *= fade)
             {
                 float x = l * sine(b->p + ((uint)whole(l * 9000 * sine(b->q)) << 16));
                 b->p += b->dp; b->q += b->dq;
@@ -486,16 +490,16 @@ static unsafe class Track
         if (rise < .01f) return;
         Cut band;
         cut(&band, 300 * power2(5 * rise), .5f, BAND);
-        for (int i = 0; i < 2 * N; i++) put(WIND, i >> 1, i & 1, once((Mem*)s->rise + (i & 1), &band, hiss_of(ref s->rise_seed)) * rise * rise);
+        for (nint i = 0; i < 2 * N; i++) put(WIND, i >> 1, i & 1, once((Mem*)s->rise + (i & 1), &band, hiss_of(ref s->rise_seed)) * rise * rise);
     }
 
     // Echo: three sixteenths, left and right in turn. Room: eight delay lines that feed each other.
-    static void space(float all0)
+    [MethodImpl(INLINE)] static void space(float all0)
     {
-        Cut* f = stackalloc Cut[3];
-        float* v = stackalloc float[LINES];
+        Cuts cuts; Cut* f = &cuts.a;
+        Block block_; float* v = &block_.v;
         cut(f, 3800, 1.2f, LOW); cut(f + 1, 350, 1.2f, HIGH); cut(f + 2, 300, 1.2f, HIGH);
-        for (int i = 0; i < N; i++, s->at++)
+        for (nint i = 0; i < N; i++, s->at++)
         {
             float g = between(all0, s->all, i) * .85f, l, r, x, sum = 0;
             int e = s->at % echo_len, k;
@@ -523,7 +527,7 @@ static unsafe class Track
 
     static void make_block()
     {
-        int i, k, b = s->block;
+        nint i, k; int b = s->block;
         for (i = 0; i < 2 * N; i++) drum[i] = music[i] = 0;
         for (i = 0; i < N; i++) to_room[i] = to_echo[i] = 0;
         for (k = 0; k < TRACKS; k++)                                        // at most one new note per track and block
@@ -542,7 +546,7 @@ static unsafe class Track
         space(all0);
 
         // Everything together: the drums and the whole are clipped softly, then a limiter that sees one block ahead.
-        float* mix = stackalloc float[2 * N];
+        Block block_; float* mix = &block_.v;
         float peak = 0, from = s->gain, next, to = s->gain + (1 - s->gain) * .012f;      // it lets go slowly
         for (i = 0; i < 2 * N; i++)
         {
@@ -564,18 +568,18 @@ static unsafe class Track
     // ---------------------------------------------------------------- what the others call
     static long at_frame;                                                   // the frame render() expects next
 
-    static void clear(float* p, int n) { while (n-- > 0) p[n] = 0; }
+    static void clear(float* p, nint n) { while (n-- > 0) p[n] = 0; }
     static void jump(int block)                                             // forget everything, begin at this block
     {
         clear((float*)s, sizeof(State) / 4);
         clear(echo, 2 * echo_len);
         clear(room, room_at[LINES]);
         s->block = block; s->gain = s->need = s->duck = 1; s->kick_age = s->snare_age = rate; s->want = level_at(block);
-        for (int k = 0; k < TRACKS; k++) while (s->next[k] < STEPS && step_start(s->next[k]) + late_by(k, s->next[k]) < block) s->next[k]++;
+        for (nint k = 0; k < TRACKS; k++) while (s->next[k] < STEPS && step_start(s->next[k]) + late_by(k, s->next[k]) < block) s->next[k]++;
     }
     public static void init(int r)
     {
-        System.ReadOnlySpan<short> primes = [1129, 1327, 1543, 1777, 1987, 2239, 2521, 2843];       // frames at 48000
+        short* primes = Table<short>([1129, 1327, 1543, 1777, 1987, 2239, 2521, 2843]);       // frames at 48000
         rate = r; per_hz = 4294967296f / r;
         blocks = (int)(((long)BARS * 240 * r + 174 * N / 2) / (174 * N));
         echo_len = (int)((long)3 * blocks * N / STEPS);
@@ -583,7 +587,7 @@ static unsafe class Track
         drum = (float*)mem(9 * N * 4); music = drum + 2 * N; done = music + 2 * N; to_room = done + 2 * N; to_echo = to_room + N; duck = to_echo + N;
         echo = (float*)mem(2 * echo_len * 4);
         room_len = (int*)mem(LINES * 4); room_at = (int*)mem((LINES + 1) * 4); room_keep = (float*)mem(LINES * 4);
-        for (int k = 0; k < LINES; k++)
+        for (nint k = 0; k < LINES; k++)
         {
             room_len[k] = (int)((long)primes[k] * r / 48000);
             room_at[k + 1] = room_at[k] + room_len[k];
@@ -592,7 +596,7 @@ static unsafe class Track
         room = (float*)mem(room_at[LINES] * 4);
         jump(0); at_frame = 0;
     }
-    public static float length() => (float)blocks * N / rate;
+    [MethodImpl(INLINE)] public static float length() => (float)blocks * N / rate;
 
     public static void render(float* stereo, long first, long frames)       // frames `first`.. of the endless loop
     {
@@ -607,7 +611,7 @@ static unsafe class Track
         }
         for (; frames-- > 0; at_frame++)
         {
-            int i = (int)(at_frame % N);
+            nint i = (nint)(at_frame % N);
             if (i == 0) make_block();
             *stereo++ = done[2 * i]; *stereo++ = done[2 * i + 1];
         }
@@ -617,7 +621,7 @@ static unsafe class Track
     static float ring(int track, int block, float ms)                       // the last hit, dying away
     {
         int step = (int)((long)block * STEPS / blocks);
-        for (int i = 0; i < 17 && step >= 0; i++, step--)                   // one bar back is enough
+        for (nint i = 0; i < 17 && step >= 0; i++, step--)                   // one bar back is enough
         {
             int c = cell(track, step), age = block - step_start(step) - late_by(track, step);
             if (c != '.' && c != '-' && age >= 0)
@@ -628,7 +632,7 @@ static unsafe class Track
     static bool held(int track, int block)                                  // is a note on?
     {
         int step = (int)((long)block * STEPS / blocks);
-        for (int i = 0; i < 65 && step >= 0; i++, step--)
+        for (nint i = 0; i < 65 && step >= 0; i++, step--)
         {
             if (empty(track, step)) return false;
             int c = cell(track, step);

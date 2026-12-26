@@ -1,9 +1,11 @@
-// Tone.cs - the arithmetic that Music.cs and Song.cs share: powers of two, sine, filter. Only + - * / of 32-bit floats, so
+// Tone.cs - the arithmetic that Music.cs and Listen.cs share: powers of two, sine, filter. Only + - * / of 32-bit floats, so
 // that every machine and every language comes to the same bits.
 global using static Tone;
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.X86;
+
+[module: SkipLocalsInit]                                                    // stackalloc is not cleared, anywhere: as in C, set what you read
 
 // Filter: low pass, high pass, band pass or notch (state variable filter, trapezoidal).
 struct Mem { public float a, b; }
@@ -11,7 +13,8 @@ struct Cut { public float g, k, h, lo, bp, hi; }
 
 static unsafe class Tone
 {
-    const MethodImplOptions INLINE = MethodImplOptions.AggressiveInlining;
+    // ONCE: one copy that is called, not one at every place where it is needed. Measured, not guessed: docs/PRESS.md
+    public const MethodImplOptions INLINE = MethodImplOptions.AggressiveInlining, ONCE = MethodImplOptions.NoInlining;
     public const int LOW = 1, BAND = 2, HIGH = 4, NOTCH = LOW | HIGH;
 
     // a float without what is behind the point; (int)x does the same, but also looks whether it fits
@@ -38,7 +41,7 @@ static unsafe class Tone
         c->g = g; c->k = k; c->h = 1 / (1 + g * (g + k));
         c->lo = kind & 1; c->bp = kind >> 1 & 1; c->hi = kind >> 2;
     }
-    [MethodImpl(INLINE)]
+    [MethodImpl(ONCE)]
     public static float filter(Mem* m, Cut* c, float x)
     {
         float hi = (x - (c->g + c->k) * m->a - m->b) * c->h, bp = c->g * hi + m->a, lo = c->g * bp + m->b;
