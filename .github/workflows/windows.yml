@@ -1,35 +1,68 @@
-name: loader test
-on: [push]
+# Builds the programs on a real Windows with build.bat, lets them run there and keeps programs, pictures and times.
+name: assembler + C version
+on: [push, workflow_dispatch]
 permissions:
   contents: read
+
 jobs:
   windows:
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      - run: choco install nasm --no-progress -y
-      - shell: cmd
+      - name: NASM
+        run: choco install nasm --no-progress -y
+      - name: Build
+        shell: cmd
         run: |
+          gcc --version
           call build.bat || exit /b 1
           mkdir result
-          copy build\artscii.exe result\packed.exe
-          copy build\artscii-plain.exe result\plain.exe
+          copy build\artscii.exe result\artscii.exe
+          copy build\artscii-plain.exe result\artscii-plain.exe
           set PACK=0
           call build.bat || exit /b 1
-          copy build\artscii.exe result\t.exe
-      - shell: pwsh
+          copy build\artscii.exe result\artscii-test.exe
+
+      # A window program does not make the shell wait and has no console: Start-Process waits and catches the text.
+      - name: Pictures, music, times
+        shell: pwsh
         run: |
-          python tools/variants.py
-          foreach ($e in Get-ChildItem result\*.exe) {
-            $a = if ($e.Name -in 'packed.exe','plain.exe') { '--window' } else { '--shot 1 x.bmp' }
-            $p = Start-Process $e.FullName $a -PassThru
-            if (-not $p.WaitForExit(6000)) { "$($e.Name): runs"; $p.Kill() } else { "{0}: exit {1:X8}" -f $e.Name, $p.ExitCode }
+          foreach ($run in @(
+              @('cube', '--shot 12 result\cube.bmp'),
+              @('flower', '--size 1920x1080 --shot 75 result\flower.bmp'),
+              @('track', '--wav track.wav'),                            # the own track; then the same file as somebody's own song
+              @('listen', '--listen track.wav'),
+              @('song', '--shot 20 result\song.bmp track.wav'),
+              @('bench', '--bench 10'),
+              @('bench-1-thread', '--bench 10 --threads 1'))) {
+            $p = Start-Process result\artscii-test.exe $run[1] -Wait -PassThru -RedirectStandardOutput "result\$($run[0]).txt"
+            Write-Host "$($run[0]): exit code $($p.ExitCode)"
+            Get-Content "result\$($run[0]).txt"
+            if ($p.ExitCode -ne 0) { exit 1 }
           }
-          $k = 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64'
-          Test-Path "$k\cdb.exe"
-          if (Test-Path "$k\cdb.exe") {
-            & "$k\gflags.exe" /i t.exe +sls
-            & "$k\cdb.exe" -g -G -c "g;q" result\t.exe --shot 1 x.bmp 2>&1 | Select-Object -Last 60
+          Get-FileHash track.wav, result\*.bmp | Format-Table Hash, Path
+
+      # The window itself, on the desktop of the machine: does it open, does it stay alive, what does it look like, does it close?
+      - name: Window
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          foreach ($run in @(@('artscii', '--window --rate'), @('artscii-plain', '--window --rate'), @('artscii', ''), @('artscii', '--window --rate track.wav'))) {
+            $p = Start-Process "result\$($run[0]).exe" "$($run[1]) --sign windows" -PassThru
+            Start-Sleep 12
+            $all = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $picture = New-Object System.Drawing.Bitmap $all.Width, $all.Height
+            [System.Drawing.Graphics]::FromImage($picture).CopyFromScreen($all.Location, [System.Drawing.Point]::Empty, $all.Size)
+            $picture.Save("$pwd\result\$($run[0]) $($run[1].Replace('--', '')).png")
+            if ($p.HasExited) { Write-Host "$run ended by itself, exit code $($p.ExitCode)"; exit 1 }
+            $p.CloseMainWindow() | Out-Null
+            if (-not $p.WaitForExit(5000)) { Write-Host "$run does not close"; $p.Kill(); exit 1 }
+            Write-Host "$run was running after 12 seconds and closed, exit code $($p.ExitCode)"
           }
-          cmd /c ver
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: artscii-asm-c-windows
+          path: result
