@@ -192,6 +192,8 @@ With your own song:
 | beat found | 82 |
 | first beat of a bar found | 68 |
 
-Not tested: real Windows, AMD processors, virus scanners, how the music sounds.
+Windows Server 2025, every push ([`windows.yml`](.github/workflows/windows.yml)): build, pictures, music, full screen, end. `artscii-song.exe`: only built there.
+
+Not tested: a real graphics or sound card, AMD processors, virus scanners, how the music sounds.
 
 [64k rules](docs/64K.md). Licence: MIT. Other versions: [assembler + C](../../tree/realtime-asm-c), [C#](../../tree/realtime-csharp). Films: [main](../../tree/main).
