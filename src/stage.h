@@ -1,0 +1,78 @@
+// stage.h - the stage of the solid scenes: cubes, knot, tower ... in a dark room of wire over a floor that mirrors.
+//
+// A scene only says what stands there: in its frame() it calls stage_begin(), adds flat faces with four corners (boxes, tubes,
+// single faces) and ends with stage_show(). Its rows() is stage_rows(), which is the same for all of them.
+//
+//   stage_drums()   the strokes of kick and snare of this scene so far, of whatever song is playing
+//   orbit()         a camera that rides on them: every kick pushes it in, every snare swings it over to the other side
+//   stage_show()    the faces as seen by the camera, in the mirror of the floor, and from the light (for the shadows)
+//   stage_rows()    light, shadow, gloss, the room with its wires, and a rim of black round everything that stands in front
+//
+// Units are free (the shapes are 2 to 8 large), y is up. Time is counted in bars since the scene began.
+#ifndef STAGE_H
+#define STAGE_H
+#include "demo.h"
+#include "vec.h"
+
+static const float ICE[3] = { .16f, .80f, 1.25f }, GOLD[3] = { 1.25f, .80f, .16f }, PINK[3] = { 1.30f, .22f, .72f },
+                   VIOLET[3] = { .50f, .26f, 1.35f }, MINT[3] = { .10f, 1.10f, .62f }, FIRE[3] = { 1.35f, .40f, .10f };
+// the sides of a cube: right left top foot front back = pink orange white yellow blue green
+static const float SIDES[6][3] = { { 1.25f, .20f, .66f }, { 1.15f, .30f, .06f }, { .98f, .98f, 1.10f }, { 1.20f, .86f, .10f }, { .10f, .62f, 1.30f }, { .10f, 1.02f, .42f } };
+
+// ---------------------------------------------------------------- time
+VEC float lin1(float b, float from, float to) { return max1(0, min1(1, (b - from) / (to - from))); }
+VEC float ease1(float x) { x = 1 - max1(0, min1(1, x)); return 1 - x * x * x; }                                 // fast away, softly there
+VEC float over1(float x, float k) { x = max1(0, min1(1, x)) - 1; return 1 + (k + 1) * x * x * x + k * x * x; }   // there, a little too far, and back
+
+typedef struct { int n; float at[192]; } Strokes;               // bars since the scene began, in order
+typedef struct { Strokes kick, snare, both; } Drums;            // the last bar before the scene is in them too (at < 0)
+const Drums *stage_drums(const Beat *, float bars);             // bars: how long the scene is. Everything up to now, nothing of what comes
+
+float since(const Strokes *, float b);                          // bars since the last stroke, 9: none yet
+float went(const Strokes *, float b, float took);               // how many strokes since the scene began, every one of them taking its time
+VEC float hit(const Strokes *s, float b, float fall) { return exp1(-since(s, b) * fall); }     // 1 at every stroke, dying away
+float side_of(const Drums *, float b, float took);              // runs between -1 and 1, to the other side with every snare
+
+// ---------------------------------------------------------------- the camera
+typedef struct { float p[3], r[3], u[3], f[3], lens; } Cam;     // place; right, up, ahead; lens = tangent of half the angle across the shorter side
+
+typedef struct { float swing, push, lean, took; } Ride;         // what the drums do to the camera
+Cam camera(const float p[3], const float to[3], float roll, float fov);                        // fov: half the angle, degrees
+Cam seat(const float p[3], const float ahead[3], const float up[3], float fov);                // looks ahead, with up above it
+Cam orbit(const Drums *, float b, Ride, float yaw, float pitch, float away, const float to[3], float fov, float roll);
+Cam between(const Cam *, const Cam *, float g);                 // on the way from one to the other
+
+// ---------------------------------------------------------------- what stands there
+void turn3(float R[9], float x, float y, float z, float angle); // a turn about an axis, as three rows
+VEC void mul33(float *o, const float *a, const float *b) { for (int i = 0; i < 9; i++) o[i] = a[i / 3 * 3] * b[i % 3] + a[i / 3 * 3 + 1] * b[i % 3 + 3] + a[i / 3 * 3 + 2] * b[i % 3 + 6]; }
+VEC void mul3v(float *o, const float *a, const float *v) { for (int i = 0; i < 3; i++) o[i] = a[3 * i] * v[0] + a[3 * i + 1] * v[1] + a[3 * i + 2] * v[2]; }
+
+enum { FACES_MAX = 10240 };
+void stage_begin(int cols, int rows, float aspect);
+// Corners in order round the face, which way it looks (any length), colour, own light.
+void stage_face(const float a[3], const float b[3], const float c[3], const float d[3], const float n[3], const float rgb[3], float glow);
+// Middle, half sizes, turn (NULL: none), one colour for each side (right left top foot front back), own light.
+void stage_box(const float p[3], const float half[3], const float *R, const float rgb[6][3], float glow);
+// A small cube with coloured plates on a black body. outer: bit k = side k shows on the whole cube, the others have `within` of their colour.
+void stage_cube(const float p[3], float half, const float *R, int outer, float within, float glow);
+
+// ---------------------------------------------------------------- how it is lit
+typedef struct {
+    float light[3], mid[3], reach;          // where the light comes from; middle and half size of what throws shadows
+    float power, amb, head, gloss, sharp;   // the light, how bright it is without, a light on the camera, the gloss and how sharp it is
+    float rim[3];                           // light along the edges
+    float near, far, dark;                  // from near on it gets darker, and at far only this much is left
+    float halo;                             // how black the rim round everything that stands in front is
+    int   open;                             // the backs of faces are seen too
+    float nearest;                          // nothing nearer than this is seen
+    float sky[3], foot[3];                  // what is nowhere: at the top and at the bottom of the picture
+    float floor, roof, room;                // heights, and half the width of the room. floor < -90: no room at all
+    float field, thick, line[3], shine, mirror, see;    // wires: how far apart, how thick, colour, light; how much the floor mirrors; how far one sees
+    float expo;
+    int   rays;                             // 1, or 2: smoother edges, for things with narrow gaps; the picture takes half as long again
+} Look;
+Look stage_look(void);                      // the usual one; change what is different
+
+void stage_show(const Cam *, const Look *);
+void stage_rows(const Beat *, Field *, int y0, int y1);
+#endif

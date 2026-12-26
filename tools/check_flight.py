@@ -24,8 +24,8 @@ extern const Scene scene_torshavn;
 int pieces(float *v, int *corners) { if (!v) scene_torshavn.init(); const World *w = world(); for (int i = 0; v && i < w->pieces; i++) { memcpy(v + 15 * i, w->piece[i].v, 60); corners[i] = w->piece[i].corners; } return w->pieces; }
 """
 
-def build():
-    d = Path(tempfile.mkdtemp()); (d / 'stub.c').write_text(STUB); src = HERE / 'src'
+def build(d):
+    d = Path(d); (d / 'stub.c').write_text(STUB); src = HERE / 'src'
     subprocess.run(['nasm', '-f', 'elf64', '-o', d / 'map.o', 'src/world_bin.asm'], cwd=HERE, check=True)
     subprocess.run(['gcc', '-std=gnu11', '-O2', '-mavx2', '-mfma', '-ffast-math', '-shared', '-fPIC', '-I', src, d / 'stub.c', src / 'world.c', src / 'scene_torshavn.c', d / 'map.o', '-lm', '-Wl,-z,notext', '-Wl,-Bsymbolic', '-o', d / 'lib.so'], check=True)
     lib = ct.CDLL(str(d / 'lib.so')); F = ct.c_float
@@ -45,7 +45,8 @@ def to_pieces(P, V, n):
     return np.where(inside, np.abs(h), rim)
 
 def main():
-    lib = build(); n = lib.pieces(None, None); V = np.zeros((n, 5, 3), np.float32); c = np.zeros(n, np.int32); lib.pieces(V.ctypes.data_as(ct.c_void_p), c.ctypes.data_as(ct.c_void_p))
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d: lib = build(d)
+    n = lib.pieces(None, None); V = np.zeros((n, 5, 3), np.float32); c = np.zeros(n, np.int32); lib.pieces(V.ctypes.data_as(ct.c_void_p), c.ctypes.data_as(ct.c_void_p))
     b = np.arange(0, BARS * STEPS + 1) / STEPS; E = [eye(lib, float(x)) for x in b]; P, R, U, D = (np.array([e[i] for e in E], float) for i in range(4))
     ground = np.array([max(0., lib.ground_at(*map(float, p[:2]))) for p in P]); over = P[:, 2] - ground
     C, r = V.mean(1), np.linalg.norm(V - V.mean(1, keepdims=True), axis=2).max(1); near = np.full(len(P), 999.)

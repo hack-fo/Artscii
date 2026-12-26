@@ -201,9 +201,9 @@ static int sound_open(void) {
     return 0;
 }
 
-static void loud(float from, float to) {                                // no clicks: down or up within 60 milliseconds
-    for (int i = 1; i <= 4; i++) {
-        float v = from + (to - from) * (float)i / 4, both[2] = { v, v };
+static void loud(float from, float to, int steps) {                     // no clicks, and a soft end
+    for (int i = 1; i <= steps; i++) {
+        float v = from + (to - from) * (float)i / (float)steps, both[2] = { v, v };
         IAudioStreamVolume_SetAllVolumes(volume, 2, both);
         Sleep(15);
     }
@@ -218,7 +218,7 @@ static void play(void) {
     IAudioClock_GetFrequency(heard, &unit);
     while (!quit && rate == song_rate) {
         if (seen != sound_order) {
-            if (playing) loud(1, 0);
+            if (playing) loud(1, 0, 4);
             IAudioClient_Stop(card);
             IAudioClient_Reset(card);                                   // its clock is at 0 again
             seen = sound_order;
@@ -241,7 +241,7 @@ static void play(void) {
             double t = clock_at(now());
             IAudioClient_Start(card);
             clock_set(t, 1);
-            loud(0, 1);
+            loud(0, 1, 4);
             playing = 1;
         }
         if (SUCCEEDED(IAudioClock_GetPosition(heard, &at, &when)) && at)
@@ -258,10 +258,10 @@ static void play(void) {
         }
         Sleep(10);
     }
-    if (playing) loud(1, 0);
+    if (playing) loud(1, 0, quit ? 20 : 4);
 }
 
-static volatile int silent;
+static volatile int silent;                                             // after `quit`: the sound has faded out
 static void sound(void *unused) {
     (void)unused;
     CoInitializeEx(0, COINIT_MULTITHREADED);
@@ -377,7 +377,7 @@ static void draw(void *unused) {
     show_init();
     while (loading && !quit) Sleep(10);                                 // started with a song: begin with it
     sys_thread(sound, 0);
-    while (!quit) {
+    while (!silent) {
         RECT r;
         HMONITOR s = MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST);
         GetClientRect(window, &r);
@@ -387,7 +387,7 @@ static void draw(void *unused) {
         if (!device && failed < 5) { w = 0; if (!screen_open(r.right, r.bottom)) { failed++; continue; } }
         if ((r.right != w || r.bottom != h) && (!sizing || !w)) {       // while somebody pulls at the edge the old size is stretched
             show_size(w = r.right, h = r.bottom);
-            if (!screen_size(w, h)) { screen_close(); failed++; continue; }
+            if (!screen_size(w, h)) { screen_close(); failed++; w = 0; continue; }
         }
         if (ready) WaitForSingleObject(ready, 200);                     // until the screen can take another picture
         // A screen that is asleep never makes us wait. Only after many hasty pictures, though: one or two are normal
@@ -397,9 +397,9 @@ static void draw(void *unused) {
         last = now();
         int every = show_every(period);
         double t = clock_at(show_pace(last, period * every) + period * every * (device ? AHEAD : 1));
-        if (!screen_show(t, w, h, every)) { screen_close(); failed++; } else if (device) failed = 0;
+        if (screen_show(t, w, h, every)) { if (device) failed = 0; }
+        else { screen_close(); failed++; w = 0; Sleep(300); }           // take everything new; after five times the plain way
     }
-    for (int i = 0; i < 40 && !silent; i++) Sleep(10);                  // the sound fades out
     screen_close();
     PostMessageW(window, WM_APP, 0, 0);
 }
@@ -472,7 +472,7 @@ static void show_window(void) {
         .hbrBackground = GetStockObject(BLACK_BRUSH), .lpszClassName = L"artscii" };
     RegisterClassW(&c);
     GetCursorPos(&p);                                                   // the screen with the mouse is the one people look at
-    window = CreateWindowExW(0, c.lpszClassName, L"artscii", WS_POPUP, p.x, p.y, 1, 1, 0, 0, me, 0);
+    window = CreateWindowExW(0, c.lpszClassName, L"artscii   (W full screen   F picture rate   space pause   \x2190 \x2192 scenes   Esc end)", WS_POPUP, p.x, p.y, 1, 1, 0, 0, me, 0);
     if (!window) ExitProcess(1);
     DragAcceptFiles(window, 1);
     full_screen(!want_window);

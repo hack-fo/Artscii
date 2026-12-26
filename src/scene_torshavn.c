@@ -585,10 +585,10 @@ VEC v3 water(v3 P, v3 d, f8 t, f8 dot, f8 coast, float time, f8 *made, f8 *wave_
         fy * 1.1f + time * .8f) - .5f) * k1 * k1;
     *wave_ = wave; *glance_ = glance;
     if (m) {
-        c = mix3(V1(.006f, .011f, .075f), V1(.045f, .032f, .170f), clamp01(glance + wave * .8f));
-        c = glow3(c, V1(.09f, .12f, .55f), clamp01(wave * 2.6f - .45f) * (.35f + glance));
+        c = mix3(V1(.014f, .020f, .125f), V1(.050f, .035f, .185f), clamp01(glance + wave * .8f));
+        c = glow3(c, V1(.09f, .12f, .55f), clamp01(wave * 3.f - .40f) * (.60f + glance));
         c = glow3(c, spots(V(P.x, P.y, P.z), V1(0, 0, 1)), .08f + .35f * clamp01(wave * 2.f));
-        c = add3(c, mul3(ring_, clamp01(.55f + wave * 1.6f) * (.35f + .75f * smooth(F(10), F(60), t))));
+        c = add3(c, mul3(ring_, clamp01(.55f + wave * 1.6f) * (.50f + .60f * smooth(F(10), F(60), t))));
         c = glow3(c, V1(.22f, .24f, .40f), clamp01(1.f - vabs(coast + 1.2f) / vmax(dot, F(.8f))) * .5f);    // a bright line where it meets the land
     }
     if (m != 255) {

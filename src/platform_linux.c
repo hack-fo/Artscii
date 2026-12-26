@@ -213,7 +213,7 @@ static int window(void) {
     Atom gone = p_XInternAtom(dpy, "WM_DELETE_WINDOW", 0), fs = p_XInternAtom(dpy, "_NET_WM_STATE_FULLSCREEN", 0);
     p_XSetWMProtocols(dpy, win, &gone, 1);
     if (full) p_XChangeProperty(dpy, win, p_XInternAtom(dpy, "_NET_WM_STATE", 0), 4, 32, PropModeReplace, (unsigned char *)&fs, 1);
-    p_XStoreName(dpy, win, "artscii");
+    p_XStoreName(dpy, win, "artscii   (W full screen   F picture rate   space pause   < > scenes   Esc end)");
     gc = p_XCreateGC(dpy, win, 0, 0);
     p_XMapRaised(dpy, win);
     x_full(full);

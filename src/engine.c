@@ -13,9 +13,10 @@
 
 enum { SX = 3, SY = 5, LETTERS = 95, NEAR = 5, FAR = 17, BORDER = 24 };
 
-// Letters from dark to bright, one line for each M_... of demo.h: grass looks like grass and glass like glass.
-static const char *const family[8] = {
-    " .:=+xO0%#@", " .:=+HE#B@", " .,'~;/\\|<>YvVX%&W#M", " .-~=+*xX#$", " .:+x*X%#@", " .-~=+*xX#$", " .:=+xE#B@", " .`:-+=*" };
+// Letters from dark to bright in twenty steps, one line for each M_... of demo.h: grass looks like grass and glass like glass.
+static const char family[8][LEVELS + 1] = {
+    " ....::++==x%%%OO#@@", " ....::++===EEEE#HB@", " ''',~;/|<vv%YVX#&WM", " ....-~~++==xxx$$XX#",
+    " ....::++**x%%XX##@@", " ...,~:;;***xxooXXX#", " ...::::++=xxxEEE#@B", " ``````..---::::+++=" };
 
 float step_ms[3];                                               // scene, choosing letters, setting letters: milliseconds of the last picture
 
@@ -125,12 +126,12 @@ COLD void tables(void) {
     }
 
     // How much each letter covers of each of the 15 parts of its cell, and what it costs if light and letter disagree there.
-    float cover[24 * 40], part[15], dark[LETTERS] = {0};
+    float cover[24 * 40], part[15];
     miss = mem(LETTERS * 96 * sizeof(float));
     for (int g = 0; g < LETTERS; g++) {
         if (g) draw_letter(32 + g, 24, 40, cover);
         for (int j = 0; j < 15; j++) part[j] = 0;
-        for (int i = 0; g && i < 24 * 40; i++) part[i / 24 / 8 * 3 + i % 24 / 8] += cover[i] / 64, dark[g] += cover[i] / (24 * 40);
+        for (int i = 0; g && i < 24 * 40; i++) part[i / 24 / 8 * 3 + i % 24 / 8] += cover[i] / 64;
         for (int bits = 0; bits < 32; bits++) for (int k = 0; k < 3; k++) {
             float sum = 0;
             for (int j = 0; j < 5; j++) {
@@ -151,26 +152,8 @@ COLD void tables(void) {
         }
     }
 
-    // Every family as LEVELS even steps of ink.
     ramps = mem(8 * LEVELS * sizeof *ramps);
-    for (int f = 0; f < 8; f++) {
-        float most = 0, least = 9;
-        int second = 0;
-        for (const char *s = family[f]; *s; s++) {
-            float d = dark[*s - 32];
-            if (d > most) most = d;
-            if (*s != ' ' && d < least) least = d, second = *s - 32;
-        }
-        for (int l = 0; l < LEVELS; l++) {
-            float want = pow1(l / (LEVELS - 1.f), 1.15f) * most, off = 9;
-            for (const char *s = family[f]; *s; s++) {
-                float d = dark[*s - 32] - want;
-                if (d < 0) d = -d;
-                if (d < off) off = d, ramps[f * LEVELS + l] = *s - 32;
-            }
-            if (l && !ramps[f * LEVELS + l]) ramps[f * LEVELS + l] = second;
-        }
-    }
+    for (int i = 0; i < 8 * LEVELS; i++) ramps[i] = family[i / LEVELS][i % LEVELS] - 32;
 }
 
 // Half a bell curve over the cells, weight in all; from the corner between two cells: 0 is the cell next to it.

@@ -18,6 +18,14 @@ int memcmp(const void *a, const void *b, size_t n) {
     for (; n--; p++, q++) if (*p != *q) return *p - *q;
     return 0;
 }
+
+// Windows lets the stack grow by one page at a time, and only if the pages are touched in order. Functions with more
+// than a page of local variables (rax = how much) call this first; it leaves every register as it was.
+__asm__(".text\n.globl ___chkstk_ms\n___chkstk_ms:\n"
+        "push %rcx\n push %rax\n lea 24(%rsp), %rcx\n"                  // rcx = the stack pointer of the caller
+        "1: sub $4096, %rax\n jb 2f\n sub $4096, %rcx\n orb $0, (%rcx)\n jmp 1b\n"
+        "2: add $4096, %rax\n sub %rax, %rcx\n orb $0, (%rcx)\n"
+        "pop %rax\n pop %rcx\n ret\n");
 #endif
 
 // Computed in double and rounded: right to the last or second to last digit of a float, which is plenty for pictures.
@@ -63,6 +71,11 @@ float atan2f(float y, float x) {
     if (b > a) r = 1.5707963267948966 - r;
     if (x < 0) r = 3.1415926535897932 - r;
     return (float)(y < 0 ? -r : r);
+}
+float __powisf2(float x, int n) {                                       // GCC turns x*x*x*x into a call of this when it wants small code
+    float r = 1;
+    for (unsigned k = n < 0 ? 0u - (unsigned)n : (unsigned)n; k; k >>= 1, x *= x) if (k & 1) r *= x;
+    return n < 0 ? 1 / r : r;
 }
 float atanf(float x) { return atan2f(x, 1); }
 

@@ -64,7 +64,7 @@ static float most(const float *x, int n, double at) {                           
 
 // ---- how well does a frequency (turns per step) fit? ---------------------------------------------------------------
 typedef struct { float re, im; } Wave;
-enum { PIECE = 4096, SETS = 4 };
+enum { PIECE = 4096, SHORT = 1024, SETS = 4 };
 static const float times[SETS] = { .5f, 1, 2, 4 }, weight[SETS] = { .4f, 1, .9f, .7f };    // half notes, beats, eighths, sixteenths
 
 static Wave turn(double turns) {                                                    // e^(-2 pi i turns)
@@ -81,41 +81,42 @@ static Wave piece(const float *x, int n, double f) {
     }
     return s;
 }
-// The beats per step: every piece of 20 s says on its own how much it likes a tempo; then the pieces are laid
-// end to end, and only the exact tempo keeps them all in step.
+// The beats per step. First every piece of 20 s says on its own how much it likes a tempo.
 static double tempo(const float *x, int n, double per_minute) {                     // per_minute: 1 beat a minute in beats per step
-    static Wave part[SETS][1024];
     double best = 0, f = 174 * per_minute;                                          // silence has no tempo
-    int pieces = n / PIECE, i, k, j;
-    if (pieces > 1024) pieces = 1024;
-    if (pieces < 1) pieces = 1;
-    int size = n < PIECE ? n : PIECE;
+    int pieces = (n + PIECE - 1) / PIECE, i, k, j;
     for (j = 0; j <= 240; j++) {
         double sum = 0, at = (120 + j * .25) * per_minute;
         for (k = 0; k < SETS; k++)
             for (i = 0; i < pieces; i += 1 + pieces / 48) {
-                Wave w = piece(x + i * PIECE, size, at * times[k]);
+                Wave w = piece(x + i * PIECE, i < pieces - 1 ? PIECE : n - i * PIECE, at * times[k]);
                 sum += weight[k] * root(w.re * w.re + w.im * w.im);
             }
         if (sum > best) { best = sum; f = at; }
     }
-    for (double step = .02 * per_minute; step > .0002 * per_minute; step *= .2) {
-        double middle = f; best = 0;
-        for (k = 0; k < SETS; k++) for (i = 0; i < pieces; i++) part[k][i] = piece(x + i * PIECE, size, middle * times[k]);
-        for (j = -14; j <= 14; j++) {
-            double sum = 0;
-            for (k = 0; k < SETS; k++) {
-                Wave s = { 0, 0 };
-                for (i = 0; i < pieces; i++) {
-                    Wave t = turn((middle + j * step) * i * times[k] * PIECE), p = part[k][i];
-                    s.re += p.re * t.re - p.im * t.im; s.im += p.re * t.im + p.im * t.re;
-                }
-                sum += weight[k] * root(s.re * s.re + s.im * s.im);
-            }
-            if (sum > best) { best = sum; f = middle + j * step; }
-        }
-    }
     return f;
+}
+// Then short pieces of 5 s are laid end to end, and only the exact tempo keeps them all in step.
+// Tries f + j * step for j = -reach..reach, gives back the best, and how well it fits.
+static double exact(const float *x, int n, double f, double step, int reach, double *fits) {
+    static Wave part[SETS][1024];
+    int pieces = (n + SHORT - 1) / SHORT, i, k, j, best = 0;
+    if (pieces > 1024) pieces = 1024;                                               // an hour and a half is enough
+    for (k = 0; k < SETS; k++) for (i = 0; i < pieces; i++)
+        part[k][i] = piece(x + i * SHORT, n - i * SHORT < SHORT ? n - i * SHORT : SHORT, f * times[k]);
+    for (*fits = 0, j = -reach; j <= reach; j++) {
+        double sum = 0;
+        for (k = 0; k < SETS; k++) {
+            Wave s = { 0, 0 };
+            for (i = 0; i < pieces; i++) {
+                Wave t = turn((f + j * step) * i * times[k] * SHORT), p = part[k][i];
+                s.re += p.re * t.re - p.im * t.im; s.im += p.re * t.im + p.im * t.re;
+            }
+            sum += weight[k] * root(s.re * s.re + s.im * s.im);
+        }
+        if (sum > *fits) { *fits = sum; best = j; }
+    }
+    return f + best * step;
 }
 
 // ---- the whole analysis --------------------------------------------------------------------------------------------
@@ -157,13 +158,17 @@ void song_analyse(const float *pcm, long frames, int rate) {
         on[i] = x - slow;
     }
 
-    // 2. tempo. Whole numbers are what people choose: take one (or a half) if that makes less than 12 ms by the end
-    double steps = (double)rate / hop, bpm = tempo(on, n, 1 / (60 * steps)) * 60 * steps, near = whole(bpm * 2 + .5) * .5;
-    double slip = (bpm - near) * n / steps / bpm;                       // seconds
+    // 2. tempo. Whole numbers are what people choose: take one if it fits (nearly) as well, or else a half
+    double steps = (double)rate / hop, minute = 1 / (60 * steps), f = tempo(on, n, minute), step, fits, also;
+    for (step = .02; step > .0002; step *= .2) f = exact(on, n, f, step * minute, 14, &fits);
+    double bpm = f / minute, near = whole(bpm + .5), half = whole(bpm) + .5;
 #ifdef SONG_TEST
     s->raw_bpm = bpm;
 #endif
-    if (slip < .012 && slip > -.012) bpm = near;
+    exact(on, n, half * minute, 0, 0, &also);
+    if (also > .99 * fits) bpm = half;
+    exact(on, n, near * minute, 0, 0, &also);
+    if (also > .98 * fits) bpm = near;
     double beat = 60 / bpm * steps;             // steps a beat
 
     // 3. the beat: all beats of the song on top of each other, in 128 parts

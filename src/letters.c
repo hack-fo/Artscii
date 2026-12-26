@@ -46,7 +46,7 @@ void letters_choose(const Choose *c) {
             letter = c->shape[pattern];
             const float *a = c->miss + was * 96, *e = c->miss + letter * 96;
             int p = pattern & 31, q = 32 + (pattern >> 5 & 31), s = 64 + (pattern >> 10);
-            if (was > 0 && a[p] + a[q] + a[s] - (e[p] + e[q] + e[s]) < 4.f) letter = was;
+            if (was > 0 && a[p] + a[q] + a[s] - (e[p] + e[q] + e[s]) < 7.5f) letter = was;
             tone = max2(tone, c->curve[CURVE + step(top)]);
             c->held[i] = tone;
         } else {                                                // an even area: a letter as dense as it is bright

@@ -87,7 +87,7 @@ EIGHT k03, 0.03
 EIGHT k80, 0.80
 EIGHT k10, 0.10
 EIGHT k42, 0.42
-EIGHT four, 4.0
+EIGHT four, 7.5
 EIGHT k028, 0.028
 EIGHT twenty, 20.0
 EIGHT nineteen, 19.0
