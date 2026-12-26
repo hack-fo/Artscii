@@ -253,6 +253,9 @@ static unsafe partial class Demo
         p = put(p, "                   least average   worst |  scene  choose     set | pictures/s\n"u8);
         double all_sum = 0, all_worst = 0; int all_n = 0;
         double* step = stackalloc double[3];
+#if FULL                                                                        // the small build has nothing that could be measured
+        long made = System.GC.GetTotalAllocatedBytes(true); int cleaned = System.GC.CollectionCount(0);
+#endif
         for (int i = 0; i < scene_count; bar += scene_list[i++].bars)
         {
             double sum = 0, least = 1e9, worst = 0;
@@ -288,7 +291,12 @@ static unsafe partial class Demo
         p = put(p, "all: average "u8); p = num(p, all_sum / all_n, 0, 2);
         p = put(p, ", worst "u8); p = num(p, all_worst, 0, 2);
         p = put(p, ", "u8); p = num(p, 1000 * all_n / all_sum, 0, 1);
-        put(p, " pictures a second\n"u8);
+        p = put(p, " pictures a second\n"u8);
+#if FULL
+        made = System.GC.GetTotalAllocatedBytes(true) - made; cleaned = System.GC.CollectionCount(0) - cleaned;
+        p = num(p, all_n, 0, 0); p = put(p, " pictures: "u8); p = num(p, made, 0, 0); p = put(p, " bytes of objects made, "u8);
+        p = num(p, cleaned, 0, 0); put(p, " garbage collections\n"u8);
+#endif
         say(report);
         return 0;
     }

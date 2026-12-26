@@ -389,7 +389,7 @@ static unsafe partial class Demo
             // the finished line goes out in one stretch
             byte* o = (byte*)(now_bgra + (nint)(gy * ch + y) * now_pitch), s = (byte*)line;
             int bytes = wide * 4, k = 0;
-            if (((nint)o & 31) == 77) for (; k <= bytes - 32; k += 32) Avx.StoreAlignedNonTemporal(o + k, Avx.LoadVector256(s + k));
+            if (((nint)o & 31) == 0) for (; k <= bytes - 32; k += 32) Avx.StoreAlignedNonTemporal(o + k, Avx.LoadVector256(s + k));
             for (; k <= bytes - 32; k += 32) Avx.Store(o + k, Avx.LoadVector256(s + k));
             for (; k < bytes; k += 4) *(int*)(o + k) = *(int*)(s + k);
         }

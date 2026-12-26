@@ -3,7 +3,8 @@
 // Everything hangs on one 64-bit ticket: upper half = number of pieces, lower half = next piece. Taking a piece is
 // a single atomic add, so a thread that wakes up late can never mix up two jobs: it reads count and number
 // together, and as long as it holds a valid piece the job cannot end and `job` cannot change.
-// (.NET has Parallel.For for this. It creates objects for every call and takes longer to get going: README, "Threads".)
+// (.NET has Parallel.For for this. It creates objects for every call and takes longer to get going: README, "Threads".
+// To compare: dotnet publish -p:Full=true -p:Parallel=true, then --bench.)
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics.X86;
 using System.Threading;
@@ -61,6 +62,12 @@ static unsafe partial class Demo
         }
     }
 
+#if PARALLEL
+    static System.Threading.Tasks.ParallelOptions options;
+    static void pool_init(int n) => options = new() { MaxDegreeOfParallelism = n };
+    public static void par_for(int n, delegate*<void*, int, void> fn, void* ctx)
+        => System.Threading.Tasks.Parallel.For(0, n, options, i => fn(ctx, i));
+#else
     static void pool_init(int n) { while (--n > 0) sys_thread(&Worker, null); }
 
     public static void par_for(int n, delegate*<void*, int, void> fn, void* ctx)
@@ -83,4 +90,5 @@ static unsafe partial class Demo
             if (!Soon(ref pool.open, left)) sys_sleep_on(ref pool.open, left);
         Interlocked.Exchange(ref pool.busy, 0);
     }
+#endif
 }

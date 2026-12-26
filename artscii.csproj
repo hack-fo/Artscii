@@ -21,27 +21,28 @@
     <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
     <GenerateTargetFrameworkAttribute>false</GenerateTargetFrameworkAttribute>
     <ProduceReferenceAssembly>false</ProduceReferenceAssembly>
-    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <DisableTransitiveFrameworkReferenceDownloads>true</DisableTransitiveFrameworkReferenceDownloads>      <!-- no web server parts -->
 
     <PublishAot>true</PublishAot>
     <IlcInstructionSet>x86-64-v3</IlcInstructionSet>                               <!-- AVX2, FMA -->
     <IlcFoldIdenticalMethodBodies>true</IlcFoldIdenticalMethodBodies>
+    <OptimizationPreference Condition="'$(OptimizationPreference)' == ''">Size</OptimizationPreference>          <!-- costs no speed here: README -->
     <CETCompat>false</CETCompat>
   </PropertyGroup>
 
   <!-- Every honest switch that makes the full build smaller. What each one brings: README, "Size". -->
   <PropertyGroup Condition="'$(Full)' == 'true'">
-    <DefineConstants>$(DefineConstants);FULL</DefineConstants>
-    <OptimizationPreference Condition="'$(OptimizationPreference)' == ''">Size</OptimizationPreference>
     <InvariantGlobalization>true</InvariantGlobalization>
     <UseSystemResourceKeys>true</UseSystemResourceKeys>
     <StackTraceSupport>false</StackTraceSupport>
     <DebuggerSupport>false</DebuggerSupport>
     <EventSourceSupport>false</EventSourceSupport>
-    <EnableUnsafeBinaryFormatterSerialization>false</EnableUnsafeBinaryFormatterSerialization>
+    <DefineConstants>$(DefineConstants);FULL</DefineConstants>
+    <DefineConstants Condition="'$(Parallel)' == 'true'">$(DefineConstants);PARALLEL</DefineConstants>          <!-- only to compare, see Pool.cs -->
   </PropertyGroup>
   <ItemGroup Condition="'$(Full)' == 'true'">
     <Compile Remove="src/Mini.cs" />
+    <IlcArg Include="--reflectiondata:none" />
   </ItemGroup>
 
   <PropertyGroup Condition="'$(Full)' != 'true'">
@@ -61,18 +62,25 @@
     <LinkerArg Include="gdi32.lib dwmapi.lib d3d11.lib synchronization.lib" Condition="'$(Windows)' == 'true' and '$(OS)' == 'Windows_NT'" />
   </ItemGroup>
 
-  <!-- A Windows program from Linux: Microsoft's compiler can do it, only its build script objects. lld-link links. -->
+  <!-- lld-link instead of Microsoft's linker, with the import libraries of mingw-w64. Always so when a Windows program is
+       built on Linux (the compiler can do it, only its build script objects); on Windows: -p:Lld=true -p:ImportLibs=folder -->
   <PropertyGroup Condition="'$(Windows)' == 'true' and '$(OS)' != 'Windows_NT'">
     <DisableUnsupportedError>true</DisableUnsupportedError>
-    <IlcUseEnvironmentalTools>true</IlcUseEnvironmentalTools>
+    <Lld>true</Lld>
     <ImportLibs Condition="'$(ImportLibs)' == ''">/usr/x86_64-w64-mingw32/lib</ImportLibs>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Lld)' == 'true'">
+    <IlcUseEnvironmentalTools>true</IlcUseEnvironmentalTools>
   </PropertyGroup>
 
   <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" />
 
-  <PropertyGroup Condition="'$(Windows)' == 'true' and '$(OS)' != 'Windows_NT'">
+  <PropertyGroup Condition="'$(Lld)' == 'true'">
     <CppLinker>lld-link</CppLinker>
   </PropertyGroup>
+  <Target Name="NotHere" BeforeTargets="PrepareForBuild" Condition="'$(Lld)' == 'true' and '$(Full)' == 'true'">
+    <Error Text="The full build for Windows needs Microsoft's linker and C library, so it has to be made on Windows." />
+  </Target>
 
   <!-- The small build: no reference to the .NET library for the C# compiler ... -->
   <Target Name="NoLibrary" AfterTargets="FindReferenceAssembliesForReferences" Condition="'$(Full)' != 'true'">
@@ -80,6 +88,15 @@
       <ReferencePathWithRefAssemblies Remove="@(ReferencePathWithRefAssemblies)" />
       <ReferencePath Remove="@(ReferencePath)" />
       <Analyzer Remove="@(Analyzer)" />
+    </ItemGroup>
+  </Target>
+  <!-- ... no switches for a library that is not there ... -->
+  <Target Name="NoSettings" BeforeTargets="WriteIlcRspFileForCompilation" DependsOnTargets="ComputeIlcCompileInputs;SetupOSSpecificProps" Condition="'$(Full)' != 'true'">
+    <ItemGroup>
+      <IlcReference Remove="@(IlcReference)" />
+      <RuntimeHostConfigurationOption Remove="@(RuntimeHostConfigurationOption)" />
+      <_TrimmerFeatureSettings Remove="@(_TrimmerFeatureSettings)" />
+      <IlcArg Include="--reflectiondata:none;--noinlinetls" />
     </ItemGroup>
   </Target>
   <!-- ... and nothing for the linker but our own code and the names of the system's functions. -->
@@ -91,8 +108,8 @@
     </ItemGroup>
     <ItemGroup Condition="'$(Windows)' == 'true'">
       <SystemLibrary Include="kernel32;user32;gdi32;ole32;dwmapi;d3d11;synchronization" />
-      <LinkerArg Include="@(SystemLibrary->'%(Identity).lib')" Condition="'$(OS)' == 'Windows_NT'" />
-      <LinkerArg Include="@(SystemLibrary->'$(ImportLibs)/lib%(Identity).a')" Condition="'$(OS)' != 'Windows_NT'" />
+      <LinkerArg Include="@(SystemLibrary->'%(Identity).lib')" Condition="'$(Lld)' != 'true'" />
+      <LinkerArg Include="@(SystemLibrary->'&quot;$(ImportLibs)/lib%(Identity).a&quot;')" Condition="'$(Lld)' == 'true'" />
       <LinkerArg Include="/NOLOGO /MANIFEST:NO /NODEFAULTLIB /INCREMENTAL:NO /SUBSYSTEM:WINDOWS /ENTRY:$(EntryPointSymbol) /NOIMPLIB /OPT:REF /OPT:ICF /MERGE:.managedcode=.text /MERGE:hydrated=.bss /MERGE:.modules=.rdata /MERGE:.pdata=.rdata" />
     </ItemGroup>
   </Target>

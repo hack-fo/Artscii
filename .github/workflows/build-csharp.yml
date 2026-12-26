@@ -1,0 +1,69 @@
+# Builds artscii.exe on a real Windows, small and full, lets it run there and keeps programs, pictures and times.
+name: C# version
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - name: Build
+        shell: cmd
+        run: |
+          call build.bat || exit /b 1
+          call build.bat full || exit /b 1
+
+      # A window program does not make the shell wait and has no console: Start-Process waits and catches the text.
+      - name: Pictures and times
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory result | Out-Null
+          foreach ($kind in 'small', 'full') {
+            $exe = if ($kind -eq 'small') { 'out\artscii.exe' } else { 'out\full\artscii.exe' }
+            Copy-Item $exe "result\artscii-$kind.exe"
+            foreach ($run in @(
+                @('shot', '--shot 1 result\shot-KIND.bmp'),
+                @('wide', '--size 1920x1080 --shot 1 result\wide-KIND.bmp'),
+                @('bench', '--bench 10'),
+                @('bench-1-thread', '--bench 10 --threads 1'))) {
+              $p = Start-Process $exe $run[1].Replace('KIND', $kind) -Wait -PassThru -RedirectStandardOutput "result\$($run[0])-$kind.txt"
+              Write-Host "$kind $($run[0]): exit code $($p.ExitCode)"
+              Get-Content "result\$($run[0])-$kind.txt"
+              if ($p.ExitCode -ne 0) { exit 1 }
+            }
+          }
+          foreach ($shot in 'shot', 'wide') {
+            if ((Get-FileHash "result\$shot-small.bmp").Hash -ne (Get-FileHash "result\$shot-full.bmp").Hash) { Write-Host "$shot is not the same in both builds"; exit 1 }
+          }
+          Get-ChildItem result | Format-Table Name, Length
+
+      # The window itself, on the desktop of the machine: does it open, does it stay alive, what does it look like?
+      - name: Window
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          foreach ($kind in 'small', 'full') {
+            foreach ($way in '', '--gdi') {
+              $p = Start-Process "result\artscii-$kind.exe" "--window --rate $way" -PassThru
+              Start-Sleep 6
+              $all = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+              $picture = New-Object System.Drawing.Bitmap $all.Width, $all.Height
+              [System.Drawing.Graphics]::FromImage($picture).CopyFromScreen($all.Location, [System.Drawing.Point]::Empty, $all.Size)
+              $picture.Save("$pwd\result\window-$kind$way.png")
+              if ($p.HasExited) { Write-Host "$kind $way ended by itself, exit code $($p.ExitCode)"; exit 1 }
+              Stop-Process $p
+              Write-Host "$kind $way was still running after 6 seconds"
+            }
+          }
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: artscii-csharp-windows
+          path: result

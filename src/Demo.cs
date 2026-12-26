@@ -7,6 +7,12 @@
 //   Engine.cs    from light to letters                      Vec.cs    maths, eight numbers at a time
 //   Scenes.cs    what there is to see                       Pool.cs   all cores at once
 //   Music.cs     what there is to hear                      Windows.cs / Linux.cs   window, sound, files, threads
+// A call into the system normally tells the garbage collector first. The small build has none, so its calls go out [Direct].
+#if FULL
+global using Direct = System.Security.SuppressUnmanagedCodeSecurityAttribute;              // no effect, just a name
+#else
+global using Direct = System.Runtime.InteropServices.SuppressGCTransitionAttribute;
+#endif
 using System.Runtime.CompilerServices;
 
 // Where the music is: t seconds, bar with fraction, beat 0..1 inside the beat, k 0..1 through the scene, levels 0..1.

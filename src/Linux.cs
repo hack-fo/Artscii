@@ -7,21 +7,21 @@ using System.Runtime.InteropServices;
 static unsafe partial class Demo
 {
     const string C = "libc", X = "libX11", XE = "libXext";
-    [DllImport(C)] static extern nint write(int fd, void* p, nint n);
-    [DllImport(C)] static extern nint read(int fd, void* p, nint n);
-    [DllImport(C)] static extern int open(byte* path, int flags, int mode);
-    [DllImport(C)] static extern int close(int fd);
-    [DllImport(C)] static extern void* mmap(void* at, nint n, int prot, int flags, int fd, nint offset);
-    [DllImport(C)] static extern int madvise(void* at, nint n, int advice);
-    [DllImport(C)] static extern int clock_gettime(int clock, long* t);
-    [DllImport(C)] static extern nint syscall(nint n, int* p, nint op, nint v, void* timeout, void* p2, nint v3);
-    [DllImport(C)] static extern int pthread_create(nint* id, void* attributes, delegate* unmanaged<void*, uint> fn, void* arg);
-    [DllImport(C)] static extern int sched_getaffinity(int pid, nint size, void* set);
-    [DllImport(C)] static extern int usleep(uint us);
-    [DllImport(C)] static extern int shmget(int key, nint size, int flags);
-    [DllImport(C)] static extern void* shmat(int id, void* at, int flags);
-    [DllImport(C)] static extern int shmdt(void* at);
-    [DllImport(C)] static extern int shmctl(int id, int command, void* buffer);
+    [DllImport(C), Direct] static extern nint write(int fd, void* p, nint n);
+    [DllImport(C), Direct] static extern nint read(int fd, void* p, nint n);
+    [DllImport(C), Direct] static extern int open(byte* path, int flags, int mode);
+    [DllImport(C), Direct] static extern int close(int fd);
+    [DllImport(C), Direct] static extern void* mmap(void* at, nint n, int prot, int flags, int fd, nint offset);
+    [DllImport(C), Direct] static extern int madvise(void* at, nint n, int advice);
+    [DllImport(C), Direct] static extern int clock_gettime(int clock, long* t);
+    [DllImport(C), Direct] static extern nint syscall(nint n, int* p, nint op, nint v, void* timeout, void* p2, nint v3);
+    [DllImport(C), Direct] static extern int pthread_create(nint* id, void* attributes, delegate* unmanaged<void*, uint> fn, void* arg);
+    [DllImport(C), Direct] static extern int sched_getaffinity(int pid, nint size, void* set);
+    [DllImport(C), Direct] static extern int usleep(uint us);
+    [DllImport(C), Direct] static extern int shmget(int key, nint size, int flags);
+    [DllImport(C), Direct] static extern void* shmat(int id, void* at, int flags);
+    [DllImport(C), Direct] static extern int shmdt(void* at);
+    [DllImport(C), Direct] static extern int shmctl(int id, int command, void* buffer);
 
     // ---- memory: two big stretches of addresses, real memory comes when it is touched ----------------------------
     const nint STRETCH = 0x3fff0000;
@@ -74,29 +74,29 @@ static unsafe partial class Demo
     }
 
     // ---- window --------------------------------------------------------------------------------------------------
-    [DllImport(X)] static extern nint XOpenDisplay(byte* name);
-    [DllImport(X)] static extern nint XDefaultRootWindow(nint d);
-    [DllImport(X)] static extern int XDefaultScreen(nint d);
-    [DllImport(X)] static extern int XDisplayWidth(nint d, int s);
-    [DllImport(X)] static extern int XDisplayHeight(nint d, int s);
-    [DllImport(X)] static extern nint XDefaultVisual(nint d, int s);
-    [DllImport(X)] static extern int XDefaultDepth(nint d, int s);
-    [DllImport(X)] static extern nint XDefaultGC(nint d, int s);
-    [DllImport(X)] static extern nint XCreateWindow(nint d, nint parent, int x, int y, int w, int h, int border, int depth, uint kind, nint visual, nint mask, void* attributes);
-    [DllImport(X)] static extern int XDestroyWindow(nint d, nint w);
-    [DllImport(X)] static extern int XMapRaised(nint d, nint w);
-    [DllImport(X)] static extern int XStoreName(nint d, nint w, byte* name);
-    [DllImport(X)] static extern nint XInternAtom(nint d, byte* name, int only);
-    [DllImport(X)] static extern int XSetWMProtocols(nint d, nint w, nint* atoms, int n);
-    [DllImport(X)] static extern int XSetInputFocus(nint d, nint w, int revert, nint t);
-    [DllImport(X)] static extern int XPending(nint d);
-    [DllImport(X)] static extern int XNextEvent(nint d, void* e);
-    [DllImport(X)] static extern nint XLookupKeysym(void* e, int index);
-    [DllImport(X)] static extern int XSync(nint d, int discard);
-    [DllImport(XE)] static extern XImage* XShmCreateImage(nint d, nint visual, int depth, int format, void* data, Shm* info, int w, int h);
-    [DllImport(XE)] static extern int XShmAttach(nint d, Shm* info);
-    [DllImport(XE)] static extern int XShmDetach(nint d, Shm* info);
-    [DllImport(XE)] static extern int XShmPutImage(nint d, nint w, nint gc, XImage* i, int sx, int sy, int x, int y, int dx, int dy, int events);
+    [DllImport(X), Direct] static extern nint XOpenDisplay(byte* name);
+    [DllImport(X), Direct] static extern nint XDefaultRootWindow(nint d);
+    [DllImport(X), Direct] static extern int XDefaultScreen(nint d);
+    [DllImport(X), Direct] static extern int XDisplayWidth(nint d, int s);
+    [DllImport(X), Direct] static extern int XDisplayHeight(nint d, int s);
+    [DllImport(X), Direct] static extern nint XDefaultVisual(nint d, int s);
+    [DllImport(X), Direct] static extern int XDefaultDepth(nint d, int s);
+    [DllImport(X), Direct] static extern nint XDefaultGC(nint d, int s);
+    [DllImport(X), Direct] static extern nint XCreateWindow(nint d, nint parent, int x, int y, int w, int h, int border, int depth, uint kind, nint visual, nint mask, void* attributes);
+    [DllImport(X), Direct] static extern int XDestroyWindow(nint d, nint w);
+    [DllImport(X), Direct] static extern int XMapRaised(nint d, nint w);
+    [DllImport(X), Direct] static extern int XStoreName(nint d, nint w, byte* name);
+    [DllImport(X), Direct] static extern nint XInternAtom(nint d, byte* name, int only);
+    [DllImport(X), Direct] static extern int XSetWMProtocols(nint d, nint w, nint* atoms, int n);
+    [DllImport(X), Direct] static extern int XSetInputFocus(nint d, nint w, int revert, nint t);
+    [DllImport(X), Direct] static extern int XPending(nint d);
+    [DllImport(X), Direct] static extern int XNextEvent(nint d, void* e);
+    [DllImport(X), Direct] static extern nint XLookupKeysym(void* e, int index);
+    [DllImport(X), Direct] static extern int XSync(nint d, int discard);
+    [DllImport(XE), Direct] static extern XImage* XShmCreateImage(nint d, nint visual, int depth, int format, void* data, Shm* info, int w, int h);
+    [DllImport(XE), Direct] static extern int XShmAttach(nint d, Shm* info);
+    [DllImport(XE), Direct] static extern int XShmDetach(nint d, Shm* info);
+    [DllImport(XE), Direct] static extern int XShmPutImage(nint d, nint w, nint gc, XImage* i, int sx, int sy, int x, int y, int dx, int dy, int events);
 
     struct XImage { public int width, height, xoffset, format; public void* data; public int order, unit, bit, pad, depth, bytes_per_line; }
     struct Shm { public nint seg; public int id; public void* at; public int read_only; }

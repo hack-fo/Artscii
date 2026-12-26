@@ -15,25 +15,25 @@ static unsafe partial class Demo
     static int sizing, dirty, full, new_screen;
 
     // ---- memory, time, threads -----------------------------------------------------------------------------------
-    [DllImport(K)] static extern void* VirtualAlloc(void* at, nint bytes, uint kind, uint protect);
-    [DllImport(K)] static extern int VirtualFree(void* at, nint bytes, uint kind);
-    [DllImport(K)] static extern int QueryPerformanceCounter(long* t);
-    [DllImport(K)] static extern int QueryPerformanceFrequency(long* f);
-    [DllImport(K)] static extern nint CreateThread(void* security, nint stack, delegate* unmanaged<void*, uint> fn, void* arg, uint flags, uint* id);
-    [DllImport(K)] static extern nint GetCurrentThread();
-    [DllImport(K)] static extern int SetThreadPriority(nint thread, int priority);
-    [DllImport(K)] static extern int CloseHandle(nint h);
-    [DllImport(K)] static extern uint WaitForSingleObject(nint h, uint ms);
-    [DllImport(K)] static extern void GetSystemInfo(int* info);
-    [DllImport(K)] static extern int IsProcessorFeaturePresent(uint feature);
-    [DllImport(K)] static extern long GetEnabledXStateFeatures();
-    [DllImport(K)] static extern nint LoadLibraryExA(byte* name, nint zero, uint flags);
-    [DllImport(K)] static extern void* GetProcAddress(nint dll, byte* name);
-    [DllImport(K)] static extern void Sleep(uint ms);
-    [DllImport(K)] static extern void ExitProcess(uint code);
-    [DllImport(K)] static extern uint SetThreadExecutionState(uint flags);
-    [DllImport(SY)] static extern int WaitOnAddress(int* p, int* seen, nint size, uint ms);
-    [DllImport(SY)] static extern void WakeByAddressAll(int* p);
+    [DllImport(K), Direct] static extern void* VirtualAlloc(void* at, nint bytes, uint kind, uint protect);
+    [DllImport(K), Direct] static extern int VirtualFree(void* at, nint bytes, uint kind);
+    [DllImport(K), Direct] static extern int QueryPerformanceCounter(long* t);
+    [DllImport(K), Direct] static extern int QueryPerformanceFrequency(long* f);
+    [DllImport(K), Direct] static extern nint CreateThread(void* security, nint stack, delegate* unmanaged<void*, uint> fn, void* arg, uint flags, uint* id);
+    [DllImport(K), Direct] static extern nint GetCurrentThread();
+    [DllImport(K), Direct] static extern int SetThreadPriority(nint thread, int priority);
+    [DllImport(K), Direct] static extern int CloseHandle(nint h);
+    [DllImport(K), Direct] static extern uint WaitForSingleObject(nint h, uint ms);
+    [DllImport(K), Direct] static extern void GetSystemInfo(int* info);
+    [DllImport(K), Direct] static extern int IsProcessorFeaturePresent(uint feature);
+    [DllImport(K), Direct] static extern long GetEnabledXStateFeatures();
+    [DllImport(K), Direct] static extern nint LoadLibraryExA(byte* name, nint zero, uint flags);
+    [DllImport(K), Direct] static extern void* GetProcAddress(nint dll, byte* name);
+    [DllImport(K), Direct] static extern void Sleep(uint ms);
+    [DllImport(K), Direct] static extern void ExitProcess(uint code);
+    [DllImport(K), Direct] static extern uint SetThreadExecutionState(uint flags);
+    [DllImport(SY), Direct] static extern int WaitOnAddress(int* p, int* seen, nint size, uint ms);
+    [DllImport(SY), Direct] static extern void WakeByAddressAll(int* p);
 
     // Two pieces of address space, far larger than needed; Windows only gives memory for what is really taken.
     const nint ROOM = 0x3fff0000;             // nearly a gigabyte
@@ -82,14 +82,14 @@ static unsafe partial class Demo
     }
 
     // ---- text and files ------------------------------------------------------------------------------------------
-    [DllImport(K)] static extern nint GetStdHandle(int which);
-    [DllImport(K)] static extern int AttachConsole(int process);
-    [DllImport(K)] static extern nint CreateFileW(char* path, uint access, uint share, void* security, uint how, uint flags, nint template);
-    [DllImport(K)] static extern int WriteFile(nint f, void* data, uint bytes, uint* done, void* overlapped);
-    [DllImport(K)] static extern char* GetCommandLineW();
-    [DllImport(K)] static extern int MultiByteToWideChar(uint page, uint flags, byte* s, int n, char* to, int room);
-    [DllImport(K)] static extern int WideCharToMultiByte(uint page, uint flags, char* s, int n, byte* to, int room, byte* unknown, int* used);
-    [DllImport(U)] static extern int MessageBoxA(nint owner, byte* text, byte* title, uint kind);
+    [DllImport(K), Direct] static extern nint GetStdHandle(int which);
+    [DllImport(K), Direct] static extern int AttachConsole(int process);
+    [DllImport(K), Direct] static extern nint CreateFileW(char* path, uint access, uint share, void* security, uint how, uint flags, nint template);
+    [DllImport(K), Direct] static extern int WriteFile(nint f, void* data, uint bytes, uint* done, void* overlapped);
+    [DllImport(K), Direct] static extern char* GetCommandLineW();
+    [DllImport(K), Direct] static extern int MultiByteToWideChar(uint page, uint flags, byte* s, int n, char* to, int room);
+    [DllImport(K), Direct] static extern int WideCharToMultiByte(uint page, uint flags, char* s, int n, byte* to, int room, byte* unknown, int* used);
+    [DllImport(U), Direct] static extern int MessageBoxA(nint owner, byte* text, byte* title, uint kind);
 
     static void say(byte* s)
     {
@@ -149,9 +149,9 @@ static unsafe partial class Demo
     // ---- sound ---------------------------------------------------------------------------------------------------
     // WASAPI, shared with all other programs. The buffer of the sound card itself holds half a second, so there is no
     // need for one of our own, and a hiccup of the machine is not heard. Windows converts to the rate of the card.
-    [DllImport(O)] static extern int CoInitializeEx(void* zero, uint how);
-    [DllImport(O)] static extern int CoCreateInstance(byte* kind, void* outer, uint where, byte* iid, void** o);
-    [DllImport(O)] static extern void CoTaskMemFree(void* p);
+    [DllImport(O), Direct] static extern int CoInitializeEx(void* zero, uint how);
+    [DllImport(O), Direct] static extern int CoCreateInstance(byte* kind, void* outer, uint where, byte* iid, void** o);
+    [DllImport(O), Direct] static extern void CoTaskMemFree(void* p);
     static void* devices, card, writer, heard, volume;
     static char* card_id;
     static uint card_frames;
@@ -290,10 +290,10 @@ static unsafe partial class Demo
     // itself, no tearing, and an even beat at 60, 120 or 144 Hz. In full screen Windows then shows our picture directly.
     // (SetDIBitsToDevice, the plain old way, copies twice with the processor and waits for the desktop instead of the
     // screen. It stays as the way out if there is no Direct3D at all, and for comparison with --gdi.)
-    [DllImport("d3d11")] static extern int D3D11CreateDevice(void* adapter, int kind, nint software, uint flags, void* levels, uint n, uint sdk, void** device, void* level, void** context);
-    [DllImport("dwmapi")] static extern int DwmFlush();
-    [DllImport(G)] static extern int SetDIBitsToDevice(nint dc, int x, int y, int w, int h, int sx, int sy, int first, int lines, void* dots, void* info, uint use);
-    [DllImport(G)] static extern int StretchDIBits(nint dc, int x, int y, int w, int h, int sx, int sy, int sw, int sh, void* dots, void* info, uint use, uint how);
+    [DllImport("d3d11"), Direct] static extern int D3D11CreateDevice(void* adapter, int kind, nint software, uint flags, void* levels, uint n, uint sdk, void** device, void* level, void** context);
+    [DllImport("dwmapi"), Direct] static extern int DwmFlush();
+    [DllImport(G), Direct] static extern int SetDIBitsToDevice(nint dc, int x, int y, int w, int h, int sx, int sy, int first, int lines, void* dots, void* info, uint use);
+    [DllImport(G), Direct] static extern int StretchDIBits(nint dc, int x, int y, int w, int h, int sx, int sy, int sw, int sh, void* dots, void* info, uint use, uint how);
     static void* device, context, chain, texture;
     static nint ready;
     static uint* plain;                                                     // the picture when Windows has to copy it
@@ -431,30 +431,30 @@ static unsafe partial class Demo
     }
 
     // ---- window --------------------------------------------------------------------------------------------------
-    [DllImport(U)] static extern nint GetDC(nint w);
-    [DllImport(U)] static extern int ReleaseDC(nint w, nint dc);
-    [DllImport(U)] static extern int GetClientRect(nint w, int* r);
-    [DllImport(U)] static extern int IsIconic(nint w);
-    [DllImport(U)] static extern nint MonitorFromWindow(nint w, uint how);
-    [DllImport(U)] static extern int GetMonitorInfoA(nint m, int* info);
-    [DllImport(U)] static extern int EnumDisplaySettingsA(byte* screen, int mode, int* d);
-    [DllImport(U)] static extern int PostMessageA(nint w, uint msg, nint a, nint b);
-    [DllImport(U)] static extern nint DefWindowProcA(nint w, uint msg, nint a, nint b);
-    [DllImport(U)] static extern int GetWindowPlacement(nint w, int* p);
-    [DllImport(U)] static extern int SetWindowPlacement(nint w, int* p);
-    [DllImport(U)] static extern nint SetWindowLongPtrA(nint w, int index, nint v);
-    [DllImport(U)] static extern int SetWindowPos(nint w, nint after, int x, int y, int cx, int cy, uint flags);
-    [DllImport(U)] static extern nint SetCursor(nint c);
-    [DllImport(U)] static extern nint LoadCursorA(nint module, nint name);
-    [DllImport(U)] static extern nint SetTimer(nint w, nint id, uint ms, void* fn);
-    [DllImport(U)] static extern int SetProcessDpiAwarenessContext(nint how);
-    [DllImport(U)] static extern ushort RegisterClassA(WindowClass* c);
-    [DllImport(U)] static extern int GetCursorPos(int* p);
-    [DllImport(U)] static extern nint CreateWindowExA(uint ex, byte* kind, byte* title, uint style, int x, int y, int w, int h, nint parent, nint menu, nint module, void* arg);
-    [DllImport(U)] static extern int ShowWindow(nint w, int how);
-    [DllImport(U)] static extern int SetForegroundWindow(nint w);
-    [DllImport(U)] static extern int GetMessageA(nint* m, nint w, uint from, uint to);
-    [DllImport(U)] static extern nint DispatchMessageA(nint* m);
+    [DllImport(U), Direct] static extern nint GetDC(nint w);
+    [DllImport(U), Direct] static extern int ReleaseDC(nint w, nint dc);
+    [DllImport(U), Direct] static extern int GetClientRect(nint w, int* r);
+    [DllImport(U), Direct] static extern int IsIconic(nint w);
+    [DllImport(U), Direct] static extern nint MonitorFromWindow(nint w, uint how);
+    [DllImport(U), Direct] static extern int GetMonitorInfoA(nint m, int* info);
+    [DllImport(U), Direct] static extern int EnumDisplaySettingsA(byte* screen, int mode, int* d);
+    [DllImport(U), Direct] static extern int PostMessageA(nint w, uint msg, nint a, nint b);
+    [DllImport(U), Direct] static extern nint DefWindowProcA(nint w, uint msg, nint a, nint b);
+    [DllImport(U), Direct] static extern int GetWindowPlacement(nint w, int* p);
+    [DllImport(U), Direct] static extern int SetWindowPlacement(nint w, int* p);
+    [DllImport(U), Direct] static extern nint SetWindowLongPtrA(nint w, int index, nint v);
+    [DllImport(U), Direct] static extern int SetWindowPos(nint w, nint after, int x, int y, int cx, int cy, uint flags);
+    [DllImport(U), Direct] static extern nint SetCursor(nint c);
+    [DllImport(U), Direct] static extern nint LoadCursorA(nint module, nint name);
+    [DllImport(U), Direct] static extern nint SetTimer(nint w, nint id, uint ms, void* fn);
+    [DllImport(U), Direct] static extern int SetProcessDpiAwarenessContext(nint how);
+    [DllImport(U), Direct] static extern ushort RegisterClassA(WindowClass* c);
+    [DllImport(U), Direct] static extern int GetCursorPos(int* p);
+    [DllImport(U), Direct] static extern nint CreateWindowExA(uint ex, byte* kind, byte* title, uint style, int x, int y, int w, int h, nint parent, nint menu, nint module, void* arg);
+    [DllImport(U), Direct] static extern int ShowWindow(nint w, int how);
+    [DllImport(U), Direct] static extern int SetForegroundWindow(nint w);
+    [DllImport(U), Direct] static extern int GetMessageA(nint* m, nint w, uint from, uint to);
+    [DllImport(U), Direct] static extern nint DispatchMessageA(nint* m);
     const int WM_CLOSE = 0x10, WM_APP = 0x8000;
 
     struct WindowClass { public uint style; public delegate* unmanaged<nint, uint, nint, nint, nint> proc; public int extra, extra2; public nint module, icon, cursor, brush; public byte* menu, name; }

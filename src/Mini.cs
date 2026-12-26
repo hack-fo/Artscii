@@ -15,6 +15,8 @@
 using System.Runtime;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 
 namespace System
 {
@@ -63,9 +65,25 @@ namespace System
 
     static unsafe class SpanHelpers     // copying and clearing of large structs ends up here
     {
-        static void Memmove(ref byte to, ref byte from, nuint n) { fixed (byte* a = &to, b = &from) for (nuint i = 0; i < n; i++) a[i] = b[i]; }
+        static void Memmove(ref byte to, ref byte from, nuint n)
+        {
+            fixed (byte* a = &to, b = &from)
+            {
+                nuint i = 0;
+                for (; i + 32 <= n; i += 32) Avx.Store(a + i, Avx.LoadVector256(b + i));
+                for (; i < n; i++) a[i] = b[i];
+            }
+        }
         static void Fill(ref byte to, byte v, nuint n) { fixed (byte* a = &to) for (nuint i = 0; i < n; i++) a[i] = v; }
-        static void ClearWithoutReferences(ref byte to, nuint n) { fixed (byte* a = &to) for (nuint i = 0; i < n; i++) a[i] = 0; }
+        static void ClearWithoutReferences(ref byte to, nuint n)
+        {
+            fixed (byte* a = &to)
+            {
+                nuint i = 0;
+                for (; i + 32 <= n; i += 32) Avx.Store(a + i, Vector256<byte>.Zero);
+                for (; i < n; i++) a[i] = 0;
+            }
+        }
     }
 
     static class Buffer { static void BulkMoveWithWriteBarrier() { } }      // must exist, never called
@@ -107,6 +125,7 @@ namespace System.Runtime.InteropServices
     public sealed class InAttribute : Attribute { }
     public sealed class DllImportAttribute : Attribute { public DllImportAttribute(string dll) { } public string EntryPoint; public bool ExactSpelling, SetLastError; public CharSet CharSet; }
     public sealed class UnmanagedCallersOnlyAttribute : Attribute { public Type[] CallConvs; public string EntryPoint; }
+    public sealed class SuppressGCTransitionAttribute : Attribute { }
     public interface IDynamicInterfaceCastable { RuntimeTypeHandle GetDynamicInterfaceImplementation(RuntimeTypeHandle t); }
 }
 
@@ -153,6 +172,8 @@ namespace Internal.Runtime.CompilerHelpers
         [RuntimeExport("RhpReversePInvokeReturn")] static void InDone(nint frame) { }
         // Methods with a buffer on the stack keep a known number behind it and check it at the end. Any constant does,
         // and the machine code of an empty method is one.
+        [RuntimeExport("RhpTrapThreads")] static void Trap() { }                // asked for around [Direct] calls
+        [RuntimeExport("RhpGcPoll")] static void Poll() { }
         [RuntimeExport("__security_cookie")] static void Cookie() { }
         [RuntimeExport("RhpFallbackFailFast")] static void Overrun() => ThrowHelpers.Stop();
     }
