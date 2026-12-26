@@ -456,7 +456,7 @@ static unsafe partial class Demo
     {
         int* m = stackalloc int[26], d = stackalloc int[39];
         for (int i = 0; i < 39; i++) d[i] = 0;
-        m[0] = 104;                                                         // MONITORINFOEXA: the name of the screen at 40
+        m[0] = 72;                                                          // MONITORINFOEXA: the name of the screen at 40
         ((short*)d)[18] = 156;                                              // DEVMODEA: its own size, the picture rate at 120
         GetMonitorInfoA(MonitorFromWindow(window, 2), m);
         EnumDisplaySettingsA((byte*)(m + 10), -1, d);

@@ -84,7 +84,7 @@ Or drop the file on the window or on `artscii.exe`. The show starts eight bars b
 
 | `artscii.exe`, bytes | |
 |---|---:|
-| Not packed | 126,464 |
+| Not packed | 126,976 |
 | Packed with `tools/press.c` of the assembler + C version | 46,592 |
 | Limit ([docs/64K.md](docs/64K.md)) | 65,536 |
 

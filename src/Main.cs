@@ -146,14 +146,18 @@ static unsafe partial class Demo
     const int KEEP = 256;
     static float* gap, draw;                        // seconds between the last pictures, milliseconds to compute them
     static int pictures;
-    static double pace_last, pace_shown;
+    static double pace_last, pace_shown, pace_doubt;
 
     static double show_pace(double woke, double period)
     {
         double passed = pace_last == 0 ? period : woke - pace_last;
         pace_last = woke;
+        if (passed > .5) passed = period;               // it was paused
         gap[pictures % KEEP] = (float)passed;
         double steps = floor_(passed / period + .5);
+        // does this screen really work in whole refreshes? One with a variable rate, or none at all, does not
+        pace_doubt += (abs_(passed / period - steps) - pace_doubt) * .05;
+        if (pace_doubt > .2) return pace_shown = woke;
         pace_shown += (steps < 1 ? 1 : steps) * period;
         double off = woke - pace_shown;
         pace_shown = abs_(off) > 1.5 * period ? woke : pace_shown + off * .08;
