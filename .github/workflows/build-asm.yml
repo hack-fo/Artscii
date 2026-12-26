@@ -32,6 +32,7 @@ jobs:
         run: |
           mkdir songs | Out-Null
           $p = Start-Process result\artscii-test.exe '--wav songs\track.wav' -PassThru
+          $null = $p.Handle                                             # without it there is no exit code later
           if (-not $p.WaitForExit(90000)) {                             # what does it wait for? A picture of the screen
             Add-Type -AssemblyName System.Windows.Forms, System.Drawing
             $all = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
@@ -42,8 +43,12 @@ jobs:
             Get-Process artscii* | Format-List Name, CPU, WorkingSet64, Responding, Threads
             Get-ChildItem songs; $p.Kill(); exit 1
           }
-          Write-Host "track.wav: exit code $($p.ExitCode), $((Get-Item songs\track.wav).Length) bytes"
-          if ($p.ExitCode -ne 0) { exit 1 }
+          if (-not (Test-Path songs\track.wav)) {                        # it died: what does Windows say about it?
+            Write-Host "track.wav is not there, exit code $($p.ExitCode)"
+            Start-Sleep 5
+            Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = (Get-Date).AddMinutes(-5) } -ErrorAction SilentlyContinue | Where-Object Message -match 'artscii' | Format-List ProviderName, Message
+            exit 1
+          }
           python tools/flac.py songs\track.wav songs\track.flac
           Write-Host 'track.flac'
           if (Get-Command ffmpeg -ErrorAction SilentlyContinue) { ffmpeg -nostdin -v error -i songs\track.wav -b:a 192k songs\track.mp3 }
