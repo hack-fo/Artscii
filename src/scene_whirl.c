@@ -19,8 +19,9 @@ COLD void init(void) {
 }
 
 // Three arms that go round, a push further with every snare; a ring runs out from the middle with every kick.
+// When the camera has come down the columns around it stay low: none may stand before the lens.
 static void heights(const Drums *d, float b) {
-    const f8 turn = F(TAU * (.22f * b + .10f * went(&d->snare, b, .18f))), grow = F(smooth1(0, .12f, b)), loud = F(1.15f + .7f * hit(&d->kick, b, 5.3f));
+    const f8 turn = F(TAU * (.22f * b + .10f * went(&d->snare, b, .18f))), grow = F(smooth1(0, .12f, b)), loud = F(1.15f + .7f * hit(&d->kick, b, 5.3f)), end = F(10.2f - 3.4f * smooth1(0, 1, b - RISE));
     for (int i = 0; i < COLUMNS; i += 8) {
         f8 r = _mm256_loadu_ps(col->r + i), h = vsin(3.f * (_mm256_loadu_ps(col->a + i) - turn) + 1.15f * r) * .55f + .55f;
         h = vpow(h, F(1.6f)) * loud;
@@ -30,7 +31,7 @@ static void heights(const Drums *d, float b) {
             f8 x = (r - 13 * u) * (1 / .75f);
             h = h + vexp(-(x * x) - 2.2f * u) * 1.5f;
         }
-        _mm256_storeu_ps(col->h + i, h * grow * clamp01((10.2f - r) * .5f) + .04f);
+        _mm256_storeu_ps(col->h + i, h * grow * clamp01((end - r) * .5f) + .04f);
     }
 }
 
@@ -49,7 +50,7 @@ COLD void frame(const Beat *q, int cols, int rows, float aspect) {
     }
 
     // From the middle outwards the tops leave. Each has its place on a ball; how far out it stands there runs round in waves: petals.
-    const float c = b - RISE, up = smooth1(0, 1, c), beat = hit(&d->kick, b, 7), shine = .18f + .4f * hit(&d->kick, b, 8);
+    const float c = b - RISE, up = smooth1(0, 1, c), beat = hit(&d->kick, b, 7), shine = .26f + .24f * hit(&d->kick, b, 6);
     for (int j = 0; c >= 0 && j < TOPS; j++) {
         const float no = (float)j / TOPS, g = smooth1(0, .55f, c - .55f * no), v = 1 - 2 * (no + .5f / TOPS), there = min1(1, c / .05f);
         const float pop = 1 + .34f * sin1(TAU * (j % 13) / 13 + 2.2f * v - c * TAU * .75f) + .24f * beat;
@@ -73,13 +74,13 @@ COLD void frame(const Beat *q, int cols, int rows, float aspect) {
     }
 
     const float away = c < 0 ? mix1(9.6f, 8.2f, smooth1(0, 3.5f, b)) : mix1(8.2f, 6.6f, up);
-    const float pitch = c < 0 ? mix1(1.02f, .74f, smooth1(0, 3, b)) : mix1(.74f, .26f, up) + .16f * sin1(c * 1.5f);
+    const float pitch = c < 0 ? mix1(1.02f, .74f, smooth1(0, 3, b)) : mix1(.74f, .33f, up) + .12f * sin1(c * 1.5f);
     const float to[3] = { 0, mix1(-1.5f, .1f, up), 0 };
     Cam cam = orbit(d, b, (Ride){ .75f, .12f, .22f, .18f }, .2f + .36f * b, pitch, away, to, 27, 0);
     Look k = stage_look();
     k.light[0] = -.6f; k.light[1] = .62f; k.light[2] = .35f; k.mid[1] = -1; k.reach = 7.5f;
     k.near = away - 4.2f; k.far = away + 6.5f; k.dark = .05f; k.gloss = .5f; k.halo = 4.5f; k.amb = .14f - .0864f * up;
-    k.floor = BASE - .3f; k.roof = 7.5f; k.mirror = 0; k.see = 26; k.shine = .45f + .8f * hit(&d->both, b, 8); k.expo = 1.75f;
+    k.floor = BASE - .3f; k.roof = 7.5f; k.mirror = 0; k.see = 26; k.shine = .6f + .5f * hit(&d->both, b, 6); k.expo = 1.75f;
     for (int i = 0; i < 3; i++) k.line[i] = PINK[i] * .8f;
     stage_show(&cam, &k);
 }

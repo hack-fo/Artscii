@@ -10,35 +10,40 @@
 #include "vec.h"
 #include "letters.h"
 #include "glyphs.h"
+#include "text.h"
 
 enum { SX = 3, SY = 5, LETTERS = 95, NEAR = 5, FAR = 17, BORDER = 24 };
 
 // Letters from dark to bright in twenty steps, one line for each M_... of demo.h: grass looks like grass and glass like glass.
 static const char family[8][LEVELS + 1] = {
     " ....::++==x%%%OO#@@", " ....::++===EEEE#HB@", " ''',~;/|<vv%YVX#&WM", " ....-~~++==xxx$$XX#",
-    " ....::++**x%%XX##@@", " ...,~:;;***xxooXXX#", " ...::::++=xxxEEE#@B", " ``````..---::::+++=" };
+    " ....::++**xxooOO0@@", " ...,~:;;***xxooXXX#", " ....::!!||[[]III##H", " ``````..---::::+++=" };
 
 int engine_turned;
-const char *engine_sign;
 float step_ms[3];                                               // scene, choosing letters, setting letters: milliseconds of the last picture
 
 static Field field;
 static int width, height, cw, ch, cols, rows, line, plane;      // cell in pixels; cells; cells of a row in memory, of one colour in memory
-static uint8_t *atlas;                                          // the pictures of the letters: LETTERS x ch x cw
+static uint8_t *atlas;                                          // the pictures of the letters: ALPHABET x ch x cw
 static float *miss, *curve, *grain;
 static int32_t *ramps, *letter, *turns;
 static uint8_t *shape;
 static float *told, *held, *ink, *paper, *lum, *near, *far;     // ink ...: one r, one g and one b row for every row of cells
 static float near_x[NEAR], far_x[FAR], near_y[NEAR], far_y[FAR]; // blur, measured from the corner between two cells
 static int16_t *down, *dither;
+static unsigned char drawn[sizeof outlines];                    // the outlines with places instead of steps
+static Line sign_line[SIGN_MAX + 1];                            // the words in the corner
+static int sign_lines;
+static float inked[ALPHABET];                                    // how much of its cell a letter covers
+static float *shine;                                            // the glow at the corners of the cells: one r, one g and one b row for every line between two rows
 
 // ------------------------------------------------------------------------------------------------ the letters
 // Draws letter c (33 = '!') w x h pixels large into cover[0..1]. Horizontal strokes are moved on to whole pixels, or small letters look soft.
 COLD void draw_letter(int c, int w, int h, float *cover) {
-    const unsigned char *p = outlines;
+    const unsigned char *p = drawn;
     for (int k = 33; k < c; k++) for (int n = *p++; n--; ) p += 1 + 2 * *p;
     for (int i = 0; i < w * h; i++) cover[i] = 0;
-    const float to_x = w / 123.3f, to_y = h / 204.8f, foot = h * .8f;
+    const float to_x = w / 123.3f, foot = h * .8f, to_y = h / (c >= 130 && c < 135 ? 246 : 204.8f);        // Á Í Ó Ú Ý lower, for the accent has to fit
 
     // The heights where the outline runs level, from the top down; each goes to the nearest line of pixels.
     float level[24], to[24];
@@ -119,6 +124,11 @@ COLD void draw_letter(int c, int w, int h, float *cover) {
 
 // What does not depend on the size of the window.
 COLD void tables(void) {
+    for (unsigned char *p = drawn, *end = p + sizeof drawn; p < end; ) for (int n = *p = outlines[p - drawn], m; p++, n--; ) {
+        m = *p = outlines[p - drawn];
+        for (int x = 0, y = 0; m--; ) { x = (x & 254) + outlines[++p - drawn]; *p = (unsigned char)x; y += outlines[++p - drawn]; *p = (unsigned char)y; }
+    }
+
     curve = mem(3 * CURVE * sizeof(float));
     for (int i = 0; i < CURVE; i++) {
         float x = (i + .5f) / (CURVE / 2); x *= x;
@@ -129,7 +139,7 @@ COLD void tables(void) {
 
     // How much each letter covers of each of the 15 parts of its cell, and what it costs if light and letter disagree there.
     float cover[24 * 40], part[15];
-    miss = mem(LETTERS * 96 * sizeof(float));
+    miss = mem(ALPHABET * 96 * sizeof(float));
     for (int g = 0; g < LETTERS; g++) {
         if (g) draw_letter(32 + g, 24, 40, cover);
         for (int j = 0; j < 15; j++) part[j] = 0;
@@ -190,6 +200,7 @@ __attribute__((cold)) void engine_init(int w, int h) {
     ink = far + 3 * plane; paper = ink + 3 * line * rows; lum = paper + 3 * line * rows;
     told = lum + 3 * line * rows; held = told + line * rows; grain = held + line * rows;
     letter = mem((size_t)line * rows * sizeof *letter);
+    shine = mem((size_t)line * (rows + 1) * 3 * sizeof(float));
     for (int i = 0; i < line * rows; i++) grain[i] = (hash1(i % line, i / line) - .5f) * .06f;
     turns = mem((size_t)line * 4 * sizeof *turns);              // who may change: one half of the cells, the other half, everybody, nobody
     for (int i = 0; i < line; i++) turns[i] = -(i / 3 & 1), turns[line + i] = ~turns[i], turns[2 * line + i] = -1;
@@ -197,12 +208,13 @@ __attribute__((cold)) void engine_init(int w, int h) {
     bell(near_x, NEAR, 1.01f, 1); bell(far_x, FAR, 4.35f, 1);
     bell(near_y, NEAR, .61f, .75f * .85f * .55f * 1.9f); bell(far_y, FAR, 2.61f, 1.15f * .85f * .55f * 1.9f);     // cells are taller than wide
 
-    atlas = mem((size_t)LETTERS * cw * ch);
+    atlas = mem((size_t)ALPHABET * cw * ch);
     float *cover = mem((size_t)cw * ch * sizeof(float));
-    for (int g = 1; g < LETTERS; g++) {
+    for (int g = 1; g < ALPHABET; g++) {
         draw_letter(32 + g, cw, ch, cover);
+        inked[g] = 0;
         // The edge of a letter is blended after the tone curve; this bends it back to what it is when blended before.
-        for (int i = 0; i < cw * ch; i++) atlas[g * cw * ch + i] = (uint8_t)(255 * cover[i] * 2.f / (1 + cover[i]) + .5f);
+        for (int i = 0; i < cw * ch; i++) atlas[g * cw * ch + i] = (uint8_t)(255 * cover[i] * 2.f / (1 + cover[i]) + .5f), inked[g] += atlas[g * cw * ch + i] / (255.f * cw * ch);
     }
 
     down = mem((size_t)ch * 32);
@@ -211,19 +223,20 @@ __attribute__((cold)) void engine_init(int w, int h) {
     static const uint8_t bayer[16] = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
     dither = mem(4 * 32);
     for (int i = 0; i < 64; i++) dither[i] = (int16_t)(8 + bayer[i / 16 * 4 + i % 16 / 4] * 7);
+    sign_lines = text_lines(&text_sign, (float)(w / cw), 1, 0, sign_line);
     fresh = 1;
 }
 
 // ------------------------------------------------------------------------------------------------ one picture
 typedef struct { const Beat *beat; const Scene *scene; uint32_t *out; int pitch, tick, all; float *cost; } Job;
 
-// The signature: ordinary letters of the last whole row, in the corner, small and quiet, on black.
+// The words of --sign: ordinary letters in the lower right corner, small and quiet, on black.
 static void sign(int y) {
     static const float quiet[3] = { .20f, .11f, .30f };
-    int n = 0;
-    while (engine_sign[n]) n++;
-    for (int i = 0, x = width / cw - n; x >= 0 && i < n; i++, x++) {
-        letter[y * line + x] = engine_sign[i] - ' ';
+    const int l = y - height / ch + sign_lines;                 // the last whole row is the last line
+    if (l < 0 || l >= sign_lines) return;
+    for (int i = sign_line[l].to, x = width / cw; i-- > sign_line[l].from; ) {
+        letter[y * line + --x] = text_sign.letter[i];
         for (int k = 0; k < 3; k++) ink[(3 * y + k) * line + x] = quiet[k], paper[(3 * y + k) * line + x] = 0;
     }
 }
@@ -245,7 +258,7 @@ static void light_and_choose(void *ctx, int y) {
                  letter + cells, told + cells, held + cells, ink + 3 * cells, paper + 3 * cells, lum + 3 * cells, line * 4,
                  grain + cells, turns + (j->all ? 2 : j->tick < 0 ? 3 : (y / 2 + j->tick) & 1) * line, curve, ramps, shape, miss };
     letters_choose(&c);
-    if (engine_sign && y == height / ch - 1) sign(y);
+    sign(y);
 
     // The glow, across: from here on it is known at the corners of the cells.
     for (int k = 0; k < 3; k++) {
@@ -267,21 +280,93 @@ static void light_and_choose(void *ctx, int y) {
 }
 
 // The tone curve: linear light 0..infinity to the 255 steps of the screen, times 128.
-VEC f8 tone(f8 t) { return vmin(t * mad(t, F(.0625f), F(1)) / (t + 1.f), F(1)) * (254.5f * 128); }
+static float dim;                                               // see hold()
+VEC f8 tone(f8 t) { t = t * dim; return vmin(t * mad(t, F(.0625f), F(1)) / (t + 1.f), F(1)) * (254.5f * 128); }
 
-static void set_row(void *ctx, int y) {
-    const Job *j = ctx;
-    float corner[2][4][line];                                   // the glow along the upper and the lower edge of the row
-    for (int e = 0; e < 2; e++) for (int k = 0; k < 3; k++) for (int x = 0; x <= cols; x += 8) {
+// ---- never more than three flashes a second, whatever a scene does and whatever song plays
+// The picture is cut into 4 x 7 fields. A flash: within 1/15 s a quarter of them more gain a tenth of full light than lose as much.
+// Three in the last second: until the first of them is a second old, the light is held just below the next one.
+enum { FIELDS = 28, FLASHES = 3 };
+#define RISE .10f
+#define SURE .025f                                              // twice what fields_() is off at most, against the pixels on the screen
+
+static void glow_down(void *ctx, int y) {                       // the glow on the line above row y
+    (void)ctx;
+    for (int k = 0; k < 3; k++) for (int x = 0; x <= cols; x += 8) {
         f8 s = F(0);
         for (int i = 0; i < 11; i++) {                          // far_y is nearly nothing after that
-            long up = (3 * (y + e - 1 - i) + k) * line + x, dn = (3 * (y + e + i) + k) * line + x;
+            long up = (3 * (y - 1 - i) + k) * line + x, dn = (3 * (y + i) + k) * line + x;
             s = mad(_mm256_loadu_ps(far + up) + _mm256_loadu_ps(far + dn), F(far_y[i]), s);
             if (i < NEAR) s = mad(_mm256_loadu_ps(near + up) + _mm256_loadu_ps(near + dn), F(near_y[i]), s);
         }
-        _mm256_storeu_ps(corner[e][k] + x, s);
+        _mm256_storeu_ps(shine + (3 * y + k) * line + x, s);
     }
+}
 
+VEC float sum8(f8 a) { __m128 b = _mm_add_ps(_mm256_castps256_ps128(a), _mm256_extractf128_ps(a, 1)); b = _mm_hadd_ps(b, b); return _mm_cvtss_f32(_mm_hadd_ps(b, b)); }
+static void fields_(float *v) {                                 // light of the fields, 0..1, as the screen will show them with this `dim`
+    const float w = width / (4.f * cw), h = height / (7.f * ch);    // size of a field in cells
+    for (int f = 0; f < FIELDS; f++) {
+        const float x0 = f % 4 * w, x1 = x0 + w, y0 = f / 4 * h, y1 = y0 + h;
+        float sum = 0;
+        for (int y = (int)y0; y < y1 - .01f; y++) for (int x = (int)x0 & ~7; x < x1; x += 8) {
+            const f8 i = steps8(x, 1), part = vmax(vmin(i + 1.f, F(x1)) - vmax(i, F(x0)), F(0)) * (min1(y + 1, y1) - max1(y, y0));    // of a cell in this field
+            const f8 cover = _mm256_i32gather_ps(inked, _mm256_loadu_si256((i8 *)(letter + y * line + x)), 4);
+            f8 grey = F(0);
+            for (int k = 0; k < 3; k++) {
+                const long at = (3 * y + k) * line + x;
+                const float *up = shine + at, *dn = up + 3 * line;
+                f8 glow = (_mm256_loadu_ps(up) + _mm256_loadu_ps(up + 1) + _mm256_loadu_ps(dn) + _mm256_loadu_ps(dn + 1)) * .25f;
+                f8 lo = _mm256_loadu_ps(paper + at) * 1.9f + glow, a = tone(lo), b = tone(lo + _mm256_loadu_ps(ink + at) * 1.9f + glow);
+                grey = mad(mad(b - a, cover, a), F(k == 0 ? .299f : k == 1 ? .587f : .114f), grey);
+            }
+            sum += sum8(grey * part);
+        }
+        v[f] = pow1(sum / (w * h * 255 * 128) + 1e-6f, 2.2f);
+    }
+}
+
+static void hold(double t) {
+    static float lo[FIELDS], hi[FIELDS], rose[FIELDS], fell[FIELDS];    // when a field last rose or fell by a tenth, and what it was between
+    static signed char up[FIELDS];
+    static double was, flash[FLASHES] = { -9, -9, -9 };
+    float v[FIELDS];
+    if (t < was || t > was + 1) {                               // the music begins again: what was a moment ago still is
+        const double jump = t - was - .01;
+        for (int i = 0; i < FLASHES; i++) flash[i] += jump;
+        for (int f = 0; f < FIELDS; f++) rose[f] += (float)jump, fell[f] += (float)jump;
+    }
+    was = t;
+    const int same = t - flash[FLASHES - 1] < .055, full = !same && t - flash[0] < 1.05;    // the last flash is still coming up; that was the last one for now
+    for (dim = 1; ; dim *= .88f) {
+        int most = 0;
+        fields_(v);
+        for (float ago = .008f; ago < .06f; ago += .0165f) {    // what falls at the same time counts against it
+            int n = 0;
+            for (int f = 0; f < FIELDS; f++) {
+                n += (up[f] <= 0 && v[f] - lo[f] >= RISE - SURE) || (float)t - rose[f] < ago;
+                n -= (up[f] >= 0 && hi[f] - v[f] >= RISE + SURE) || (float)t - fell[f] < ago;
+            }
+            if (n > most) most = n;
+        }
+        if (most < FIELDS / 4) break;
+        if (!full) {
+            for (int i = 0; !same && i < FLASHES; i++) flash[i] = i + 1 < FLASHES ? flash[i + 1] : t;
+            for (int f = 0; f < FIELDS; f++) rose[f] = fell[f] = -9;
+            for (int f = 0; f < FIELDS; f++) if (up[f] <= 0 && v[f] - lo[f] >= RISE - SURE) up[f] = 1, hi[f] = v[f];
+            break;
+        }
+        if (dim < .02f) break;
+    }
+    for (int f = 0; f < FIELDS; f++) {
+        if (up[f] <= 0 && v[f] - lo[f] >= RISE) up[f] = 1, rose[f] = (float)t, lo[f] = hi[f] = v[f];
+        else if (up[f] >= 0 && hi[f] - v[f] >= RISE) up[f] = -1, fell[f] = (float)t, lo[f] = hi[f] = v[f];
+        lo[f] = min1(lo[f], v[f]); hi[f] = max1(hi[f], v[f]);
+    }
+}
+
+static void set_row(void *ctx, int y) {
+    const Job *j = ctx;
     // For every cell: ground and letter colour at its four corners after the tone curve, as start and step of a line of pixels, above
     // (16 numbers: ground b g r 0, letter - ground b g r 0, step of the ground, step of letter - ground), and how all that changes to the lower edge.
     int16_t light[(cols + 1) * 32] __attribute__((aligned(64)));
@@ -293,7 +378,7 @@ static void set_row(void *ctx, int y) {
         const f8 both_ = ground + _mm256_setr_ps(i[2 * line], i[line], i[0], 0, i[2 * line], i[line], i[0], 0) * 1.9f;
         i8 edge[2];
         for (int e = 0; e < 2; e++) {
-            const float *r = corner[e][0] + x, *g = corner[e][1] + x, *b = corner[e][2] + x;
+            const float *r = shine + 3 * (y + e) * line + x, *g = r + line, *b = g + line;      // the glow along the upper and the lower edge of the row
             f8 glow = _mm256_setr_ps(b[0], g[0], r[0], 0, b[1], g[1], r[1], 0);     // left corner, right corner
             f8 lo = tone(ground + glow), hi = tone(both_ + glow + glow) - lo;
             f8 l0 = _mm256_permute2f128_ps(lo, lo, 0x00), l1 = (_mm256_permute2f128_ps(lo, lo, 0x11) - l0) * step;
@@ -333,6 +418,8 @@ void engine_draw(const Beat *beat, const Scene *scene, uint32_t *bgra, int pitch
     scene->frame(beat, cols, rows, (float)(cols * cw) / (rows * ch));
     double t1 = now();
     par_for(rows, light_and_choose, &j);
+    par_for(rows + 1, glow_down, 0);
+    hold(beat->t);
     double t2 = now();
     par_for(rows, set_row, &j);
     double t3 = now();

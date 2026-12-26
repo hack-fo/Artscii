@@ -12,6 +12,11 @@ global fold
 section .text
 
 %ifidn __OUTPUT_FORMAT__, win64
+%ifndef LINUX_WAY
+%define WINDOWS_WAY
+%endif
+%endif
+%ifdef WINDOWS_WAY
 ; Windows hands over arguments in rcx, rdx, r8, r9 and on the stack, and wants rdi, rsi and xmm6 to 15 back as they were.
 guest:                                  ; rax = the function
     push rdi

@@ -29,61 +29,92 @@ void turn3(float R[9], float x, float y, float z, float angle) {
 }
 
 // ---------------------------------------------------------------- the strokes of the drums
-// Bar and beat are known for every song, so a stroke is looked for on every sixteenth: it is there when the level jumps up.
+// A stroke is looked for on every sixteenth: it is there when the level jumps up.
 // The own music says exactly what it plays. In a song that is only listened to, hats and voices look like snares now and
-// then; there, whatever hits on two and four counts as the snare, and kicks have to be a quarter apart.
+// then, and a cymbal drowns the kick: if its bars are sure, whatever hits on two and four is the snare, whatever hits on the one is the
+// kick, and other kicks have to be a quarter away from the last.
+// A whole bar without a kick, or without a snare: soft ones on their places, so that nothing on the stage ever stands still.
+enum { SIX = 512, KICK = 1, SNARE = 2, SOFT = 4 };              // SOFT * KICK, SOFT * SNARE: half as hard
+static struct { double t; int step, is; } seen[SIX];
+
+static int stroke_at(int s, double t) {
+    const int i = s & (SIX - 1);
+    if (seen[i].step == s && seen[i].t - t < .005 && t - seen[i].t < .005) return seen[i].is;
+    Beat x, was;
+    float kick = 0, snare = 0, high = 0;
+    music_at(t - .020, &was);
+    for (int j = 0; j < 5; j++) { music_at(t - .006 + j * .012, &x); kick = max1(kick, x.kick); snare = max1(snare, x.snare); if (j < 3) high = x.high - was.high; }
+    const float any = max1(kick, snare), least = own ? .45f : .28f;
+    int k = kick > least && kick > was.kick * 1.4f, n = snare > least && snare > was.snare * 1.4f;
+    const Heard *h = song_heard();
+    if (h && h->sure == HEARD_BARS && h->metre == 4) n = (s & 7) == 4 && any > .35f, k = s & 15 ? k && !(s & 1) && !n : any > .3f || high > .15f;
+    else k *= kick < .45f ? SOFT : 1, n *= snare < .45f ? SOFT : 1;                 // a roll that begins quietly
+    seen[i].step = s; seen[i].t = t;
+    return seen[i].is = k * KICK | n * SNARE;
+}
+
 const Drums *stage_drums(const Beat *q, float bars) {
-    static struct { double t; int step; signed char kick, snare; } seen[512];
     static Drums d;
     static float length;                                        // tells one song from another
     const float b = q->k * bars;
     Beat x;
-    if (length != music_length()) { length = music_length(); for (int i = 0; i < 512; i++) seen[i].step = -9999999; }
+    if (length != music_length()) { length = music_length(); for (int i = 0; i < SIX; i++) seen[i].step = -9999999; }
     music_at(q->t + .5, &x);
     float bar = x.bar - q->bar, len;                            // seconds a bar
     if (bar <= 0) { music_at(q->t - .5, &x); bar = q->bar - x.bar; }
     len = .5f / max1(bar, .05f);
 
     const int first = (int)floor1((q->bar - b) * 16 + .5f), last = (int)floor1(q->bar * 16 + .002f);
-    d.kick.n = d.snare.n = d.both.n = 0;
-    for (int s = first - 16; s <= last; s++) {
-        double t = q->t - (q->bar - s * (1 / 16.f)) * len;
-        int i = s & 511;
-        if (seen[i].step != s || seen[i].t - t > .005 || t - seen[i].t > .005) {
-            float kick = 0, snare = 0, kick0, snare0;
-            music_at(t - .020, &x); kick0 = x.kick; snare0 = x.snare;
-            for (int j = 0; j < 5; j++) { music_at(t - .006 + j * .012, &x); kick = max1(kick, x.kick); snare = max1(snare, x.snare); }
-            seen[i].step = s; seen[i].t = t;
-            seen[i].kick = kick > .45f && kick > kick0 * 1.4f; seen[i].snare = snare > .45f && snare > snare0 * 1.4f;
-            if (own) seen[i].snare = (s & 7) == 4 && max1(kick, snare) > .35f, seen[i].kick &= !(s & 1) && !seen[i].snare;
+    Strokes *all[3] = { &d.kick, &d.snare, &d.both };
+    int quiet[2] = { 0, 0 };                                    // sixteenths without a kick, without a snare
+    for (int k = 0; k < 3; k++) all[k]->n = 0;
+    for (int s = first - 32; s <= last; s++) {
+        int is = stroke_at(s, q->t - (q->bar - s * (1 / 16.f)) * len);
+        for (int k = 0; k < 2; k++) {
+            if (is & (1 | SOFT) << k) quiet[k] = 0;
+            else if (++quiet[k] > 16 && (k ? s & 7 : s & 15) == 4 * k) is |= SOFT << k;
         }
-        float at = (s - first) * (1 / 16.f);
-        Strokes *all[3] = { &d.kick, &d.snare, &d.both };
-        int yes[3] = { seen[i].kick, seen[i].snare, seen[i].kick | seen[i].snare };
+        if (s < first - 16) continue;
+        const float at = (s - first) * (1 / 16.f);
         for (int k = 0; k < 3; k++) {                           // a roll counts as eighths
             Strokes *o = all[k];
-            if (yes[k] && o->n < 192 && (!o->n || at - o->at[o->n - 1] > (own && !k ? .24f : .1f))) o->at[o->n++] = at;
+            if (!(is & (1 | SOFT) * (k + 1)) || o->n == 192 || (o->n && at - o->at[o->n - 1] < (own && !k && s & 3 ? .24f : .1f))) continue;
+            // In a roll the light of every stroke is soft, or the whole picture flashes more than three times a second.
+            const int roll = k == 2 && o->n > 1 && at - o->at[o->n - 2] < .3f;
+            o->how[o->n] = is & (k + 1) && !roll ? 1 : .5f; o->at[o->n++] = at;
         }
     }
     return &d;
 }
 
-float since(const Strokes *s, float b) {
-    for (int i = s->n; i--; ) if (s->at[i] <= b + 1e-3f) return max1(0, b - s->at[i]);
+float since(const Strokes *s, float b) {                         // a soft one counts as one that was a tenth of a bar ago
+    for (int i = s->n; i--; ) if (s->at[i] <= b + 1e-3f) return max1(0, b - s->at[i]) + (s->how[i] < 1 ? .1f : 0);
     return 9;
 }
-static int last_one(const Strokes *s, float b, float *ago) {    // number of the last stroke since the scene began, -1: none yet
-    int j = -1;
-    *ago = 9;
-    for (int i = 0; i < s->n; i++) if (s->at[i] > -.01f && s->at[i] <= b + 1e-3f) j++, *ago = max1(0, b - s->at[i]);
-    return j;
+float hit(const Strokes *s, float b, float fall) {
+    float v = 0;
+    for (int i = s->n; i--; ) if (s->at[i] <= b + 1e-3f) {      // a hard one may still ring louder than the soft one after it
+        v = max1(v, s->how[i] * exp1(-max1(0, b - s->at[i]) * fall));
+        if (s->how[i] == 1) break;
+    }
+    return v;
 }
-float went(const Strokes *s, float b, float took) { float t; int j = last_one(s, b, &t); return j < 0 ? 0 : j + ease1(t / took); }
+// A soft stroke goes half as far, in twice the time.
+float went(const Strokes *s, float b, float took) {
+    float sum = 0;
+    for (int i = 0; i < s->n; i++) if (s->at[i] > -.01f && s->at[i] <= b + 1e-3f) {
+        const int more = i + 1 < s->n && s->at[i + 1] <= b + 1e-3f;
+        sum += s->how[i] * (more ? 1 : ease1((b - s->at[i]) * s->how[i] / took));
+    }
+    return sum;
+}
 float side_of(const Drums *d, float b, float took) {
-    float t; int j = last_one(&d->snare, b, &t);
-    if (j < 0) return -1;
-    float a = j & 1 ? -1 : 1;
-    return -a + 2 * a * over1(t / took, 1.3f);
+    const Strokes *s = &d->snare;
+    float from = -1, to = -1, way = 1, on = 1;
+    for (int i = 0; i < s->n; i++) if (s->at[i] > -.01f && s->at[i] <= b + 1e-3f) {
+        from = to; to = way * s->how[i]; way = -way; on = (b - s->at[i]) * s->how[i] / took;
+    }
+    return from + (to - from) * over1(on, 1.3f);
 }
 
 // ---------------------------------------------------------------- cameras
@@ -143,6 +174,7 @@ static struct {
     float lamp[3][3];                                           // towards the light, and the two directions across
     int mirror, rays, lines;                                    // lines of the depth pictures: one or two for every row
     unsigned char full[8192];                                   // is there anything solid in this line?
+    float left[8192], beside[8192];                             // what of this line touches the left edge, and how dark that makes it, see stage_show()
 } S;
 static _Alignas(32) float corner[FACES_MAX][3][4], skin[FACES_MAX][8];      // x, y, z of the corners; normal, own light, colour
 static Layer view, under, lit;
@@ -235,7 +267,7 @@ static void project(void *ctx, int part) {
             add_tri(l, 2 * q + 1, X, Y, I, 2);
         }
         for (int t = 0; t < 2; t++) lit.top[2 * q + t] = 32767, lit.end[2 * q + t] = -1;
-        if (S.look.power <= 0) continue;
+        if (S.look.power <= 0 || (!S.look.open && dot1(n, S.lamp[0]) <= 0)) continue;     // no light, or the back of a closed thing: its front throws the same shadow
         __m128 dx = _mm_sub_ps(x, _mm_set1_ps(S.look.mid[0])), dy = _mm_sub_ps(y, _mm_set1_ps(S.look.mid[1])), dz = _mm_sub_ps(z, _mm_set1_ps(S.look.mid[2]));
         _mm_storeu_ps(I, dot4(S.lamp[0], dx, dy, dz));
         _mm_storeu_ps(X, _mm_mul_ps(_mm_add_ps(dot4(S.lamp[1], dx, dy, dz), _mm_set1_ps(S.look.reach)), _mm_set1_ps(zoom)));
@@ -248,6 +280,7 @@ static void project(void *ctx, int part) {
 // ---------------------------------------------------------------- 2: triangles become depth pictures
 // Rows y0..y1-1. Inside a triangle, p and r say how far a sample is on the way from corner 0 to corners 1 and 2; both are plain slopes, and so is 1 / distance.
 // over: a triangle reaches this far over its edges. For the light it is 2 in 100: the upper edge of a thing draws a line of shadow on its own side.
+__attribute__((optimize("O2")))                                  // the one loop that -Os makes three times slower; 220 bytes
 static void fill(const Layer *l, int y0, int y1, float empty, float over, float aside) {
     for (int i = y0 * l->line; i < y1 * l->line; i += 8) _mm256_store_ps(l->z + i, F(empty));
     const __m256i lo = _mm256_set1_epi16((short)(y0 - 1)), hi = _mm256_set1_epi16((short)y1);
@@ -261,16 +294,26 @@ static void fill(const Layer *l, int y0, int y1, float empty, float over, float 
             const f8 a1 = F(t->a1), a2 = F(t->a2), i1 = F(t->i1), i2 = F(t->i2), i0 = F(t->i0), eps = F(-over);
             const i8 who = I(at >> 1);
             int ya = l->top[at] > y0 ? l->top[at] : y0, yb = l->end[at] < y1 - 1 ? l->end[at] : y1 - 1;
+            // From where to where a row lies between the three edges, a sample wider on either side: only there it is worth looking.
+            // Each edge crosses row e at first + e * step; it is the limit on the left or on the right, by the sign of its slope.
+            const __m128 a = _mm_setr_ps(t->a1, t->a2, -t->a1 - t->a2, 1), left = _mm_cmpgt_ps(a, _mm_set1_ps(1e-6f)), right = _mm_cmplt_ps(a, _mm_set1_ps(-1e-6f));
+            const __m128 inv = _mm_div_ps(_mm_set1_ps(-1), a), step = _mm_mul_ps(_mm_setr_ps(t->b1, t->b2, -t->b1 - t->b2, 0), inv);
+            const __m128 first = _mm_add_ps(_mm_mul_ps(_mm_setr_ps(over, over, 1 + over, 1e9f), inv), _mm_set1_ps(t->x0));
+            const __m128 l0 = _mm_blendv_ps(_mm_set1_ps(t->xa), _mm_sub_ps(first, _mm_set1_ps(1.3f)), left), l1 = _mm_and_ps(step, left);
+            const __m128 r0_ = _mm_blendv_ps(_mm_set1_ps(t->xb), _mm_add_ps(first, _mm_set1_ps(1.3f)), right), r1 = _mm_and_ps(step, right);
             for (int y = ya; y <= yb; y++) {
                 float e = y - t->y0;
                 const f8 p0 = F(e * t->b1), r0 = F(e * t->b2);
                 const float x0 = t->x0 + (y & 1 ? -aside : aside);
                 float *z = l->z + y * l->line;
-                for (int x = t->xa & ~7; x <= t->xb; x += 8) {
+                __m128 from = _mm_fmadd_ps(_mm_set1_ps(e), l1, l0), to = _mm_fmadd_ps(_mm_set1_ps(e), r1, r0_);
+                from = _mm_max_ps(from, _mm_movehl_ps(from, from)); from = _mm_max_ss(from, _mm_movehdup_ps(from));
+                to = _mm_min_ps(to, _mm_movehl_ps(to, to)); to = _mm_min_ss(to, _mm_movehdup_ps(to));
+                const int xb = min1(_mm_cvtss_f32(to), t->xb);
+                for (int x = (int)min1(max1(_mm_cvtss_f32(from), t->xa), l->w) & ~7; x <= xb; x += 8) {
                     f8 d = steps8(x - x0, 1), p = mad(d, a1, p0), r = mad(d, a2, r0);
                     f8 i = mad(p, i1, mad(r, i2, i0)), was = _mm256_load_ps(z + x);
                     f8 in = both(gt(vmin(vmin(p, r), 1.f - p - r), eps), gt(i, was));
-                    if (!any(in)) continue;
                     _mm256_store_ps(z + x, sel(in, i, was));
                     if (l->who) _mm256_maskstore_epi32(l->who + y * l->line + x, _mm256_castps_si256(in), who);
                 }
@@ -299,11 +342,11 @@ static void depths(void *ctx, int part) {
         f8 some = F(0);
         for (int x = 0; x < S.line; x += 8) { f8 v = _mm256_load_ps(z + x); some = vmax(some, v); _mm256_store_ps(row + 16 + x, v); }
         S.full[y] = any(gt(some, F(0))) != 0;
+        S.left[y] = (z[0] * 31 + 2 * (z[1] + z[2] + z[3] + z[4])) * (1 / 361.f);
         if (!S.full[y]) continue;
         for (int x = 0; x < 16; x++) row[x] = z[0], row[16 + S.w + x] = z[S.w - 1];
-        const f8 trace = F((z[0] * 31 + 2 * (z[1] + z[2] + z[3] + z[4])) * (1 / 361.f));       // of what touches the left edge, see stage_show()
         for (int x = 0; x < S.line; x += 8) {
-            f8 v = mad(_mm256_load_ps(row + 16 + x), F(bell[0]), trace);
+            f8 v = _mm256_load_ps(row + 16 + x) * bell[0];
             for (int i = 1; i <= RIM; i++) v = mad(_mm256_loadu_ps(row + 16 + x - i) + _mm256_loadu_ps(row + 16 + x + i), F(bell[i]), v);
             _mm256_store_ps(soft + y * S.line + x, v);
         }
@@ -312,7 +355,7 @@ static void depths(void *ctx, int part) {
 
 Look stage_look(void) {
     return (Look){ .light = { -.55f, .80f, .50f }, .reach = 3.4f, .power = 1.05f, .amb = .13f, .gloss = .55f, .sharp = 26, .rim = { .10f, .14f, .34f },
-        .near = 2, .far = 9, .dark = .10f, .halo = 5, .nearest = .12f, .sky = { .012f, .008f, .050f }, .foot = { .012f, .007f, .044f }, .floor = -99, .roof = 5, .room = 11,
+        .near = 2, .far = 9, .dark = .10f, .halo = 5, .trace = 1, .nearest = .12f, .sky = { .012f, .008f, .050f }, .foot = { .012f, .007f, .044f }, .floor = -99, .roof = 5, .room = 11,
         .field = 1, .thick = .018f, .line = { .16f, .34f, .95f }, .shine = .8f, .mirror = .5f, .see = 16, .expo = 1.7f, .rays = 1 };
 }
 
@@ -340,11 +383,20 @@ void stage_show(const Cam *cam, const Look *look) {
     par_for((S.lines + STRIP - 1) / STRIP + (SHADOW + STRIP - 1) / STRIP, depths, 0);
     // What is cut off by the upper (or the left) edge leaves a trace of its nearness on everything below it (or to the right of it):
     // that makes the black columns beside a tower that is higher than the picture, and the dusk on the tower itself.
+    // In a room only a thing along most of the left edge does that: a single one would draw a straight black bar across the picture.
+    int n = 0;
+    for (int y = 0; y < S.lines; y++) n += view_z[y * S.line] > 0;
+    const float dusk = look->trace * (look->floor < -90 ? 1 : lin1((float)n / S.lines, .35f, .6f));
+    for (int y = 0; y < S.lines; y++) {
+        float v = 0;
+        for (int j = -RIM; j <= RIM; j++) { int q = y + S.rays * j; v += bell[j < 0 ? -j : j] * S.left[q < 0 ? 0 : q >= S.lines ? S.lines - 1 : q]; }
+        S.beside[y] = v * dusk;
+    }
     for (int x = 0; x < S.line; x += 8) {
         f8 v = F(0);
         for (int y = 0; y < (S.rays == 2 ? 10 : 5) && y < S.lines; y++)
-            if (S.full[y]) v = mad(_mm256_load_ps(soft + y * S.line + x), F(S.rays == 2 ? (y ? 1 / 361.f : 30 / 361.f) : (y ? 2 / 361.f : 31 / 361.f)), v);
-        _mm256_store_ps(over_it + x, v);
+            if (S.full[y]) v = mad(_mm256_load_ps(soft + y * S.line + x) + S.left[y] * dusk, F(S.rays == 2 ? (y ? 1 / 361.f : 30 / 361.f) : (y ? 2 / 361.f : 31 / 361.f)), v);
+        _mm256_store_ps(over_it + x, v * look->trace);
     }
 }
 
@@ -434,7 +486,8 @@ VEC v3 room(const Look *k, v3 d, f8 near, f8 down, f8 mirror, i8 who, f8 *dist_)
     f8 sh = F(1);
     if (any(floor) && k->power > 0) sh = sel(floor, lit_at(q), F(1));
     f8 g = mad(w * sel(floor, mad(sh, F(.75f), F(.25f)), F(1)), F(k->shine), sel(floor, .05f * sh, F(.035f))) * b;
-    c = V(mad(g, F(k->line[0]), c.x), mad(g, F(k->line[1]), c.y), mad(g, F(k->line[2]), c.z));
+    f8 other = clamp01((F(k->reached) - dot3(q, q)) * .05f);
+    c = V(mad(g, vmix(F(k->line[0]), F(k->line2[0]), other), c.x), mad(g, vmix(F(k->line[1]), F(k->line2[1]), other), c.y), mad(g, vmix(F(k->line[2]), F(k->line2[2]), other), c.z));
 
     f8 seen = both(floor, gt(mirror, F(0)));
     if (any(seen)) {                                            // what hangs over the floor, the higher the fainter
@@ -480,29 +533,34 @@ void stage_rows(const Beat *beat, Field *o, int y0, int y1) {
         }
         const f8 down = F(y / (float)o->h);
         for (int x = 0; x < line; x += 8) {
-            v3 a = V1(0, 0, 0);
+            v3 a = V1(0, 0, 0), e = a;
+            i8 face = I(-1);
             f8 t = F(0), m = F(0), on = F(0);                   // the first ray says what the sample is made of, if it meets anything at all
             for (int ray = 0; ray < rays; ray++) {
                 const int l = rays * y + ray, here = l * line + x, known = l < S.lines;
                 f8 u = steps8((2 * x + 1 + aside[rays - 1][ray]) * S.tx / S.w - S.tx, 2 * S.tx / S.w);
                 v3 d = V(mad(u, F(c->r[0]), ahead[ray].x), mad(u, F(c->r[1]), ahead[ray].y), mad(u, F(c->r[2]), ahead[ray].z));
-                f8 i = known ? _mm256_load_ps(view_z + here) : F(0), hit_ = gt(i, F(0)), near = _mm256_load_ps(over_it + x), far = F(0);
-                for (int j = 0; j < n[ray]; j++) near = mad(_mm256_load_ps(r[ray][j] + x), F(weight[ray][j]), near);
-                v3 e = V1(0, 0, 0);
+                f8 i = known ? _mm256_load_ps(view_z + here) : F(0), hit_ = gt(i, F(0));
+                const i8 who = _mm256_load_si256((const __m256i *)(view_who + (known ? here : 0)));
                 int solid_ = any(hit_);
+                // Inside a face the second ray sees what the first one saw: only edges need two.
+                if (solid_ == 255 && any(_mm256_castsi256_ps(_mm256_cmpeq_epi32(face, who))) == 255) { a = add3(a, e); continue; }
+                f8 near = _mm256_load_ps(over_it + x) + (known ? S.beside[l] : 0), far = F(0);
+                for (int j = 0; j < n[ray]; j++) near = mad(_mm256_load_ps(r[ray][j] + x), F(weight[ray][j]), near);
                 if (solid_ != 255) e = room(k, d, near, down, known && S.mirror ? _mm256_load_ps(under_z + here) : F(0), _mm256_load_si256((const __m256i *)(under_who + (known ? here : 0))), &far);
                 f8 made = keep(gt(far, F(0)), F(M_WIRE)), first = gt(t, F(0));
                 if (solid_) {
                     f8 z = 1.f / vmax(i, F(1e-6f));
-                    e = sel3(hit_, solid(k, d, i, z, near, _mm256_and_si256(_mm256_load_si256((const __m256i *)(view_who + here)), _mm256_castps_si256(hit_))), e);
+                    e = sel3(hit_, solid(k, d, i, z, near, _mm256_and_si256(who, _mm256_castps_si256(hit_))), e);
+                    if (solid_ == 255) face = who;
                     far = sel(hit_, z, far); made = sel(hit_, F(M_WALL), made);
                 }
                 a = add3(a, e);
                 t = sel(first, t, far); m = sel(first, m, made); on = sel(first, on, hit_);
             }
             // Colours a little stronger than they are; what loses its colour goes towards ice, not towards grey.
-            f8 grey = (a.x * .3f + a.y * .59f + a.z * .11f) * -.15f, e = F(k->expo * part);
-            a = V(vmax(F(0), mad(a.x, F(1.15f), grey * .30f)) * e, vmax(F(0), mad(a.y, F(1.15f), grey * .95f)) * e, vmax(F(0), mad(a.z, F(1.15f), grey * 1.75f)) * e);
+            f8 grey = (a.x * .3f + a.y * .59f + a.z * .11f) * -.15f, loud = F(k->expo * part);
+            a = V(vmax(F(0), mad(a.x, F(1.15f), grey * .30f)) * loud, vmax(F(0), mad(a.y, F(1.15f), grey * .95f)) * loud, vmax(F(0), mad(a.z, F(1.15f), grey * 1.75f)) * loud);
             _mm256_store_ps(o->r + at + x, a.x);
             _mm256_store_ps(o->g + at + x, a.y);
             _mm256_store_ps(o->b + at + x, a.z);

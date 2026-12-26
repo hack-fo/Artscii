@@ -11,6 +11,11 @@ global letters_choose
 global letters_set
 
 ; ------------------------------------------------------------------------------------------------ calling conventions
+%ifidn __OUTPUT_FORMAT__, win64
+%ifndef LINUX_WAY
+%define WINDOWS_WAY
+%endif
+%endif
 %macro ENTER_ 1                         ; %1 = bytes of own memory, aligned to 32. The argument ends up in rdi.
     push rbp
     mov rbp, rsp
@@ -19,7 +24,7 @@ global letters_set
     push r13
     push r14
     push r15
-%ifidn __OUTPUT_FORMAT__, win64
+%ifdef WINDOWS_WAY
     push rdi
     push rsi
     sub rsp, 160 + 8                    ; Windows wants xmm6 to xmm15 back
@@ -40,7 +45,7 @@ global letters_set
 
 %macro LEAVE_ 1
     mov rsp, [rsp + %1]
-%ifidn __OUTPUT_FORMAT__, win64
+%ifdef WINDOWS_WAY
 %assign i 6
 %rep 10
     movups xmm %+ i, [rsp + (i - 6) * 16]
@@ -105,6 +110,7 @@ EIGHT k02, 0.02
 EIGHT k08, 0.08
 EIGHT k004, 0.004
 EIGHT k22, 2.2
+EIGHT five, 5.0
 EIGHT positive, 0x7fffffff
 EIGHT low5, 31
 EIGHT byte1, 255
@@ -374,7 +380,10 @@ letters_choose:
     vorps ymm2, ymm2, ymm3
     vcmpgtps ymm3, ymm8, [k10]
     vandps ymm2, ymm2, ymm3
-    vandnps ymm2, ymm6, ymm2
+    vmovaps ymm3, [five]                ; in the empty sky only where it is a wire (family 5)
+    vcmpneqps ymm3, ymm3, [SUM(6)]
+    vandps ymm3, ymm3, ymm6
+    vandnps ymm2, ymm3, ymm2
     vmovaps [rsp + V.edge], ymm2
     vmovmskps ecx, ymm2
     test ecx, ecx

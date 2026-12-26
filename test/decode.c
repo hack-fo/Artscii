@@ -135,6 +135,7 @@ int main(int argc, char **argv) {
             give(other); give(pcm);
         }
         give(p);
+        if (sum - sum != 0) { printf("a sample that is no number in round %ld\n", rounds); return 4; }
         if (out) { printf("memory not given back in round %ld\n", rounds); return 4; }
     }
     for (int i = 0; i < files; i++) free(f[i].p);

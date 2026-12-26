@@ -1,6 +1,6 @@
 # artscii, real time: assembler + C
 
-State: in development. The whole show runs live, own songs play. 70,144 bytes packed; the limit is 65,536 ([docs/64K.md](docs/64K.md)).
+State: in development. `artscii.exe`: 63,488 bytes, limit 65,536 ([docs/64K.md](docs/64K.md)). Own track and all scenes inside; plays FLAC, MP3, WAV.
 
 ## Needs
 
@@ -26,15 +26,17 @@ cd artscii && ./build.sh all
 
 | Command | Result |
 |---|---|
-| `./build.sh win` | `build/artscii.exe` |
+| `./build.sh win` | `build/artscii.exe`; not packed: `build/artscii-plain.exe` |
 | `./build.sh linux` | `build/artscii` |
 | `./build.sh all` | both |
-| `NOASM=1 ./build.sh ...` | plain C instead of `letters.asm` |
-| `PACK=1 ./build.sh win` | also `build/artscii-packed.exe`, 43 % of the size, unpacks itself in memory |
+| `NOASM=1 ./build.sh ...` | plain C instead of `letters.asm` and `decode_hot.asm` |
+| `PACK=0 ./build.sh win` | not packed |
+| `TITLE="TEXT" ./build.sh ...` | large text at the start; `\|` ends a line. Default: none |
+| `SIGN="TEXT" ./build.sh ...` | small text in the lower right corner. Default: none |
 | `EXTRAS=1 ./build.sh ...` | long show with Tórshavn and the canal; larger than 64 KB |
 | `OUT=dir ./build.sh ...` | other output folder |
 
-Windows: `build.bat`, its first lines list what to install. Not tested on Windows yet.
+Windows: `build.bat`, its first lines list what to install. Not tested yet. `artscii.exe` was tested with Wine, not on Windows.
 
 ## Run
 
@@ -56,6 +58,8 @@ The show starts eight bars before the strongest drop of the song. Beat and bars 
 |---|---|
 | `--window` | window instead of full screen |
 | `--rate` | show pictures per second |
+| `--title TEXT` | large text at the start; `\|` ends a line |
+| `--sign TEXT` | small text in the lower right corner |
 | `--mute` | no sound |
 | `--threads N` | default: all cores |
 | `--shot SECOND FILE.bmp` | one picture into a file |
@@ -73,7 +77,7 @@ The show starts eight bars before the strongest drop of the song. Beat and bars 
 
 ## Speed
 
-4 cores of a Xeon 2.3 GHz, Linux, `--bench`, own track, average of all scenes:
+4 cores of a Xeon 2.3 GHz, Linux, `--bench`, own track, all scenes, an earlier build of 26 December 2026:
 
 | Size | Average | Slowest picture |
 |---|---:|---:|
@@ -93,7 +97,8 @@ The show starts eight bars before the strongest drop of the song. Beat and bars 
 | `src/music.c` | own track: [docs/MUSIC.md](docs/MUSIC.md) |
 | `src/decode*.c`, `src/decode_hot.asm` | FLAC, MP3, WAV |
 | `src/song.c` | beat, bars and drops of a song |
-| `tools/press.c`, `src/unpress.asm` | packer and its unpacker |
+| `tools/press.c`, `src/unpress.asm` | packer and its unpacker: [docs/PRESS.md](docs/PRESS.md) |
+| `tools/words.c` | `TITLE` and `SIGN` into the program |
 | `src/world.c`, `data/world.bin` | map of Tórshavn: [docs/WORLD.md](docs/WORLD.md) |
 | `src/platform_win.c`, `src/platform_linux.c` | window, sound, files, clock |
 

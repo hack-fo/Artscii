@@ -66,7 +66,7 @@ COLD void knot_frame(const Beat *q, int cols, int rows, float aspect) {
             for (int s = 0; s < 2; s++) {
                 float y = x - (s ? .5f - .52f * t : .52f * t) + .5f;
                 y = (y - floor1(y) - .5f) * (1 / .035f);
-                if (y * y < 20) w += exp1(-y * y - t * 1.6f);
+                if (y * y < 20) w += d->kick.how[j] * exp1(-y * y - t * 1.6f);
             }
         }
         float at[3][3], (*now_)[3] = ring_[i & 1], (*was)[3] = ring_[~i & 1];
@@ -147,10 +147,10 @@ COLD void tunnel_frame(const Beat *q, int cols, int rows, float aspect) {
         for (int j = d->both.n; j--; ) {
             float s = b - d->both.at[j], y = (a - 2.4f - 15 * s) * (1 / .34f);
             if (s > .9f || d->both.at[j] < -.01f) break;
-            if (s >= 0 && y * y < 20) light += exp1(-y * y - s * 1.3f);
+            if (s >= 0 && y * y < 20) light += d->both.how[j] * exp1(-y * y - s * 1.3f);
         }
         const int rib = (j0 + i - 1) % 5 == 0;
-        const float dim = (int)floor1((z - dz) / .75f + 1e-3f) & 1 ? .60f : .84f;
+        const float dim = (int)floor1((z - dz) / .75f + 1e-3f) & 1 ? .50f : .92f;
         float rgb[4][3], m[3];
         for (int k = 0; k < 12; k++) rgb[k / 3][k % 3] = rib ? .02f : (k / 3 & 1 ? VIOLET[k % 3] * .62f : GOLD[k % 3] * .62f) * dim;
         for (int k = 0; k < 3; k++) m[k] = (mid[0][k] + mid[1][k]) / 2;

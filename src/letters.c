@@ -2,6 +2,8 @@
 #include "letters.h"
 #include <immintrin.h>
 
+enum { WIRE = 5 };                                              // M_WIRE of demo.h
+
 #define mad(a, b, c) __builtin_fmaf(a, b, c)                    // one rounding, as in the assembler
 static inline float max2(float a, float b) { return a > b ? a : b; }
 static inline float min2(float a, float b) { return a < b ? a : b; }
@@ -36,9 +38,9 @@ void letters_choose(const Choose *c) {
         float big = max2(max2(max2(r, g), b), 1e-4f);
         int sky = empty == 15, was = c->letter[i], letter;
 
-        // An outline runs through the cell: the letter whose shape is closest. The old one stays while it does nearly as well.
+        // An outline or a wire runs through the cell: the letter whose shape is closest. The old one stays while it does nearly as well.
         float tone = c->curve[step(mean)];
-        int edge = (((empty > 1 && empty < 13) || top - low > (top + .03f) * .80f) && top > .10f) && !sky;
+        int edge = (((empty > 1 && empty < 13) || top - low > (top + .03f) * .80f) && top > .10f) && (!sky || family == WIRE);
         if (edge) {
             float cut = mad(top - low, .42f, low);
             int pattern = 0;

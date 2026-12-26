@@ -209,7 +209,8 @@ static void play(void) {
         if (paused) { Sleep(10); continue; }
         UINT32 waiting;
         if (FAILED(IAudioClient_GetCurrentPadding(card, &waiting))) return;
-        for (int i = 0; i < 10 && card_frames - waiting >= 480; i++, waiting += 480, written += 480) {
+        // before the start all that fits: loud() takes a moment, and the card must not run dry meanwhile
+        for (int i = 0; (i < 10 || !playing) && card_frames - waiting >= 480; i++, waiting += 480, written += 480) {
             BYTE *p;
             if (FAILED(IAudioRenderClient_GetBuffer(writer, 480, &p))) return;
             music_render((float *)p, first + written, 480);

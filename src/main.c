@@ -1,6 +1,8 @@
 // main.c - the show: which scene when, the clock of the music, the picture rate in the corner, the test switches.
 // Knows nothing about Windows or Linux; those are platform_win.c and platform_linux.c.
 #include "app.h"
+#include "text.h"
+#include "song.h"
 #include <immintrin.h>
 
 int hud, want_window, want_gdi, want_mute, threads, song_rate = 48000;
@@ -16,7 +18,8 @@ static char *put(char *p, const char *s) { while (*s) *p++ = *s++; *p = 0; retur
 
 static char *num(char *p, double v, int digits, int decimals) {     // right-aligned to `digits` before the point
     char t[24];
-    int n = 0, unit = decimals == 2 ? 100 : decimals ? 10 : 1;
+    int n = 0, unit = 1;
+    for (int d = 0; d < decimals; d++) unit *= 10;
     if (v < 0) v = 0;
     if (v > 1e8) v = 1e8;
     unsigned u = (unsigned)(v * unit + .5);
@@ -132,26 +135,18 @@ int show_every(double period) {
 }
 
 // ---- picture rate -----------------------------------------------------------------------------------------------
-// Letters of 3 x 5 dots, 15 bits each: digits, A to Z, point.
-static const uint16_t dots[37] = {
-    0x7b6f, 0x2c97, 0x73e7, 0x72cf, 0x5bc9, 0x79cf, 0x79ef, 0x7292, 0x7bef, 0x7bcf,
-    0x2bed, 0x6bae, 0x3923, 0x6b6e, 0x79a7, 0x79a4, 0x396b, 0x5bed, 0x7497, 0x126a, 0x5bad, 0x4927, 0x5fed,
-    0x6b6d, 0x2b6a, 0x6ba4, 0x2b73, 0x6bad, 0x388e, 0x7492, 0x5b6f, 0x5b6a, 0x5bfd, 0x5aad, 0x5a92, 0x72a7, 0x0002 };
-
 static void letters(uint32_t *bgra, int pitch, int line, const char *s) {
-    int dot = (width < height ? width : height) / 300, n = 0;
+    int dot = (width < height ? width : height) / 450, n = 0, accent;
     if (dot < 1) dot = 1;
     while (s[n]) n++;
-    int wide = (n * 4 + 1) * dot;
-    if (wide > width || (line + 1) * 7 * dot > height) return;
-    for (int y = 0; y < 7 * dot; y++) {
-        uint32_t *row = bgra + (size_t)(line * 7 * dot + y) * pitch;
+    int wide = (n * 6 + 1) * dot;
+    if (wide > width || (line + 1) * 8 * dot > height) return;
+    for (int y = 0; y < 8 * dot; y++) {
+        uint32_t *row = bgra + (size_t)(line * 8 * dot + y) * pitch;
         int v = y / dot - 1;
         for (int x = 0; x < wide; x++) {
-            int u = x / dot - 1, c = u < 0 ? ' ' : s[u / 4], on = 0;
-            int g = c >= '0' && c <= '9' ? c - '0' : c >= 'A' && c <= 'Z' ? c - 'A' + 10 : c >= 'a' && c <= 'z' ? c - 'a' + 10 : c == '.' ? 36 : -1;
-            if (g >= 0 && u >= 0 && u % 4 < 3 && v >= 0 && v < 5) on = dots[g] >> (14 - v * 3 - u % 4) & 1;
-            row[x] = on ? 0xffffc0ff : 0xff000000;
+            int u = x / dot - 1;
+            row[x] = u >= 0 && u % 6 < 5 && v >= 0 && v < 6 && text_dots(s[u / 6] - ' ', &accent) >> (29 - v * 5 - u % 6) & 1 ? 0xffffc0ff : 0xff000000;
         }
     }
 }
@@ -186,7 +181,7 @@ static void rate_display(uint32_t *bgra, int pitch, const char *scene) {
 
 // ---- drawing ----------------------------------------------------------------------------------------------------
 void show_init(void) {
-    engine_sign = "artscii by hack.fo";
+    if (text_title.n) show_title();
     for (int i = 0; i < scene_count; i++) if (scene_list[i]->init) scene_list[i]->init();
 }
 
@@ -219,6 +214,12 @@ void show_draw(double t, uint32_t *bgra, int pitch) {
 
 // ---- test switches ----------------------------------------------------------------------------------------------
 static char report[8192];
+#ifndef TITLE                                   // what build.sh was told
+#define TITLE ""
+#endif
+#ifndef SIGN
+#define SIGN ""
+#endif
 
 // --bench: every act of the show for as long as it is, as fast as it goes. "least" is the number to compare on a busy machine.
 static int bench(double seconds) {
@@ -231,6 +232,7 @@ static int bench(double seconds) {
     p = put(p, " threads. Milliseconds for one picture:\n");
     p = put(p, "  bar              least average   worst |  scene  choose     set | pictures/s\n");
     for (int i = 0; i < show_acts; bar += show_plan[i++].bars) {
+        if (!show_plan[i].bars) continue;
         double sum = 0, least = 1e9, worst = 0, step[3] = { 0, 0, 0 };
         double from = time_of(bar), secs = time_of(bar + show_plan[i].bars) - from, until = now() + seconds * show_plan[i].bars / all;
         int n = 0;
@@ -299,45 +301,78 @@ static int wav(const char *file) {
     return file_save(file, h, bytes + 44) ? 0 : 1;
 }
 
+// --listen: what the program hears in the song, as JSON. Beats, first beats of the bars and beginnings of the parts in seconds,
+// drops (the strongest first), how sure it is of beats and bars (.5 and more: it builds on them), milliseconds it took.
+static char *list(char *p, const char *name, int n) {
+    const Heard *h = song_heard();
+    p = put(p, name); p = put(p, "\": [");
+    for (int i = 0, k = 0; i < n; i++) {
+        const int j = *name != 'd' ? i : i ? i - (i <= h->best) : h->best;      // the best one, then the others
+        if (*name == 'd' && h->part[j].kind != PART_DROP) continue;
+        if (k++) p = put(p, ", ");
+        p = num(p, name[1] == 'e' ? h->beat[j] : *name == 'b' ? h->bar[j] : h->bar[h->part[j].bar], 0, 3);
+    }
+    return put(p, "], \"");
+}
+static int heard(void) {
+    static const Heard nothing;
+    const Heard *h = song_heard() ? song_heard() : &nothing;
+    char *text = mem((size_t)(h->beats + h->bars + 2 * h->parts) * 12 + 256), *p = put(text, "{\"");
+    p = list(p, "beats", h->beats); p = list(p, "bars", h->bars); p = list(p, "parts", h->parts); p = list(p, "drops", h->parts);
+    p = put(p, "sure\": {\"beat\": "); p = num(p, h->beat_sure, 0, 3); p = put(p, ", \"bar\": "); p = num(p, h->bar_sure, 0, 3);
+    p = put(p, "}, \"ms\": "); p = num(p, song_ms, 0, 1); put(p, "}\n");
+    say(text);
+    return 0;
+}
+
 int app_main(int argc, char **argv) {
-    const char *shot_file = 0, *wav_file = 0;
+    const char *shot_file = 0, *wav_file = 0, *title = TITLE, *sign = SIGN;
     double shot_t = 0, bench_s = 0;
-    int w = 1080, h = 1920;
+    int w = 1080, h = 1920, listen_only = 0;
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i], *v = i + 1 < argc ? argv[i + 1] : "";
         if (same(a, "--shot") && i + 2 < argc) { shot_t = number(&v); shot_file = argv[i + 2]; i += 2; }
         else if (same(a, "--bench")) { bench_s = number(&v); if (bench_s > 0) i++; else bench_s = 10; }
         else if (same(a, "--wav") && *v) { wav_file = v; i++; }
+        else if (same(a, "--listen") && *v) { own_song = argv[++i]; listen_only = 1; }
         else if (same(a, "--size") && *v) { w = (int)number(&v); if (*v) v++; h = (int)number(&v); i++; }
         else if (same(a, "--threads") && *v) { threads = (int)number(&v); i++; }
         else if (same(a, "--window")) want_window = 1;
         else if (same(a, "--gdi")) want_gdi = 1;
         else if (same(a, "--mute")) want_mute = 1;
         else if (same(a, "--rate")) hud = 1;
+        else if (same(a, "--title")) { title = v; i++; }
+        else if (same(a, "--sign")) { sign = v; i++; }
         else if (a[0] == '-' && a[1] == '-') {
             say("artscii [song]            the show, full screen, with the song you give it or with its own\n"
                 "  --window                in a window\n"
                 "  --rate                  with the picture rate (key F)\n"
+                "  --title TEXT            first the text in large letters, | ends a line\n"
+                "  --sign TEXT             the text small in the lower right corner\n"
                 "  --mute                  without sound\n"
                 "  --threads N             number of threads\n"
                 "  --shot SECOND FILE.bmp  one picture into a file\n"
                 "  --bench [SECONDS]       how fast is it here?\n"
                 "  --wav FILE.wav          the music into a file\n"
+                "  --listen SONG           what the program hears in the song, as JSON\n"
                 "  --size WxH              size for --shot and --bench\n"
                 "Keys: Esc end, F picture rate, W window or full screen, space pause, left and right other scenes\n");
             return 1;
         }
         else own_song = argv[i];
     }
+    text_read(&text_title, 1, title);
+    text_read(&text_sign, 0, sign);
     if (w < 64 || h < 64 || w > 8192 || h > 8192) { w = 1080; h = 1920; }
     if (threads < 1) threads = cores();
     if (threads > 32) threads = 32;                                     // more only stand in each other's way
     pool_init(threads);
     fast_floats();
-    if (!shot_file && !wav_file && !bench_s) return -1;
+    if (!shot_file && !wav_file && !bench_s && !listen_only) return -1;
 
     music_init(song_rate);
     if (own_song && !(song_rate = song_load(own_song))) { say(NO_SONG); return 1; }
+    if (listen_only) return heard();
     if (wav_file) return wav(wav_file);
     show_init();
     show_size(w, h);

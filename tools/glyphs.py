@@ -1,7 +1,8 @@
-"""Packs the outlines of the 94 letters into src/glyphs.h (about 4 KB).   python tools/glyphs.py DejaVuSansMono-Bold.ttf
+"""Packs the outlines of the letters '!' to '~' and of the Faroese ones into src/glyphs.h (about 5 KB).   python tools/glyphs.py DejaVuSansMono-Bold.ttf
 
 A letter is: number of contours, then for every contour its number of points and the points, two bytes each:
 x * 2 + 1 if the point lies on the curve, and y + 50. The grid is 10 font units: 124 steps across a letter, 205 to an em.
+Both are stored as the way from the point before (modulo 128 and 256; every contour starts at 0, 0): that packs 400 bytes better.
 Needs fontTools; only for making the file, never for building the demo."""
 import sys
 from pathlib import Path
@@ -11,7 +12,7 @@ from fontTools.ttLib import TTFont
 font = TTFont(sys.argv[1])
 glyphs, names = font["glyf"], font.getBestCmap()
 out, where = [], []
-for code in range(33, 127):
+for code in [*range(33, 127), *map(ord, "ÐÆØÁÍÓÚÝðæøáíóúý")]:
     xy, ends, flags = glyphs[names[code]].getCoordinates(glyphs)
     where.append(len(out))
     out.append(len(ends))
@@ -23,10 +24,14 @@ for code in range(33, 127):
             if not q or p != q[-1]:
                 q.append(p)
         assert all(0 <= b < 256 for p in q for b in p) and len(q) < 256
-        out += [len(q)] + [b for p in q for b in p]
+        out.append(len(q))
+        x = y = 0
+        for p in q:
+            out += [p[0] - x & 255, p[1] - y & 255]
+            x, y = p[0] & 254, p[1]
         a = e + 1
 rows = "\n".join("    " + "".join(f"{b}," for b in out[i:i + 48]) for i in range(0, len(out), 48))
-text = f"""// Made by tools/glyphs.py from DejaVu Sans Mono Bold (licence: docs/LICENSE-DejaVu.txt). '!' to '~', {len(out)} bytes.
+text = f"""// Made by tools/glyphs.py from DejaVu Sans Mono Bold (licence: docs/LICENSE-DejaVu.txt). '!' to '~', then ÐÆØÁÍÓÚÝðæøáíóúý, {len(out)} bytes.
 static const unsigned char outlines[{len(out)}] = {{
 {rows}
 }};

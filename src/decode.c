@@ -16,7 +16,8 @@ static void wav_piece(void *ctx, int i) {
     for (long k = (long)i * STRETCH, end = smaller(k + STRETCH, w->frames); k < end; k++)
         for (int side = 0; side < 2; side++) {
             const uint8_t *p = w->in + (size_t)k * w->block + (side && w->block > w->size ? w->size : 0);
-            union { uint32_t u; int32_t i; float f; } v = { little(p, w->size) << (32 - 8 * w->size) };
+            union { uint32_t u; float f; } v = { little(p, w->size) << (32 - 8 * w->size) };
+            if (w->kind == 3 && v.u << 1 >= 0x90000000u) v.u = 0;           // a float that is no number, or far too large for a sound
             w->out[2 * k + side] = w->kind == 3 ? v.f : (float)(int32_t)(w->size == 1 ? v.u ^ 0x80000000u : v.u) * (1 / 2147483648.f);
         }
 }

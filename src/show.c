@@ -8,18 +8,18 @@ extern const Scene scene_title, scene_cube, scene_knot, scene_tunnel, scene_towe
 extern const Scene scene_trip, scene_torshavn;
 #endif
 
-static const Act plan[] = {        // scene, from which bar of it, how many bars, colours changed: engine_turned
-    { &scene_title,    0,  3, 0 },
-    { &scene_cube,     3, 13, 0 },  // 16: wound up to nothing, and with the drop comes
+static Act plan[] = {              // scene, from which bar of it, how many bars, colours changed: engine_turned
+    { &scene_title,    0,  0, 0 },  // only with --title, see show_title()
+    { &scene_cube,     0, 16, 0 },  // 16: wound up to nothing, and with the drop comes
     { &scene_knot,     0,  4, 0 },
     { &scene_tunnel,   0,  4, 0 },
     { &scene_whirl,    0,  8, 0 },
     { &scene_tower,    0,  8, 0 },
     { &scene_mirrors,  0,  4, 0 },  // 40: the break
-    { &scene_knot,     0,  4, 2 },  // 44: it swallows the camera ..
-    { &scene_tunnel,   0,  4, 2 },  // 48: .. and inside it the second drop begins
+    { &scene_knot,     0,  4, 1 },  // 44: it swallows the camera ..
+    { &scene_tunnel,   0,  4, 1 },  // 48: .. and inside it the second drop begins
     { &scene_mirrors,  0,  4, 1 },
-    { &scene_whirl,    0,  8, 2 },
+    { &scene_whirl,    0,  8, 1 },
     { &scene_tower,    0,  8, 2 },  // 64: half time; at the end the fall into the dark
     { &scene_cube,    16, 16, 0 },  // 72: back with the finale, taken apart, solved
 #ifdef EXTRAS
@@ -32,6 +32,7 @@ static const Act plan[] = {        // scene, from which bar of it, how many bars
 };
 const Act *show_plan = plan;
 int show_acts = sizeof plan / sizeof *plan;
+void show_title(void) { plan[0].bars = plan[1].from = 3; plan[1].bars = 13; }
 
 const Scene *const scene_list[] = { &scene_title, &scene_cube, &scene_knot, &scene_tunnel, &scene_tower, &scene_whirl, &scene_mirrors,
 #ifdef EXTRAS

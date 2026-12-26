@@ -24,13 +24,13 @@ VEC float lin1(float b, float from, float to) { return max1(0, min1(1, (b - from
 VEC float ease1(float x) { x = 1 - max1(0, min1(1, x)); return 1 - x * x * x; }                                 // fast away, softly there
 VEC float over1(float x, float k) { x = max1(0, min1(1, x)) - 1; return 1 + (k + 1) * x * x * x + k * x * x; }   // there, a little too far, and back
 
-typedef struct { int n; float at[192]; } Strokes;               // bars since the scene began, in order
+typedef struct { int n; float at[192], how[192]; } Strokes;     // bars since the scene began, in order; how hard: 1, or .5 where the song has no drums and the stage makes them up
 typedef struct { Strokes kick, snare, both; } Drums;            // the last bar before the scene is in them too (at < 0)
 const Drums *stage_drums(const Beat *, float bars);             // bars: how long the scene is. Everything up to now, nothing of what comes
 
 float since(const Strokes *, float b);                          // bars since the last stroke, 9: none yet
 float went(const Strokes *, float b, float took);               // how many strokes since the scene began, every one of them taking its time
-VEC float hit(const Strokes *s, float b, float fall) { return exp1(-since(s, b) * fall); }     // 1 at every stroke, dying away
+float hit(const Strokes *, float b, float fall);                // 1 at every stroke, dying away
 float side_of(const Drums *, float b, float took);              // runs between -1 and 1, to the other side with every snare
 
 // ---------------------------------------------------------------- the camera
@@ -63,11 +63,13 @@ typedef struct {
     float rim[3];                           // light along the edges
     float near, far, dark;                  // from near on it gets darker, and at far only this much is left
     float halo;                             // how black the rim round everything that stands in front is
+    float trace;                            // how much of what the upper and left edge cut off darkens the rest, see stage_show(); 0: nothing
     int   open;                             // the backs of faces are seen too
     float nearest;                          // nothing nearer than this is seen
     float sky[3], foot[3];                  // what is nowhere: at the top and at the bottom of the picture
     float floor, roof, room;                // heights, and half the width of the room. floor < -90: no room at all
     float field, thick, line[3], shine, mirror, see;    // wires: how far apart, how thick, colour, light; how much the floor mirrors; how far one sees
+    float line2[3], reached;                // the wires have another colour as far as this from the middle, squared
     float expo;
     int   rays;                             // 1, or 2: smoother edges, for things with narrow gaps; the picture takes half as long again
 } Look;
