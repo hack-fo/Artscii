@@ -4,7 +4,7 @@ Four films, one for each song: a spark writes the words (lastchristmas), they ar
 or they drop in one after the other in front of the cameras (guvlangsyne).
 The name comes from outside:   python render.py film christmas_greeting_rocking --name "Ada"   (without it: "Everyone")"""
 import os
-from functools import partial
+from functools import lru_cache, partial
 
 import numpy as np
 from PIL import ImageFont
@@ -45,22 +45,29 @@ def line(text, width, high, middle, foot, top, font, track=0., tall=1., **own):
 if N > 24:
     raise Missing("The name is too long: 24 letters are the most.")
 
-# the words at the end: (text, width, height of its middle, colour at the foot, colour at the head)
+# the words at the end: (text, width, height of its middle, colour at the foot, colour at the head). They are made only for the film that is drawn,
+# so a name needs its letters only in the font of that film
 IVORY, ROSE = (1.15, .98, 1.02), (1.05, .72, .92)
 SWASH, ROUND, SCRIPT, BRUSH = "BerkshireSwash-Regular.ttf", "LilitaOne-Regular.ttf", "Lobster-Regular.ttf", "Pacifico-Regular.ttf"
 WORDS = dict(
-    lastchristmas=partial(S.lettering, font=SWASH,
+    lastchristmas=lambda: partial(S.lettering, font=SWASH,
                           lines=[("Merry", 1.52, 1.95, ROSE, IVORY), ("Christmas,", 2.20, 1.30, ROSE, IVORY), line(NAME, 2.08, 0.74, .57, (1.15, .10, .40), (1.20, .55, .80), SWASH)]),
-    guvlangsyne=partial(S.lettering, font=ROUND, deep=.085, track=.05,
+    guvlangsyne=lambda: partial(S.lettering, font=ROUND, deep=.085, track=.05,
                         lines=[("Merry", 1.44, 2.02, (1., .55, .05), (1.25, 1.05, .25)), ("Christmas,", 2.20, 1.46, (.10, .85, .15), (.65, 1.35, .35)),
                                line(WORDS_[0], 1.98, 0.48, .84, (1.1, .08, .50), (1.35, .45, .95), ROUND, .05)]
                         + [line(w, 1.10, 0.57, .21, (.10, .62, 1.1), (.55, 1.25, 1.4), ROUND, .05) for w in WORDS_[1:]]),
-    sleighbells=partial(S.lettering, font=SCRIPT, deep=.075, track=.055, dots=True,
+    sleighbells=lambda: partial(S.lettering, font=SCRIPT, deep=.075, track=.055, dots=True,
                         lines=(("Merry", 1.46, 1.98, (.45, .95, 1.), (1.05, 1.2, 1.25)), ("Christmas,", 2.20, 1.36, (.45, .95, 1.), (1.05, 1.2, 1.25)),
                                line(NAME, 1.94, 0.89, .575, (1.15, .72, .22), (1.35, 1.22, .80), SCRIPT, .055))),
-    rocking=partial(S.lettering, font=BRUSH, deep=.07, track=.12,
+    rocking=lambda: partial(S.lettering, font=BRUSH, deep=.07, track=.12,
                     lines=(("Merry", 1.52, 3.43, (.10, .95, .95), (.80, 1.35, 1.30)), ("Christmas,", 2.42, 2.82, (.10, .95, .95), (.80, 1.35, 1.30)),
                            line(NAME, 2.02, 0.67, 2.03, (.85, .02, .09), (1.25, .10, .20), "AlfaSlabOne-Regular.ttf", .07, 1.28, frame=(2.52, 1.02)))))
+
+
+@lru_cache(None)
+def words_of(film):
+    """The words of one film, for show.Clip."""
+    return WORDS[film]()
 
 
 def lastchristmas(s):
@@ -195,7 +202,7 @@ def rocking(s):
     z = Span(s, 115.78, 116); z.set(TREEL=.02, LBR=.05, LG=0, AMB=.01, RIG=0, CROWD=0, STARL=.1, RIM=.05, REFL=.05)
     # 116: the sign
     hits = [116 + v / 8 for v in range(5)] + [117 + v / 16 for v in range(10)] + spread([118.25, 118.75, 119.25, 119.75], N)
-    q = D.marquee(s, 116, s.b1, WORDS["rocking"].keywords, hits, 120, 123.375)
+    q = D.marquee(s, 116, s.b1, words_of("rocking").keywords, hits, 120, 123.375)
     shots = [k(116, -.22, .02, 2.40, 3.40, -.05, "cut"), k(116.9, .10, .02, 2.55, 3.38, .03), k(117, .16, .0, 3.62, 2.92, .03, "cut"), k(118, -.08, -.02, 3.66, 2.96, .0), k(118.248, -.05, .0, 3.70, 2.96)]
     for j, h in enumerate(hits[15:]):
         e = hits[16 + j] if j < N - 1 else 120
@@ -267,7 +274,7 @@ def sleighbells(s):
     # 64: one long note. The lights leave the tree and become the sky; in the silence they find their places
     hits = [66 + v / 16 for v in range(5)] + [66.5 + v / 16 for v in range(10)] + spread([67.25, 67.5, 67.75, 68.0, 68.25], N)
     trace = [2.0 + v / 6 for v in range(5)] + [3.4 + v / 6 for v in range(10)] + [1.] * N
-    q = constellation(s, 64, s.b1, s.bank, WORDS["sleighbells"].keywords, 64, 66, hits, trace, 69)
+    q = constellation(s, 64, s.b1, s.bank, words_of("sleighbells").keywords, 64, 66, hits, trace, 69)
     aurora(s, 64.5, 69, "veil", .30, 2., .1, lift=.35); q = Span(s, 69, s.b1); aurora(s, 69, s.b1, "veil", 1.0 + .5 * np.exp(-q.b / 1.5) + .6 * (q.b >= 12) * np.exp(-np.maximum(q.b - 12, 0) / 1.5), .12, 0., lift=.35)
     fly(s, [k(64, .0, .02, 3.3, 1.18), k(65, .10, -.12, 4.2, 2.1), k(66, .06, -.02, 3.6, 1.62), k(67.1, -.10, .02, 3.45, 1.34), k(68.4, .10, .0, 3.4, 1.10), k(69, .02, .02, 3.3, 1.12)])
     fly(s, [k(69, .0, .02, 3.35, 1.30, ease="cut"), k(69.8, .05, .03, 4.05, 1.52, 0., "out"), k(71.2, -.12, .02, 3.95, 1.50), k(72.5, .10, .02, 3.90, 1.50), k(s.b1, .0, .02, 3.86, 1.50)])

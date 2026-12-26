@@ -95,7 +95,6 @@ In `flight_steady.py`, unless something else is said.
 | Coloured lights in the town | `PLACES`: place in metres, colour, strength, how far it reaches | Another colour for `VIO`, `ROSE` or `BLUE` in the line above |
 | How far the light goes at the start | `GOING`, `CALLED` | Metres, one value for each hit |
 | Fade at the start and end | `film.json`, `"fade": [0.35, 1.4]` | Seconds |
-| Size of the letters | `film.json`, add `"letters": 9` | 120 x 128 small characters. More of the town, less of the letters |
 
 The way of the camera is in the `.npz` files. It cannot be edited like text. In the first cut you can change how the camera follows the spark: `BACK` (how far behind), `HIGH`, `WIDE` (angle of view) in `flight.py`, as pairs of bar and value.
 

@@ -7,7 +7,7 @@ film.json: title, borrows (other designs whose code this one uses), films: a lis
     look       the colours: a function in engine/xmas/looks.py, or one in the film's own code
     engine     the flight engine it needs: plain, fold or sheet (without: none, and setup_engine.py is not needed)
     version    solo, rave or trip: some scenes ask for it   env       switches for the code
-    fps        30 or 60        letters   12 (big, fill the picture) or 9 (small)      pure   false: letters are zoomed as in the first films
+    fps        30 or 60        letters   12 (big, fill the picture) or 9 (small, only without an engine)      pure   false: letters are zoomed as in the first films
     folder     a folder inside the design whose files go before the others       older  true: an earlier version
     pictures   how many it has (only for films that paint themselves; the others: from the bars)
     run_up     how many pictures are drawn before the first one of a stretch, so that trails of light are the same as in one go
@@ -44,7 +44,7 @@ def song(name):
     for k in KINDS:
         if (SONGS / f"{name}.{k}").is_file():
             return SONGS / f"{name}.{k}"
-    raise Missing(f'The song "{name}" is missing. Put it here (.flac, .wav, .mp3, .m4a or .ogg):\n   {SONGS / name}.flac\n'
+    raise Missing(f'The song "{name}" is missing. Put it here (.flac, .wav, .mp3, .m4a, .ogg, .opus or .aiff):\n   {SONGS / name}.flac\n'
                   "   songs/README.md says which song it is and where it has to begin. The songs are not part of this repository.")
 
 
@@ -107,7 +107,8 @@ class Clip:
         file, function = f["code"].split(":")
         code = importlib.import_module("xmas." + file)
         look = getattr(looks, f["look"], None) or getattr(code, f["look"])
-        self.c = c = show.Clip(f["song"], f["bars"], getattr(code, function), look, getattr(code, "WORDS", {}).get(function), f["version"], 60)
+        words = code.words_of(function) if hasattr(code, "words_of") else None      # letters that belong to the shapes (the Christmas greetings)
+        self.c = c = show.Clip(f["song"], f["bars"], getattr(code, function), look, words, f["version"], 60)
         self.warm, self.two = f["run_up"], f["fps"] == 30                 # two moments of the world in one picture
         s, q = c.score, 60 // f["fps"]
         self.first, self.last = (s.frame(f["cut"][0]) // q, s.frame(f["cut"][1]) // q) if f["cut"] else (0, s.n // q)
@@ -151,6 +152,8 @@ def ready(f):
 
 def open_film(f):
     """Ready to draw: .picture(i), .first, .last, .t0, .t1 (seconds in the song), .beat. Only one film in one process."""
+    if f["engine"] and f["letters"] == 9:
+        raise Missing('Small letters ("letters": 9 in film.json) work only in films without an "engine". The town and the painted scenes would stay black.')
     surroundings(f)
     if str(ENGINE) not in sys.path:
         sys.path.insert(0, str(ENGINE))

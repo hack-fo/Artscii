@@ -1,4 +1,4 @@
-"""Rocking Around the Christmas Tree, three times: solo, rave and trip."""
+"""Rocking Round the Christmas Tree, three times: solo, rave and trip."""
 from .scenes import *         # noqa: F401,F403
 
 

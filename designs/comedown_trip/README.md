@@ -105,7 +105,6 @@ python render.py film comedown_trip_v1
 | How fast the ride is | `record_ride.py`, the second list in `_speed` (turns to a bar) | A little at a time. The table of the groove follows by itself |
 | Where the lens goes | `record_ride.py`, `UP`, `SIDE`, `ROLL`, ... as pairs of bar and value | Change one value, draw one picture at that moment |
 | How much slower the waves are | `groove.py`, in `cut`: `((.25, 9.), (.125, 44.), (.0625, 330.))` | Smaller numbers make finer waves |
-| Size of the letters | `film.json`, add `"letters": 9` | 120 x 128 small characters |
 
 ## Files
 

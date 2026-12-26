@@ -15,7 +15,7 @@ python render.py film christmas_greeting_rocking --name "Ada"
 - Without `--name` the film says "Everyone".
 - Up to 24 letters, spaces do not count. Up to 8 or 9 look good in all four films. A longer name gets smaller, because it has to fit on one line.
 - Two words are fine: `--name "Ada Lovelace"`. In `christmas_greeting_guvlangsyne` the second word gets a line of its own.
-- Letters with accents work: á, ð, ø, æ, þ, ö, é, ñ, ß and so on. Some letters of Central Europe and Turkey (ć, č, ę, ř, ğ, ş) and other alphabets are missing in the fonts. Then the program stops at once and names the letter.
+- Letters with accents work: á, ð, ø, æ, þ, ö, é, ñ, ß and so on. Letters of Central Europe and Turkey (ć, č, ę, ř, ğ, ş) work in three of the films, but not in `christmas_greeting_guvlangsyne`: each film has its own font. If a letter is missing, the program stops at once and names it.
 - The name becomes part of the file name: `films/christmas_greeting_rocking_Ada.mp4`. So several names can lie next to each other.
 
 ## Facts
@@ -182,5 +182,4 @@ The films go to `films/`. A piece only, for example one second: `python render.p
 
 - These films are drawn **without** the automatic limit for flashes (`"even_out": false` in `film.json`). The film with the press photographers has many small camera flashes in the crowd. The finished films were counted, see [Flashing light](../../README.md#flashing-light). If you change something, count again: `python tools/flash.py films/christmas_greeting_guvlangsyne_Ada.mp4`
 - The bulbs in the neon sign need big letters. A name of 12 letters is already hard to read there, and with 24 you see only a row of lights. For long names take another of the four films.
-- A letter that is missing in one of the four fonts stops all four films, also those whose own font has it.
 - `python render.py list` shows the films without a name; `--name` works only for these four films.

@@ -24,11 +24,15 @@ error.txt
 *.ogg
 *.opus
 *.aiff
+*.aif
 *.pkl
 groove_*.npz
 world.tar.xz
 .env
 env/
+stills/
+/*.jpg
+/*.png
 
 # made by setup_engine.py
 engine/drone/world/

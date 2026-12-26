@@ -95,7 +95,7 @@ The tree, the letters, the drums and the camera work as described in [santadan](
   ffprobe -v error -show_entries format=duration -of csv=p=0 songs/lastchristmas.flac
   ```
 
-  This should say about `211.20`. A mark for the ear: at 0:31.54 the drum roll starts, the deep bass follows about a second later. More in [docs/SONGS.md](../../docs/SONGS.md).
+  This should say about `211.20`. A mark for the ear: at 0:32.91 the deep bass comes in; the drum roll before it starts at 0:31.54. More in [docs/SONGS.md](../../docs/SONGS.md).
 
 ## Draw it
 

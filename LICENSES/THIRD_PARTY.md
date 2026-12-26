@@ -30,6 +30,8 @@ Fonts: see [fonts/README.md](fonts/README.md). Map and terrain: see [DATA.md](DA
 
 The code has a few well-known one-line formulas for pseudo-random numbers, for example `sin(a * 12.9898 + b * 78.233) * 43758.5453` and the whole-number hashes with 374761393, 668265263 and 1274126177 or with 73856093, 19349663 and 83492791. They are common knowledge among graphics programmers and have no known owner.
 
+The curve that turns bright light into picture values like film does (`x * (2.51 x + .03) / (x * (2.43 x + .59) + .14)`) is the short formula by Krzysztof Narkowicz, [ACES Filmic Tone Mapping Curve](https://knarkowicz.wordpress.com/2016/01/06/aces-filmic-tone-mapping-curve/), free under CC0 or MIT. It is in `engine/drone/type.h` and `engine/drone/fly.py`.
+
 ## Looked at, not used
 
 [ASCII Lab](https://github.com/sapozhkov/ascii-lab-public) by Aleksandr Sapozhkov (MIT License) was a visual reference. No code of it is in this repository.

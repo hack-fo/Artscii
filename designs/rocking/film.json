@@ -1,5 +1,5 @@
 {
-  "title": "Brenda Lee - Rockin' Around the Christmas Tree (CLIQUES)",
+  "title": "Brenda Lee - Rocking Round the Christmas Tree (CLIQUES Edit)",
   "films": [
     {"name": "rocking_solo", "about": "the tree alone in the dark", "song": "rocking", "bars": [85.75, 124.6], "code": "rocking:rocking_solo", "look": "rocking", "version": "solo", "pure": false, "even_out": false},
     {"name": "rocking_rave", "about": "the same tree at a rave", "song": "rocking", "bars": [28.75, 65.5], "code": "rocking:rocking_rave", "look": "rocking", "version": "rave", "pure": false, "even_out": false},

@@ -54,7 +54,7 @@ python render.py film my_first                           # the film, with the so
 - A **scene** is a function with the score and two bars: `twister(s, 66, 68)`. It changes the settings of the picture for these bars. Several scenes can work at the same time: `lasers` with `stomp`, for example. All of them are in the [reference](REFERENCE.md).
 - The **camera** is a list of keys: `k(bar, yaw, pitch, dist, ty, roll, ease)`. `yaw` and `pitch` are angles in radians, `dist` is how far away it is, `ty` the height it looks at. `ease="cut"` jumps to the place, `"out"` arrives slowly, `"in"` starts slowly.
 - A **stretch of your own**: `q = Span(s, 64, 66)` gives you these bars. `q.set(SAT=.5)` sets a value, `q.mul(...)` multiplies it, `q.add(...)` adds to it. `q.b` counts beats from the beginning of the stretch, `q.k` and `q.sn` are 1 on every kick and snare and die away, `q.lead` is how loud the melody is. All names of settings, with a comment for each, are in `engine/xmas/ctl.py`.
-- The **look** (colours, shapes, sky, floor) is a function in `engine/xmas/looks.py`. A design can have its own: write the function into your file and put its name behind `"look"`.
+- The **look** (colours, shapes, sky, floor) is a function in `engine/xmas/looks.py`. A design can have its own: write the function into your file and put its name behind `"look"`. Give it a name that is not in `looks.py` yet, otherwise the one from `looks.py` is used.
 
 ## Kinds of films
 

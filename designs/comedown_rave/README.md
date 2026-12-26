@@ -87,7 +87,6 @@ In `mothership_rave.py`, unless something else is said. Colours are red, green, 
 | When and how far the circle of light grows | `real_of(b)` | |
 | The shape of the ship | `saucer.py`, `_below` and `_above` | One number at a time |
 | The way of the camera | `ONE`, `LIFT`, `TWO`: bar, place, what it looks at, angle of view, roll | Move one row by a few metres |
-| Size of the letters | `film.json`, add `"letters": 9` | 120 x 128 small characters |
 
 ## Files
 

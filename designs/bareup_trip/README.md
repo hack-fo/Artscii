@@ -97,7 +97,6 @@ python render.py picture bareup_trip_first_version 20.6s
 | How far the camera swings | `living.py`, `Drums(s, b0, b1, swing=..., push=..., lean=...)` in each scene | `swing=0` holds it still |
 | The figures at 47 s | `bareup_trip.py`, the list in `Z.tiles(...)` | `"ball"`, `"ring"`, `"knot"`, `"burst"`, `"cube"`, `"spiral"` |
 | A camera that shakes with the drums | `bareup_trip.py`, `PUNCH`: `power` and `angles` | `power=.8, angles=.3`. 0 is off |
-| Size of the letters | `film.json`, add `"letters": 9` | 120 x 128 small characters |
 
 After a change in `solid.py` the renderer is compiled again. That takes a minute or two.
 

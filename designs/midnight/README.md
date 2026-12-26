@@ -134,8 +134,7 @@ python render.py film midnight_trip
 | Which figures come | `midnight_trip.py`, the names in `F.show(...)` | `ball`, `ring`, `knot`, `knot5`, `burst`, `cube`, `spiral`, `gem`, `helix` |
 | How hard the picture jumps | `midnight_trip.py`, `PUNCH`, `power=1.` | 0 is off |
 | In how many steps the ball comes down | `midnight_solo_rave.py`, `M.descend(s, 38.75, 46.86, 5.2, 32)` | The 32. Eight or sixteen are calmer |
-| All colours, and what the ball is | `film.json`, `"look"` | `rose`, `prism`: a mirror ball. `neon`: a ball of crystal. `gold`: a tower of champagne glasses. With `gold` Python may print the warning `Mean of empty slice`. The picture is fine |
-| Size of the letters | `film.json`, add `"letters": 9` | 120 x 128 small characters |
+| All colours, and what the ball is | `film.json`, `"look"` | `rose`, `prism`: a mirror ball. `neon`: a ball of crystal. `gold`: a tower of champagne glasses. In `midnight_trip` only a part of the colours changes. With `gold` Python may print the warning `Mean of empty slice`. The picture is fine |
 
 `python tools/dry.py midnight_trip` goes through the film without drawing and finds typing mistakes in seconds.
 

@@ -85,7 +85,6 @@ In `tinganes_rave.py`. Colours are red, green, blue. 1 is full.
 | Size of each house | `SIZE`, nine values | |
 | How high the bass notes are | `HIGH`, five values from 0 to 1 | |
 | The flight | `GLIDE`, `ROUND`, `AMONG`, `FLOAT`, `RISE80` | Move one key by a few metres |
-| Size of the letters | `film.json`, add `"letters": 9` | 120 x 128 small characters |
 
 ## Files
 

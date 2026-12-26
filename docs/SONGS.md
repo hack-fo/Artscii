@@ -6,7 +6,7 @@ Every film is timed to one exact version of a song. This page tells you how to s
 
 ## File names
 
-Only the name before the dot counts. The ending may be `.flac`, `.wav`, `.mp3`, `.m4a` or `.ogg`.
+Only the name before the dot counts. The ending may be `.flac`, `.wav`, `.mp3`, `.m4a`, `.ogg`, `.opus` or `.aiff`.
 
 | File | Artist | Title and version | Release | Length of our file | Our file |
 |---|---|---|---|---|---|
@@ -29,8 +29,10 @@ Artist and title are from the tags or the names of the files. The four songs wit
    ffprobe -v error -show_entries format=duration -of csv=p=0 songs/computer.flac
    ```
 
+   No `ffprobe`? `python tools/newsong.py songs/computer.flac` prints the length in its first line.
+
    A difference of a few hundredths of a second is normal, an MP3 or M4A is often a little longer. A difference of seconds means another version (radio edit, other mix).
-2. **The beginning.** In every file bar 0 begins at 0.00 s, with less than a hundredth of a second of silence before it. If your copy has silence at the start, or starts later, cut it so that the first beat is at 0.00.
+2. **The beginning.** In every file bar 0 begins at 0.00 s, with less than a hundredth of a second of silence before it. If your copy has silence at the start, or starts later, cut it so that the first beat is at 0.00. Do not use `tools/newsong.py` for this check: which beat is the first of a bar is a guess there, and it can be some beats off.
 3. **The mark.** Go to the time in the last column but one of the next table. The change must be there, not half a second before or after.
 
 ## Where the bars are
@@ -44,7 +46,7 @@ Bar `b` begins at `b x length of a bar`. All numbers in the code are bars. A bar
 | `bareup` | 175 | 1.371429 s | bar 64 = 1:27.77, the drop; bar 80 = 1:49.71, the second drop | 1:13.7 to 2:13.6 |
 | `guvlangsyne` | 176 | 1.363636 s | bar 47 = 1:04.09, the drop; bar 60 = 1:21.82, the second drop | 0:05.5 to 1:46.4 |
 | `santadan` | 175 | 1.371429 s | bar 50 = 1:08.57, the full beat and the bass come in | 1:04.1 to 1:54.5, 2:53.8 to 3:42.2 |
-| `lastchristmas` | 175 | 1.371429 s | bar 23 = 0:31.54, the beat gets full, the deep bass follows about a second later | 0:31.2 to 1:23.1 |
+| `lastchristmas` | 175 | 1.371429 s | bar 24 = 0:32.91, the deep bass comes in; the drum roll before it starts at 0:31.54 | 0:31.2 to 1:23.1 |
 | `rocking` | 174 | 1.379310 s | bar 33 = 0:45.52 and bar 89 = 2:02.76, after a short gap the full beat comes in | 0:39.7 to 1:30.3, 1:58.3 to 2:51.9 |
 | `sleighbells` | 175 | 1.371429 s | bar 29 = 0:39.77, the bass comes in and swells | 0:40.8 to 1:41.1 |
 
@@ -57,8 +59,8 @@ Measured on our files: where drums play, the beats lie mostly 0 to 3 thousandths
 | `computer` | computer_trip, computer_flight (two versions), computer_rave, greeting "Happy new year from hack.fo", JÓLABASS (computer) with line-up and loop, short 1 red, short 4 copper |
 | `comedown` | comedown_rave, comedown_flight, comedown_trip, greeting "Happy 2027!", JÓLABASS (comedown) with line-up and loop, short 3 snow, short 5 vector |
 | `bareup` | bareup_solo, bareup_rave, bareup_trip, short 2 purple (three versions), short 6 mirror sea |
-| `guvlangsyne` | midnight_solo, midnight_rave, midnight_trip, and the Christmas films guvlangsyne_solo, _rave, _trip |
-| `santadan`, `lastchristmas`, `rocking`, `sleighbells` | the Christmas films with the same names: _solo, _rave, _trip |
+| `guvlangsyne` | midnight_solo, midnight_rave, midnight_trip, and the Christmas films guvlangsyne_solo, _rave, _trip and christmas_greeting_guvlangsyne |
+| `santadan`, `lastchristmas`, `rocking`, `sleighbells` | the Christmas films with the same names: _solo, _rave, _trip; and christmas_greeting_lastchristmas, _rocking, _sleighbells |
 
 ## If you want another song
 

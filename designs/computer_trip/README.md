@@ -46,7 +46,7 @@ Seconds of the clip. All functions are in `computer_trip.py`, except `s_world`, 
 **One sound, one thing.** This is the idea to steal. When everything in a picture reacts to the drums, you see a flicker. When one ball falls on the kick, five houses play the bass line and windows light up when somebody sings, you understand the song with your eyes. The film looks for the sounds in three places:
 
 - the drums as a table of bars, written by hand (`computer_drums` in `engine/xmas/songs.py`),
-- curves of loudness and pitch for voice, melody, bass and drums, measured once from the song and stored as small tables (`engine/heard/`). `E = ears(s)` opens them, `E("voice", b)` is how loud the voice is at bar `b`,
+- curves that say how loud voice, melody, bass and drums are, and the pitch of a few short sounds, measured once from the song and stored as small tables (`engine/heard/`). `E = ears(s)` opens them, `E("voice", b)` is how loud the voice is at bar `b`,
 - a list of the bars on which a syllable is sung.
 
 **The ball is a hammer.** A ball that starts to move when the drum is heard looks late. `hammer(hits, high)` turns it round: on the hit the ball is already at the bottom. After that it is torn up, hangs for a moment, and comes down so fast that it lands exactly on the next hit. The time in the air is the time between two hits, so it fits every rhythm.
@@ -99,7 +99,6 @@ All in `computer_trip.py`. Colours are red, green, blue. 1 is full, more glows.
 | How high the bass notes stand | `FLOORS` | First number: where the first note slides up from. Then one for each note |
 | How big the ball is at the start | `R0 = 6.5` | Metres |
 | How hard the picture jumps | `PUNCH`, `power=.85` | 0 is off |
-| Size of the letters | `film.json`, add `"letters": 9` | 120 x 128 small characters |
 
 ## Files
 

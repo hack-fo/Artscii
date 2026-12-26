@@ -86,7 +86,6 @@ Colours are red, green, blue. 1 is full.
 | The cars | `undersea.py`, `CARS`: bar, and 1 (we overtake) or -1 (it comes towards us) | |
 | The flight over the islands | `undersea.py`, `AIR` | Places are metres on the map: east, height, south |
 | How far apart the contour lines are | `undersea.py`, `apart` in `island_look` | Metres |
-| Size of the letters | `film.json`, add `"letters": 9` | 120 x 128 small characters |
 
 ## Files
 
@@ -95,7 +94,7 @@ Colours are red, green, blue. 1 is full.
 | `undersea.py` | The film: way of the lens, rings, cars, light, water, northern lights, everything in order |
 | `tunnel.py` | The painter for tunnel and hall: rock, road, people of steel |
 | `shelf.py` | The coast at Gásadalur: finer land, waterfall, sea, mirror, breaking through the surface |
-| `wild.py` | Drangarnir, Tindhólmur and tools for them. Also holds scenes of earlier tries that this film does not use |
+| `wild.py` | The rocks of Drangarnir and Tindhólmur, and the contour lines on the gate |
 | `film.json` | Name, song, bars, look and settings |
 | `preview.jpg` | The picture above |
 

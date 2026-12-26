@@ -208,6 +208,8 @@ You only need the songs of the films you want to draw.
 ffprobe -v error -show_entries format=duration -of csv=p=0 songs/computer.flac
 ```
 
+No `ffprobe`? `python tools/newsong.py songs/computer.flac` prints the length in its first line.
+
 A few hundredths of a second more or less are fine. If it is seconds, you have another version. The first beat has to be at 0.00 s. More checks and the tempo of every song: [docs/SONGS.md](docs/SONGS.md).
 
 The songs can stay in another folder. Say where, in every new terminal:
@@ -233,6 +235,8 @@ python render.py picture computer_trip 100 850 12.5s
 ```bash
 python render.py test computer_trip
 ```
+
+The two seconds go to `films/computer_trip_717_777.mp4`. The numbers are pictures, not seconds. You can delete the file.
 
 **A film**, with sound. It goes to `films/computer_trip.mp4`:
 
@@ -262,7 +266,7 @@ The finished films are H.264 with AAC sound, 30 pictures a second (the Christmas
 | Option | For | What it does |
 |---|---|---|
 | `--cores 4` | film, test | How many pictures are drawn at the same time. Without it: as many as processor and memory allow. |
-| `--part 10-14` | film | Only from second 10 to second 14. |
+| `--part 10-14` | film | Only from second 10 to second 14. The numbers in the file name are pictures, not seconds: `films/computer_trip_300_420.mp4`. |
 | `my_film.mp4` | film | A file name of your own, after the name of one film: `python render.py film lastchristmas_solo my_film.mp4` |
 | `--name "Ada"` | greetings | The name in a film of [christmas_greeting](designs/christmas_greeting/README.md), up to 24 letters. Without it: "Everyone". |
 | `--out stills` | picture | The folder for the pictures. |
@@ -287,7 +291,7 @@ Measured from a fresh copy on 4 cores of a server (x86-64 with AVX2). Other prog
 | `lastchristmas_solo` | 1429 | 20 |
 | `computer_trip` | 1794 | 38 (15 minutes of processor time, all cores added up) |
 
-The first picture of a design takes up to 5 minutes, because the song is analysed and the code is compiled. The results are kept in `cache/`.
+The first picture of a design takes up to 5 minutes, because the song is analysed and the code is compiled. The results are kept in `cache/`. If you change a lot, `cache/` grows. You can delete it at any time; it is made again.
 
 ## Flashing light
 
@@ -326,7 +330,7 @@ python tools/flash.py films/computer_trip.mp4
 | `engine/xmas/` | The drawing code all films share. |
 | `engine/drone/` | The flight engine in C++. |
 | `engine/films.py` | Finds the films, explains all settings of `film.json`. |
-| `engine/fonts/`, `engine/heard/` | Fonts; loudness and pitch curves measured in two songs. |
+| `engine/fonts/`, `engine/heard/` | Fonts; how loud voice, drums and bass are, measured in two songs, and the pitch of a few short sounds in one of them. |
 | `data/` | The map of Tórshavn and the Faroe Islands, packed. |
 | `docs/` | [Making a film](docs/MAKING_A_FILM.md), [reference](docs/REFERENCE.md), [songs](docs/SONGS.md), bar tables. |
 | `tools/` | Contact sheets, flash counter, sync check, measuring a new song. Each file explains itself in its first lines. |

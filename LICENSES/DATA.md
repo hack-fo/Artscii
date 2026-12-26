@@ -25,6 +25,8 @@ Keep these lines when you pass the data on, or something you made with it:
 
 > DEMs provided by the Polar Geospatial Center under NSF-OPP awards 1043681, 1559691, 1542736, 1810976, and 2129685.
 
+> Geospatial support for this work provided by the Polar Geospatial Center under NSF-OPP awards 1043681, 1559691, 2129685, and 2434541.
+
 > Porter, C., Howat, I., Noh, M.J., Husby, E., Khuvis, S., Danish, E., Tomko, K., Gardiner, J., Negrete, A., Yadav, B., Klassen, J., Kelleher, C., Cloutier, M., Bakker, J., Enos, J., Arnold, G., Bauer, G., and Morin, P., 2023, "ArcticDEM – Mosaics, Version 4.1", https://doi.org/10.7910/DVN/3VDC4W, Harvard Dataverse, V1, 25 December 2026. Licence: CC BY 4.0. Changed by us, see below.
 
 For a film or a picture made with it, a short form is enough in the text next to it (for example the description of the post):
