@@ -17,13 +17,14 @@ if defined MISSING (
 )
 if not exist build\win mkdir build\win
 
-set BOTH=-std=gnu11 -Wall -Wextra -Isrc -ffunction-sections -fno-asynchronous-unwind-tables -fno-unwind-tables -fno-ident -fno-stack-protector -ffreestanding -mno-stack-arg-probe -Wa,-muse-unaligned-vector-move
+set BOTH=-std=gnu11 -Wall -Wextra -Isrc -ffunction-sections -fno-asynchronous-unwind-tables -fno-unwind-tables -fno-ident -fno-stack-protector -ffreestanding -Wa,-muse-unaligned-vector-move
 set OBJS=
 for %%f in (src\*.c) do (
     set "NAME=%%~nf"
     set "SPEED=-O2 -mavx2 -mfma -ffast-math"
-    if "!NAME:~0,5!"=="music" set "SPEED=-O2 -ffp-contract=off"
-    if "!NAME:~0,4!"=="song" set "SPEED=-O2 -ffp-contract=off"
+    if "!NAME:~0,5!"=="music" set "SPEED=-Os -ffp-contract=off"
+    if "!NAME:~0,4!"=="song" set "SPEED=-Os -ffp-contract=off"
+    if "!NAME:~0,5!"=="world" set "SPEED=-Os -mavx2 -mfma -ffast-math"
     for %%n in (platform_win main rt) do if "!NAME!"=="%%n" set "SPEED=-Os"
     if exist "src\!NAME!.asm" set SPEED=
     if "!NAME!"=="platform_linux" set SPEED=
@@ -42,7 +43,7 @@ for %%f in (src\*.asm) do (
 )
 windres -Isrc -o build\win\artscii.rc.o src\artscii.rc
 if errorlevel 1 goto failed
-gcc -o build\artscii.exe %OBJS% build\win\artscii.rc.o -nostdlib -Wl,-e,start,--subsystem,windows:10.0,--gc-sections,--build-id=none,--no-insert-timestamp -s -lkernel32 -luser32 -lgdi32 -lshell32 -lole32 -ld3d11 -ldwmapi -lsynchronization -lgcc
+gcc -o build\artscii.exe %OBJS% build\win\artscii.rc.o -nostdlib -Xlinker --stack -Xlinker 1048576,262144 -Wl,-e,start,--subsystem,windows:10.0,--gc-sections,--build-id=none,--no-insert-timestamp -s -lkernel32 -luser32 -lgdi32 -lshell32 -lole32 -ld3d11 -ldwmapi -lsynchronization -lgcc
 if errorlevel 1 goto failed
 for %%f in (build\artscii.exe) do echo Done: %%f, %%~zf bytes
 exit /b 0

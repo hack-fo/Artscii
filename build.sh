@@ -12,7 +12,7 @@ CC_WIN=${CC_WIN:-x86_64-w64-mingw32-gcc}
 CC_LINUX=${CC_LINUX:-gcc}
 
 FAST="-O2 -mavx2 -mfma -ffast-math"     # pictures: may use everything the processor has
-SURE="-O2 -ffp-contract=off"            # music: the same bits on every machine
+SURE="-Os -ffp-contract=off"            # music: the same bits on every machine; small, for it is 50 times faster than needed
 PLAIN="-Os"                             # window and start: must run, and say politely what is missing, on any 64-bit processor
 BOTH="-std=gnu11 -Wall -Wextra -Isrc -ffunction-sections -fno-asynchronous-unwind-tables -fno-unwind-tables -fno-ident -fno-stack-protector"
 
@@ -33,6 +33,8 @@ compile() { # system, nasm format, then the compiler with its own switches
             *.asm) nasm -f $fmt -Isrc/ -o "$o" "$f"; continue;;
             src/platform_*|src/main.c|src/rt.c) speed=$PLAIN;;
             src/music*|src/song*) speed=$SURE;;
+            src/letters.c) speed="-O2 -mavx2 -mfma -ffp-contract=off";;       # the same picture as letters.asm, to the bit
+            src/world*) speed="$FAST -Os";;     # runs once, at the start
             *) speed=$FAST;;
         esac
         "$@" $BOTH $speed $DEFS -c -o "$o" "$f"
@@ -48,12 +50,13 @@ fi
 if [ $WHAT != linux ]; then
     # GCC for Windows does not align the stack for 32-byte vectors. With the last switch the assembler writes the
     # unaligned form of those instructions, which is just as fast wherever the data happens to be aligned.
-    compile win win64 "$CC_WIN" -ffreestanding -mno-stack-arg-probe -Wa,-muse-unaligned-vector-move
+    # --stack: every thread has 256 KB of stack from the start; the rows of the letter engine need about 20.
+    compile win win64 "$CC_WIN" -ffreestanding -Wa,-muse-unaligned-vector-move
     if [ -f src/artscii.rc ]; then
         ${WINDRES:-${CC_WIN%gcc}windres} -Isrc -o "$OUT/win/artscii.rc.o" src/artscii.rc
         objs="$objs $OUT/win/artscii.rc.o"
     fi
-    "$CC_WIN" -o "$OUT/artscii.exe" $objs -nostdlib -Wl,-e,start,--subsystem,windows:10.0,--gc-sections,--build-id=none,--no-insert-timestamp -s \
+    "$CC_WIN" -o "$OUT/artscii.exe" $objs -nostdlib -Xlinker --stack -Xlinker 1048576,262144 -Wl,-e,start,--subsystem,windows:10.0,--gc-sections,--build-id=none,--no-insert-timestamp -s \
         -lkernel32 -luser32 -lgdi32 -lshell32 -lole32 -ld3d11 -ldwmapi -lsynchronization -lgcc
     ls -l "$OUT/artscii.exe"
 fi

@@ -29,7 +29,7 @@ static struct {
     float eye[3], right[3], up[3], ahead[3], half_w, half_h, pix;
     float ball[3], r, cs, sn, drawn, glint, spin;
     float paint, front, front_x, edge;                          // colour has come this far from front_x
-    float mouth, top, t, dots, neon, ring, ring_on, hue, tube_on, tube_wire, twist, pulse, snare, rise, gates, sky;
+    float mouth, top, t, dots, neon, ring, ring_on, hue, tube_on, tube_wire, twist, pulse, snare, rain, gates, sky;
     float bar_y[6], bar_h[6], push, level[2];
     float body[2 * HOUSES], hot[2 * HOUSES], col[2 * HOUSES][4];
 } S;
@@ -39,7 +39,8 @@ static float ramp(float b, float from, float to) {              // the way someb
     float t = max1(0, min1(1, (b - from) / (to - from)));
     return (to - from) * (t * t * t - t * t * t * t / 2) + max1(0, b - to);
 }
-static float gone(float b) { return 1.5f * ramp(b, 2, 5) + 4.f * ramp(b, 8, 9) + 36.f * ramp(b, 14, 17); }       // of the ball, in metres
+// Of the ball, in metres. In the tunnel it slows down, so that fewer than three hoops pass in a second: more would flicker.
+static float gone(float b) { return 1.5f * ramp(b, 2, 5) + 4 * ramp(b, 8, 9) + 36 * ramp(b, 14, 17) - 18 * ramp(b, 22.5f, 24.5f); }
 
 static float bend_y(float x) { float s = sin1(max1(0, x) * .0131f); return TUBE_Y + 9 * s * s; }        // the middle of the tunnel
 static float bend_z(float x) { float s = sin1(max1(0, x) * .0093f); return 17 * s * s; }
@@ -93,13 +94,14 @@ COLD void frame(const Beat *q, int cols, int rows, float aspect) {
     S.front_x = gone(8); S.front = b < 8 ? -9 : (b - 8) * 40; S.paint = smooth1(8, 8.3f, b);
     S.edge = 1 - smooth1(8.5f, 9.6f, b);
     S.tube_wire = smooth1(29.6f, 30.6f, b);
-    S.twist = .055f * sin1(max1(0, b - 25) * tau / 5.5f) * smooth1(25, 26, b) * (1 - smooth1(29.5f, 30.5f, b));
+    S.twist = b > 25 && b < 30.5f ? .05f * sin1((b - 25) * tau / 11) : 0;      // one slow swing: there and back would make the bars flicker
     S.tube_on = 1 - smooth1(30.5f, 31.2f, b);
     S.push = q->kick; S.snare = q->snare; S.pulse = S.eye[0] + q->beat * 90 - 8;
     S.dots = S.paint * (.75f + 1.1f * q->low) * (1 - inside) * (1 - .35f * turn);
     S.neon = smooth1(14.5f, 16.5f, b);                          // in the canal the walls go dark and their edges glow: a street has to be read at a glance
     S.ring = 3 + 42 * (1 - q->kick); S.ring_on = q->kick * q->kick * smooth1(4, 4.1f, b);         // the bass drum: a ring that runs away from the ball
     S.hue = b * .25f; S.gates = smooth1(15.5f, 17, b);
+    S.rain = (1 - S.paint) * smooth1(1.4f, 3.6f, b) * .55f;
     S.sky = 1 - smooth1(14.5f, 17.5f, b) * .55f;
 
     // The bars of copper behind the town.
@@ -197,11 +199,11 @@ VEC v3 sky(v3 d, f8 col, f8 row, f8 *signs) {
             c = V(sel(hit, q * k[0], c.x), sel(hit, q * k[1], c.y), sel(hit, q * k[2], c.z));
         }
     }
-    if (S.paint < 1) {                                          // in every other column of letters a bright sign runs down, and those behind it fade
+    if (S.rain > 0) {                                           // in every other column of letters a bright sign runs down, and those behind it fade
         f8 n = vfloor(col * (1 / 3.f)), l = vfloor(row * .2f), h = hash(n, F(3));
         f8 after = vfract(S.t * (.16f + .10f * vfract(h * 9.f)) + h * 5.f) * 120.f - l, g = vexp(after * -.16f), head = lt(after, F(1));
         g = keep(both(gt(after, F(0)), gt(h, F(.5f))), g) * keep(gt(hash(col + l * 3.f, row + vfloor(l * .37f + S.t * 7.f)), F(.42f)), F(1));
-        g = g * ((1 - S.paint) * smooth1(2, 5, S.t) * .55f);
+        g = g * S.rain;
         c = V(c.x + g * sel(head, F(.6f), F(.04f)), c.y + g * sel(head, F(1.4f), F(1)), c.z + g * sel(head, F(1.1f), F(.62f)));
         *signs = gt(g, F(.03f));
     }
@@ -269,7 +271,7 @@ ONCE Light meet(v3 o, v3 d, f8 col, f8 row, const int seen_twice) {
             line = vmax(line, vmax(keep(room, cover(e, LINE * .4f, ipx)), cover(attic, LINE * .4f, ipx)) * .8f);
             f8 h = hash(i * 7.f + sel(gt(u, F(0)), F(1), F(0)) + side * 50.f, k), topmost = lt(high, F(FLOOR * 1.82f));
             v3 lit = pick3(lamp, _mm256_cvttps_epi32(h * 4.999f));
-            f8 on2 = sel(topmost, F(1.75f), .55f + .5f * vfract(h * 17.f)) * (1.f + .7f * S.snare);
+            f8 on2 = sel(topmost, F(1.75f), .55f + .5f * vfract(h * 17.f)) * (1.f + .5f * S.snare);
 
             // A roof has turf on it, the side of a house only planks.
             f8 blade = .55f + .6f * hash(vfloor(p.x * 5.f), vfloor(p.z * 3.f + p.y * 5.f));
@@ -288,7 +290,7 @@ ONCE Light meet(v3 o, v3 d, f8 col, f8 row, const int seen_twice) {
             // The same in wire. Which of the two is seen depends on how far the colour has come.
             if (S.front < 200) {
                 f8 fx = p.x - S.front_x, fy = p.y - 18.f, way_ = vsqrt(fx * fx + fy * fy) - S.front, painted = clamp01(.5f - way_), glow = bump(way_ * .7f) * (1.5f * S.edge);
-                f8 l2 = line * 1.15f + glass * (.34f + .42f * on2 * hot) + sel(flat, F(.02f), F(.012f));
+                f8 l2 = line * 1.15f + glass * (.36f + .50f * on2 * hot) + sel(flat, F(.02f), F(.012f));
                 c = mix3(V(l2 * .05f, l2, l2 * .64f), c, painted);
                 c = V(c.x + glow, c.y + glow * .35f, c.z + glow * .75f);
             }
@@ -327,7 +329,7 @@ ONCE v3 rings(v3 c, v3 o, v3 d, f8 before) {
 
 // Inside the tunnel: from the middle outwards to the wall. The middle bends, so the way is walked in a few long steps.
 VEC Light tunnel(v3 o, v3 d, f8 t) {
-    const float R = TUBE * (1 - .06f * S.push);
+    const float R = TUBE * (1 - .04f * S.push);
     f8 across = vmax(d.y * d.y + d.z * d.z, F(1e-5f)), y = F(0), z = F(0), x = F(0);
     for (int n = 0; n < 9; n++) {
         x = mad(d.x, t, o.x) - S.mouth;
@@ -338,13 +340,13 @@ VEC Light tunnel(v3 o, v3 d, f8 t) {
         t = t + vmin(vmax(s, F(-6)), F(9.f + n * 5));
     }
     x = mad(d.x, t, o.x);
-    // A cage of neon: 12 bars along the tunnel and a hoop every six metres, with rounded holes between them.
-    f8 a = (vatan2(y, z) * (6 / PI) + S.hue * .8f + (x - S.eye[0]) * S.twist), h = x * (1 / 6.f), i = vfloor(a), j = vfloor(h);
-    f8 u = vabs(a - i - .5f) * (R * PI / 6), v = vabs(h - j - .5f) * 6.f;
-    f8 qu = vmax(u - .72f, F(0)), qv = vmax(v - 1.05f, F(0)), e = vsqrt(qu * qu + qv * qv) - .85f;       // below 0: a hole
+    // A cage of neon: 12 bars along the tunnel and a hoop every seven metres, with rounded holes between them.
+    f8 a = (vatan2(y, z) * (6 / PI) + S.hue * .8f + (x - S.eye[0]) * S.twist), h = x * (1 / 7.f), i = vfloor(a), j = vfloor(h);
+    f8 u = vabs(a - i - .5f) * (R * PI / 6), v = vabs(h - j - .5f) * 7.f;
+    f8 qu = vmax(u - .72f, F(0)), qv = vmax(v - 1.55f, F(0)), e = vsqrt(qu * qu + qv * qv) - .85f;       // below 0: a hole
     f8 px = t * S.pix, g = clamp01(e / vmax(px * (1.f + t * .10f), F(.03f)) + .5f);
-    f8 core = vmax(cover(R * PI / 12 - u, .24f, 1.f / px), cover(3.f - v, .30f, .7f / px));    // the bright middle of the bars
-    f8 wave = bump((x - S.pulse) * .16f) * (.4f + 1.2f * S.push), dark = vexp(t * -.020f) * (S.tube_on * (1.f + 1.3f * wave));
+    f8 core = vmax(cover(R * PI / 12 - u, .24f, 1.f / px), cover(3.5f - v, .30f, .7f / px));    // the bright middle of the bars
+    f8 wave = bump((x - S.pulse) * .20f) * (.4f + .8f * S.push), dark = vexp(t * -.020f) * (S.tube_on * (1.f + .4f * wave));      // on every beat a hoop of light runs ahead
     f8 hue = vfract(j * .045f - S.hue * .4f) * 8.f, n = vfloor(hue), f = hue - n;
     i8 c0 = _mm256_cvttps_epi32(n);
     v3 c = mix3(pick3(neon, c0), pick3(neon, _mm256_add_epi32(c0, I(1))), f * f * (3.f - 2.f * f));
@@ -436,6 +438,7 @@ static void rows(const Beat *q, Field *fd, int y0, int y1) {
 
         f8 some = gt(l.c.x + l.c.y + l.c.z, F(.012f));
         long i = (long)y * len + x;
+        l.c = mul3(l.c, F(1.3f));                               // exposure
         _mm256_store_ps(fd->r + i, l.c.x); _mm256_store_ps(fd->g + i, l.c.y); _mm256_store_ps(fd->b + i, l.c.z);
         _mm256_store_ps(fd->z + i, keep(both(lt(l.t, F(FAR_)), some), l.t));
         _mm256_store_ps(fd->m + i, l.m);

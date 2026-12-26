@@ -31,14 +31,17 @@ typedef struct {
 typedef struct { float x, y, z, r; int first, count; uint8_t wall, roof, lit, kind; } Thing;   // ball around it, its pieces
 enum { HOUSE, WING, SPECIAL, BOAT, SHIP, LIGHTHOUSE, JETTY };                   // kind
 
+enum { GN = 128, GCELL = 64 };                  // cells of GCELL metres, i east and j north, cell (GN/2, GN/2) starts at the origin
+
 typedef struct { float x, y, z, e; } Lamp;      // e: how bright (0.9 .. 1.25)
 typedef struct { const char *name; float x, y, z; } Place;
 
 struct World {
     const float *h[HLEVELS];                    // the grids of h and of tex lie one after the other in memory
     const uint32_t *tex[TLEVELS];
-    const Thing *thing; int things;             // houses first, then boats and the rest; sorted by cells of 128 m
+    const Thing *thing; int things;             // houses first, then boats, jetties, ships and the lighthouse
     const Piece *piece; int pieces;
+    const int *cell; const uint16_t *in_cell;   // who stands near here? cell c = j * GN + i holds the things in_cell[cell[c]] .. in_cell[cell[c + 1] - 1]
     const Lamp *lamp; int lamps;
     const Place *place; int places;             // named places, see the end of world.c
     float unpacked;                             // seconds that it took

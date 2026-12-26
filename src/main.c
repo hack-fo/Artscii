@@ -192,9 +192,11 @@ void show_init(void) {
 }
 
 void show_size(int w, int h) {
-    mem_part(1);
+    static int again;                                                   // the first time the engine also makes tables that it keeps
+    mem_part(again);
     engine_init(width = w, height = h);
     mem_part(0);
+    again = 1;
 }
 
 static const Scene *picture(double t, uint32_t *bgra, int pitch) {

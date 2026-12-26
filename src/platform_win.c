@@ -25,21 +25,22 @@ static volatile int sizing, dirty = 1, full, new_screen = 1;
 
 // ---- memory, time, threads --------------------------------------------------------------------------------------
 // Two pieces of address space, far larger than needed; Windows only gives memory for what is really taken.
+// Part 1 belongs to the drawing thread while it sets up the engine for a new size; whoever else asks gets part 0.
 #define ROOM ((size_t)4 << 30)
 static struct { char *base; size_t used; } part[2];
-static int where;
+static volatile DWORD sets_up;
 
 void *mem(size_t bytes) {
-    char *p = part[where].base;
-    if (!p) p = part[where].base = VirtualAlloc(0, ROOM, MEM_RESERVE, PAGE_READWRITE);
-    p += part[where].used;
-    part[where].used += bytes = (bytes + 63) & ~(size_t)63;
-    if (part[where].used > ROOM || !VirtualAlloc(p, bytes, MEM_COMMIT, PAGE_READWRITE)) { say("Not enough memory."); ExitProcess(1); }
-    return p;
+    int i = GetCurrentThreadId() == sets_up;
+    if (!part[i].base) part[i].base = VirtualAlloc(0, ROOM, MEM_RESERVE, PAGE_READWRITE);
+    bytes = (bytes + 63) & ~(size_t)63;
+    size_t at = __atomic_fetch_add(&part[i].used, bytes, __ATOMIC_RELAXED);
+    if (at + bytes > ROOM || !VirtualAlloc(part[i].base + at, bytes + !bytes, MEM_COMMIT, PAGE_READWRITE)) { say("Not enough memory."); ExitProcess(1); }
+    return part[i].base + at;
 }
-void mem_part(int p) {
-    where = p;
-    if (p && part[p].used) { VirtualFree(part[p].base, part[p].used, MEM_DECOMMIT); part[p].used = 0; }
+void mem_part(int i) {
+    sets_up = i ? GetCurrentThreadId() : 0;
+    if (i && part[i].used) { VirtualFree(part[i].base, part[i].used, MEM_DECOMMIT); part[i].used = 0; }
 }
 
 double now(void) {
@@ -140,24 +141,27 @@ static int decode(const char *path, float **samples, size_t *frames) {
     return *frames > rate ? (int)rate : 0;                              // shorter than a second is no song
 }
 
+static float *song[2];                                                  // this one and the one before
 int song_load(const char *path) {
-    static float *old;
     float *s;
     size_t frames;
     int rate = decode(path, &s, &frames);
     if (!rate) return 0;
     song_analyse(s, (long)frames, rate);
-    if (old) VirtualFree(old, 0, MEM_RELEASE);
-    old = s;
+    song[1] = song[0];
+    song[0] = s;
     return rate;
 }
 
 // The show goes on with the music it has until the new song is ready.
 static volatile LONG loading;
 static void load(void *path) {
+    fast_floats();
     int rate = song_load(path);
-    if (rate) { song_rate = rate; paused = 0; clock_set(0, 0); sound_order++; }
-    else MessageBoxW(window, L"Windows could not read this file as music.", L"artscii", MB_ICONINFORMATION);
+    if (rate) {
+        song_rate = rate; paused = 0; clock_set(0, 0); sound_order++;
+        if (song[1]) { Sleep(500); VirtualFree(song[1], 0, MEM_RELEASE); song[1] = 0; }     // the sound thread may just be reading it
+    } else MessageBoxW(window, L"Windows could not read this file as music.", L"artscii", MB_ICONINFORMATION);
     loading = 0;
 }
 static void load_soon(char *path) { if (!InterlockedExchange(&loading, 1)) sys_thread(load, path); }
@@ -261,6 +265,7 @@ static volatile int silent;
 static void sound(void *unused) {
     (void)unused;
     CoInitializeEx(0, COINIT_MULTITHREADED);
+    fast_floats();
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
     while (!quit) {
         if (sound_open()) { play(); sound_close(); continue; }
@@ -318,7 +323,10 @@ static int screen_open(int w, int h) {
 }
 
 static int screen_size(int w, int h) {
-    if (!device) { where = 1; plain = mem((size_t)w * h * 4); where = 0; return 1; }
+    if (!device) {
+        if (plain) VirtualFree(plain, 0, MEM_RELEASE);
+        return !!(plain = VirtualAlloc(0, (size_t)w * h * 4, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
+    }
     D3D11_TEXTURE2D_DESC t = { (UINT)w, (UINT)h, 1, 1, DXGI_FORMAT_B8G8R8A8_UNORM, { 1, 0 }, D3D11_USAGE_DYNAMIC, D3D11_BIND_SHADER_RESOURCE, D3D11_CPU_ACCESS_WRITE, 0 };
     DROP(texture);
     return SUCCEEDED(IDXGISwapChain1_ResizeBuffers(chain, 0, (UINT)w, (UINT)h, DXGI_FORMAT_UNKNOWN, WAITABLE))
@@ -361,12 +369,13 @@ static double refresh(void) {                                           // secon
 }
 
 static void draw(void *unused) {
-    int w = 0, h = 0, failed = want_gdi ? 9 : 0;
+    int w = 0, h = 0, failed = want_gdi ? 9 : 0, hasty = 0;
     double period = 1 / 60., last = 0;
     HMONITOR screen = 0;
     (void)unused;
     fast_floats();
     show_init();
+    while (loading && !quit) Sleep(10);                                 // started with a song: begin with it
     sys_thread(sound, 0);
     while (!quit) {
         RECT r;
@@ -381,7 +390,10 @@ static void draw(void *unused) {
             if (!screen_size(w, h)) { screen_close(); failed++; continue; }
         }
         if (ready) WaitForSingleObject(ready, 200);                     // until the screen can take another picture
-        while (now() - last < period * .4) Sleep(1);                    // a screen that is asleep never makes us wait
+        // A screen that is asleep never makes us wait. Only after many hasty pictures, though: one or two are normal
+        // after a slow moment, and Sleep() may take 15 milliseconds.
+        hasty += now() - last < period * .4 ? hasty < 20 : -(hasty > 0);
+        if (hasty > 10) Sleep(8);
         last = now();
         int every = show_every(period);
         double t = clock_at(show_pace(last, period * every) + period * every * (device ? AHEAD : 1));
@@ -467,8 +479,8 @@ static void show_window(void) {
     ShowWindow(window, SW_SHOW);
     SetForegroundWindow(window);
     SetThreadExecutionState(ES_CONTINUOUS | ES_DISPLAY_REQUIRED);       // the screen stays on
-    sys_thread(draw, 0);
     if (own_song) load_soon(own_song);
+    sys_thread(draw, 0);
     while (GetMessageW(&m, 0, 0, 0) > 0) DispatchMessageW(&m);
     ExitProcess(0);
 }

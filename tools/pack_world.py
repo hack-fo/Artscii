@@ -4,7 +4,8 @@
     python tools/pack_world.py <world folder> <raw folder> data/world.bin
 
 world folder: the finished world of the films (town_h.npy, town_sdf.npy, isles_h.npy, ..., metres, sea at 0)
-raw folder:   q1.json (buildings) and q2.json (coast, streets, piers), answers of the OpenStreetMap server
+raw folder:   q1.json (buildings) and q2.json (coast, streets, piers), answers of the OpenStreetMap server, and
+              dem_town.npz, the surface with its houses every 2 m, for their heights (docs/WORLD.md says how to get them)
 Needs numpy, scipy, shapely, rasterio.   Map: (c) OpenStreetMap contributors, ODbL.   Terrain: ArcticDEM, Polar Geospatial Center.
 x = east, y = north, z = up, in metres; (0, 0) is the middle of the old town."""
 import json, math, sys

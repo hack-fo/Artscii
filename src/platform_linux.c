@@ -19,23 +19,22 @@
 
 // ---- memory, time, threads --------------------------------------------------------------------------------------
 // Two pieces of address space, far larger than needed; real memory only comes with the first write.
+// Part 1 belongs to the drawing thread while it sets up the engine for a new size; whoever else asks gets part 0.
 #define ROOM ((size_t)4 << 30)
 static struct { char *base; size_t used; } part[2];
-static int where;
+static _Thread_local int sets_up;
 
 void *mem(size_t bytes) {
-    if (!part[where].base) {
-        part[where].base = mmap(0, ROOM, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
-        if (part[where].base == MAP_FAILED) { say("Not enough memory.\n"); _exit(1); }
-    }
-    void *p = part[where].base + part[where].used;
-    part[where].used += (bytes + 63) & ~(size_t)63;
-    if (part[where].used > ROOM) { say("Not enough memory.\n"); _exit(1); }
-    return p;
+    int i = sets_up;
+    if (!part[i].base) part[i].base = mmap(0, ROOM, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+    bytes = (bytes + 63) & ~(size_t)63;
+    size_t at = __atomic_fetch_add(&part[i].used, bytes, __ATOMIC_RELAXED);
+    if (part[i].base == MAP_FAILED || at + bytes > ROOM) { say("Not enough memory.\n"); _exit(1); }
+    return part[i].base + at;
 }
-void mem_part(int p) {
-    where = p;
-    if (p && part[p].used) { madvise(part[p].base, part[p].used, MADV_DONTNEED); part[p].used = 0; }
+void mem_part(int i) {
+    sets_up = i;
+    if (i && part[i].used) { madvise(part[i].base, part[i].used, MADV_DONTNEED); part[i].used = 0; }
 }
 
 double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec + t.tv_nsec * 1e-9; }
@@ -67,8 +66,8 @@ int file_save(const char *path, const void *data, size_t bytes) {
 }
 
 // Linux has no decoder of its own that is always there, so ffmpeg does it if it is installed.
+static float *song[2];                                                  // this one and the one before
 int song_load(const char *path) {
-    static float *old;
     int p[2], state = 1;
     if (pipe(p)) return 0;
     pid_t child = fork();
@@ -86,8 +85,8 @@ int song_load(const char *path) {
     waitpid(child, &state, 0);
     if (!all || n < 48000 * 8) { free(all); return 0; }
     song_analyse((float *)all, (long)(n / 8), 48000);
-    free(old);
-    old = (float *)all;
+    song[1] = song[0];
+    song[0] = (float *)all;
     return 48000;
 }
 
@@ -116,6 +115,7 @@ static void *sound_open(void) {
 static void sound(void *unused) {
     static float block[480 * 2];
     (void)unused;
+    fast_floats();
     while (!quit) {
         void *card = sound_open();
         int seen = sound_order - 1, rate = song_rate;
@@ -218,6 +218,10 @@ static int window(void) {
     p_XMapRaised(dpy, win);
     x_full(full);
     show_init();
+    if (own_song) {
+        int r = song_load(own_song);
+        if (r) song_rate = r; else say("Could not read this file as music.\n");
+    }
     sys_thread(sound, 0);
     // X11 has no simple way to ask for the refresh of the screen, so: 60 a second by the clock
     double period = 1 / 60., next = now();
@@ -252,21 +256,11 @@ static int window(void) {
 static int window(void) { return 0; }
 #endif
 
-static void load(void *unused) {                                          // the show goes on with its own music meanwhile
-    (void)unused;
-    int r = song_load(own_song);
-    if (!r) { say("Could not read this file as music.\n"); return; }
-    song_rate = r;
-    clock_set(0, 0);
-    sound_order++;
-}
-
 int main(int argc, char **argv) {
     if (!__builtin_cpu_supports("avx2") || !__builtin_cpu_supports("fma")) { say("This demo needs a processor with AVX2.\n"); return 1; }
     int code = app_main(argc, argv);
     if (code >= 0) _exit(code);                                         // the threads end with the program
     music_init(song_rate);
-    if (own_song) sys_thread(load, 0);
     if (!window()) { say("No window here (it needs X11). --shot, --bench and --wav work without one.\n"); return 1; }
     nap(.05);                                                           // let the sound card fall silent
     _exit(0);

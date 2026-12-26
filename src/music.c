@@ -57,22 +57,21 @@ static const char pat[][33] = {
     /* B */ "1.....3...5...-.2...4...1.3.5.4.",
     // hook, one line for each chord: a = C4, b = C#4 ... m = C5
     /* C */ "h..c..h.j...k.j.h..c..f.c.......",
-    /* D */ "j..a..j.k...m.k.j..f..h.f.......",
+    /* D */ "j..a..j.m...o.m.j..f..h.f.......",
     /* E */ "h..d..h.j...k.j.h..d..f.d.......",
-    /* F */ "g..c..g.h...j.m.k..j..g.j.......",
+    /* F */ "g..c..g.j...k.m.k..j..g.j.......",
     /* G */ "h..c..h.j...k.j.h..c..f.o..m..k.",
-    /* H */ "j..a..j.k...m.k.j..f..h.m..k..j.",
+    /* H */ "j..a..j.m...o.m.j..f..h.m..o..m.",
     /* I */ "h..d..h.j...k.j.h..d..f.k..j..h.",
-    /* J */ "g..c..g.h...j.m.o..m..j.o..p..s.",
+    /* J */ "g..c..g.j...k.m.o..m..j.o..p..s.",
     // arpeggio: which note of the chord, 4-7 = an octave higher
     /* K */ "02134253021342530213425302134256",
     // level of everything (echo and room ring on)
-    /* L */ "4...............................",
-    /* M */ "5...............................",
+    /* L */ "5...............................",
+    /* M */ "6...............................",
     /* N */ "6...............6...........0...",      // the last beat before a drop is empty
     /* O */ "8...............................",
     /* P */ "9...............................",
-    /* Q */ "6...............................",
 };
 static const char order[TRACKS][SLOTS + 1] = {
 //   intro  build  drop 1                     break  drop 2                            out
@@ -88,39 +87,40 @@ static const char order[TRACKS][SLOTS + 1] = {
     "...." "...." "zzAz" "z.z." "zzzA" "...." "AAAB" "z.zA" "BB.." "z.zA" "....",
     "...." "CDE." "...F" "CDEF" "GHIJ" "CDE." "...." "GHIJ" "..I." "IHGJ" "C.E.",
     "KKKK" "KKKK" "...." "...." "KKKK" "KKKK" "...." "...." "..KK" "KKKK" "KKKK",
-    "L..M" "...N" "O..." "...." "P..." "L..N" "O..." "P..." "O.MN" "P..." "O.QM",
+    "L..M" "...N" "O..." "...." "P..." "L..N" "O..." "P..." "O.MN" "P..." "O.ML",
 };
 static const char chords[SLOTS + 1] = "0123" "0123" "0123" "0123" "0123" "0123" "0123" "0123" "0023" "2103" "0123";
 static const signed char root[4] = { 31, 29, 27, 26 };                       // G1 F1 Eb1 D1, as MIDI notes
 static const signed char tones[4][4] = { { 55, 58, 62, 69 }, { 53, 57, 60, 67 }, { 51, 58, 62, 67 }, { 54, 57, 60, 66 } };
-// Slow moves: a digit for the beginning of every slot, straight lines in between.
+// Slow moves: where a control stands at the end of every slot (0-9). It goes there in a straight line; only when the
+// slot begins with a crash it is there at once.
 enum { PAD, PADCUT, LEADCUT, BASSVOL, BASSCUT, RISE, MOVES };
 static const char moves[MOVES][SLOTS + 1] = {
-    "5666" "6665" "2222" "2222" "3333" "7776" "2222" "3333" "5665" "4444" "4555",
-    "1123" "2345" "3333" "3333" "4444" "2346" "3333" "4444" "2357" "5555" "4321",
-    "2222" "1235" "5555" "5667" "7788" "1245" "5555" "7788" "2345" "8899" "5432",
-    "5555" "7776" "9999" "9999" "9999" "6664" "9999" "9999" "9999" "9999" "8765",
-    "1111" "1112" "4444" "4455" "5556" "1112" "5555" "6666" "3334" "6677" "4321",
-    "0000" "0148" "0000" "0000" "0001" "0148" "0000" "0001" "0037" "0000" "0000",
+    "4566" "6678" "2222" "2222" "3333" "7778" "2222" "3333" "5567" "4444" "5554",
+    "1122" "3457" "3333" "3333" "4444" "3457" "3333" "4444" "3357" "5555" "4321",
+    "2222" "1247" "5555" "6667" "7788" "3457" "5555" "7788" "3468" "8899" "6543",
+    "5555" "7775" "9999" "9999" "9999" "6664" "9999" "9999" "9999" "9999" "8765",
+    "1111" "1123" "4455" "4456" "5566" "1123" "5566" "6677" "3345" "6778" "4321",
+    "0000" "0259" "0000" "0000" "0003" "0259" "0000" "0003" "0049" "0000" "0000",
 };
 // Drum voices: a tone that falls, a second tone, noise. A hit of the score starts one or more of them.
 typedef struct {
     float hz, sweep, sweep_ms, tone, hold_ms, tone_ms, ratio, second;        // falls from hz+sweep to hz; second tone = hz*ratio
-    float noise, noise_ms, metal, lo, hi, drive, pan, room;                  // noise between lo and hi, metal 0..1, drive, -1..1, to the reverb
+    float noise, noise_ms, metal, lo, hi, drive, pan, room, wide;            // noise between lo and hi, metal 0..1, drive, -1..1, to the room, left differs from right
 } Drum;
 static const Drum kit[] = {
-    //  hz sweep  ms  tone hold  ms  ratio 2nd | noise  ms metal  lo     hi   drive pan  room
-    {  50, 330,  15, 1.00, 45,  55, 0,    0,     0,    1, 0,   100,  9000, 1.6f, 0,    .00f },    // 0 kick: body
-    { 170,1400,   3,  .60f, 2,   9, 0,    0,    .80f,  5, 0,  2000, 14000, 1.2f, 0,    .02f },    // 1 kick: click
-    { 196, 120,  12,  .85f, 8,  58, 1.71f,.35f, .10f, 60, 0,   300,  5000, 1.8f, 0,    .10f },    // 2 snare: body
-    { 400, 0,     5,  0,    1,   1, 0,    0,    1.00f, 62, 0,   750,  7000, 2.2f, 0,    .10f },    // 3 snare: crack
-    { 400, 0,     5,  0,    1,   1, 0,    0,    .50f,140, .1f,2200, 12000, 1.2f, 0,    .35f },    // 4 snare: tail
-    { 220, 60,   10,  .30f, 2,  30, 1.6f, .3f,  .45f, 35, 0,  1200,  8000, 1.2f,-.15f, .15f },    // 5 ghost
-    { 400, 0,     5,  0,    1,   1, 0,    0,    .55f, 17, .4f,7500, 17000, 1.0f, .25f, .02f },    // 6 hat
-    { 400, 0,     5,  0,    1,   1, 0,    0,    .40f, 75, .5f,6500, 16000, 1.0f,-.2f,  .05f },    // 7 open hat, ride
-    { 830, 200,   4,  .40f, 1,  16, 1.47f,.6f,  .12f, 10, 0,  2000,  9000, 1.0f,-.45f, .25f },    // 8 rim
-    { 400, 0,     5,  0,    1,   1, 0,    0,    .60f,600, .4f,3500, 15000, 1.0f, .1f,  .30f },    // 9 crash
-    {  34,  60, 110,  .80f, 60,330, 0,    0,    .10f,250, 0,   100,  1500, 1.4f, 0,    .20f },    // 10 boom under the crash
+    //  hz sweep  ms  tone hold  ms  ratio 2nd | noise  ms metal  lo     hi   drive pan  room   wide
+    {  50, 330,  15, 1.00, 45,  55, 0,    0,     0,    1, 0,   100,  9000, 1.6f, 0,    .00f, 0    },    // 0 kick: body
+    { 170,1400,   3,  .60f, 2,   9, 0,    0,    .80f,  5, 0,  2000, 14000, 1.2f, 0,    .02f, 0    },    // 1 kick: click
+    { 196, 120,  12,  .85f, 8,  58, 1.71f,.35f, .10f, 60, 0,   300,  5000, 1.8f, 0,    .10f, 0    },    // 2 snare: body
+    { 400, 0,     5,  0,    1,   1, 0,    0,    1.00f, 62, 0,   750,  7000, 2.2f, 0,    .10f, .20f },    // 3 snare: crack
+    { 400, 0,     5,  0,    1,   1, 0,    0,    .50f,140, .1f,2200, 12000, 1.2f, 0,    .35f, .50f },    // 4 snare: tail
+    { 220, 60,   10,  .30f, 2,  30, 1.6f, .3f,  .45f, 35, 0,  1200,  8000, 1.2f,-.15f, .15f, .30f },    // 5 ghost
+    { 400, 0,     5,  0,    1,   1, 0,    0,    .55f, 17, .4f,7500, 17000, 1.0f, .25f, .02f, .30f },    // 6 hat
+    { 400, 0,     5,  0,    1,   1, 0,    0,    .40f, 75, .5f,6500, 16000, 1.0f,-.2f,  .05f, .45f },    // 7 open hat, ride
+    { 830, 200,   4,  .40f, 1,  16, 1.47f,.6f,  .12f, 10, 0,  2000,  9000, 1.0f,-.45f, .25f, 0    },    // 8 rim
+    { 400, 0,     5,  0,    1,   1, 0,    0,    .60f,600, .4f,3500, 15000, 1.0f, .1f,  .30f, .55f },    // 9 crash
+    {  34,  60, 110,  .80f, 60,330, 0,    0,    .10f,250, 0,   100,  1500, 1.4f, 0,    .20f, 0    },    // 10 boom under the crash
 };
 enum { DRUMS = sizeof kit / sizeof *kit };
 
@@ -153,6 +153,12 @@ static float saw(u32 phase, float d) {
 
 static Cut cut(float hz, float k, int kind) { return cut_at(step_of(hz), k, kind); }
 
+static float two(Mem *m, const Cut *c, float x) { return filter(m + 1, c + 1, filter(m, c, x)); }
+static float hiss_of(u32 *seed) {                        // white noise
+    *seed = *seed * 1664525 + 1013904223;
+    return (float)(int32_t)*seed * (1.f / 2147483648.f);
+}
+
 // A stack of saws: number 0, 3, 6.. in the middle, 1, 4, 7.. left, 2, 5, 8.. right.
 typedef struct { u32 p[12], step[12]; float d[12], gain[12]; } Stack;
 static void tune(Stack *v, int i, float hz, float gain) {
@@ -170,39 +176,51 @@ static void saws(Stack *v, int n, float *y) {            // one frame, left and 
 
 // ---------------------------------------------------------------- everything that sounds, and its memory
 enum { BELLS = 4, LINES = 8 };
-typedef struct { u32 p, q, seed; int age; float fall, tone, noise, vel; Mem hp, lp; } Hit;
+typedef struct { u32 p, q, seed; int age; float fall, tone, noise, vel; Mem f[2], g[2]; } Hit;
 static struct {
     int block, next[TRACKS];                             // the block to come, the next sixteenth of every track
     Hit hit[DRUMS];
-    int kick_age, snare_age;
+    int kick_age, snare_age;                             // frames since the last one
     float duck;                                          // side chain: how far the drums push the rest down
     float all, want;                                     // level of everything
     struct { Stack v; u32 p; int on; float note, want, level, open; Mem f[2][4]; } bass;
-    struct { u32 p, q, r; int on, from, to; float note, level, t, buzz; Mem f[2][3]; } growl;
+    struct { u32 p, q; int on, from, to; float note, level, t; Mem f[2][3]; } growl;
     struct { Stack v; int on; float note, want, level, open; Mem f[2][2]; } hook;
     struct { Stack v; Mem f[2][2]; } pad;
     struct { u32 p, q, dp, dq; float level, pan; } bell[BELLS];
     int bells;
-    Mem rise[2]; u32 rise_seed;
-    Mem echo_lp[2], echo_hp[2], room_hp;
+    Mem rise[2], echo_f[2][2], room_f;
+    u32 rise_seed;
     float damp[LINES];
-    float gain, need, late[2 * N];                       // limiter
-    int at;                                              // write position in echo and room, frames since the start
+    float lean[2], gain, need, late[2 * N];              // the constant part, taken out; limiter
+    int at;                                              // frames since the start, for the places in echo and room
 } s;
 static float *echo[2], *room[LINES];                     // delay lines
 static int echo_len, room_len[LINES];
 static float room_keep[LINES];
+
 enum { SUB = DRUMS, REESE, GROWLS, LEAD, PADS, BELL, WIND, PARTS };
 static const float volume[PARTS] = {
 //  kick  click snare crack tail  ghost hat   open  rim   crash boom  sub   reese growl hook  pad   bells wind
     1.0f, .55f, .75f, .95f, .90f, .75f,1.10f, .95f, .60f, .90f, .60f, .46f, .24f, .30f, .36f, .12f, .15f, .25f };
-static float out[2 * N];                                 // the block just made
+static const float send[PARTS - SUB][2] = {              // to echo, to room (the drums have theirs in kit[])
+    { 0, 0 }, { 0, 0 }, { 0, .07f }, { .22f, .14f }, { 0, .30f }, { .40f, .30f }, { 0, .20f } };
+
+// The block in the making: drums and music, left and right in turn; what goes to echo and room; the side chain.
+static float drum[2 * N], music[2 * N], to_room[N], to_echo[N], duck[N], out[2 * N];
 #ifdef MUSIC_TEST
 unsigned music_mute;                                     // tests: leave parts out
-#define PART(bit) if (!(music_mute >> bit & 1))
+#define MUTED(part) (music_mute >> (part) & 1)
 #else
-#define PART(bit)
+#define MUTED(part) 0
 #endif
+static void put(int part, int i, int c, float x) {
+    if (MUTED(part)) return;
+    x *= volume[part];
+    music[2 * i + c] += x;
+    to_echo[i] += x * send[part - SUB][0];
+    to_room[i] += x * send[part - SUB][1];
+}
 
 // ---------------------------------------------------------------- the score in time
 static int step_start(int step) { return (int)((int64_t)step * blocks / STEPS); }
@@ -219,8 +237,8 @@ static float level_at(int block) {                       // level of everything 
 }
 static float move(int row, int block) {                  // 0..1
     float x = (float)block * SLOTS / blocks;
-    int i = (int)x, a = moves[row][i] - '0', b = moves[row][i + 1 < SLOTS ? i + 1 : 0] - '0';
-    return (a + (b - a) * (x - i)) * (1 / 9.f);
+    int i = (int)x, to = moves[row][i] - '0', from = order[CRASH][i] == '.' ? moves[row][i ? i - 1 : SLOTS - 1] - '0' : to;
+    return (from + (to - from) * (x - i)) * (1 / 9.f);
 }
 
 // ---------------------------------------------------------------- notes begin
@@ -277,204 +295,203 @@ static float side(int age, float ms, float depth) {      // 1 = untouched; drops
     float x = age / (ms * .001f * rate);
     return x >= 1 ? 1 : 1 - depth * (1 - x) * (1 - x);
 }
-static const float vowel[5][2] = { { 320, 700 }, { 460, 900 }, { 780, 1250 }, { 480, 1900 }, { 300, 2500 } };      // u o a e i
+static float glide(float *v, float want, float speed) {  // goes a part of the way, says where it was
+    float old = *v;
+    *v += (want - old) * speed;
+    return old;
+}
+static float between(float a, float b, int i) { return a + (b - a) * i * (1.f / N); }
 
-static void make_block(void) {
-    static float drum[2 * N], music[2 * N], to_room[N], to_echo[N], metal[N];       // static: no big frames on the stack
-    int b = s.block, i, k, c;
-    for (i = 0; i < 2 * N; i++) drum[i] = music[i] = 0;
-    for (i = 0; i < N; i++) to_room[i] = to_echo[i] = 0;
-
-    for (k = 0; k < TRACKS; k++)                         // at most one new note per track and block
-        if (s.next[k] < STEPS && b >= step_start(s.next[k]) + late_by(k, s.next[k])) start(k, s.next[k]++);
-
-    float duck0 = s.duck;
-    s.duck = side(s.kick_age, 160, .95f) * side(s.snare_age, 120, .6f);
-    float dduck = (s.duck - duck0) * (1.f / N), all0 = s.all;
-    s.all += (s.want - s.all) * .2f;
-    s.kick_age += N; s.snare_age += N;
-
-    // ---- drums. "Metal" is six square waves that do not fit together; their phase follows from the time alone.
+static void drums(int block) {
+    // "Metal" is six square waves that do not fit together; their phase follows from the time alone.
     static const float clang[6] = { 411, 609, 739, 1045, 1267, 1601 };
-    u32 frame = (u32)b * N;
+    static float metal[N];
+    int i, k;
     for (i = 0; i < N; i++) metal[i] = 0;
     for (k = 0; k < 6; k++) {
-        u32 d = step_of(clang[k]), p = d * frame;
+        u32 d = step_of(clang[k]), p = d * ((u32)block * N);
         for (i = 0; i < N; i++, p += d) metal[i] += (int32_t)p < 0 ? -.3f : .3f;
     }
     for (k = 0; k < DRUMS; k++) {
         const Drum *d = &kit[k];
         Hit *h = &s.hit[k];
-        if (h->tone < 1e-4f && h->noise < 1e-4f) continue;
+        if (h->tone + h->noise < 1e-4f) continue;
         float fallen = decay(d->sweep_ms), tone = decay(d->tone_ms), hiss = decay(d->noise_ms), hold = d->hold_ms * .001f * rate;
-        Cut hp = cut(d->lo, 1, HIGH), lp = cut(d->hi, 1, LOW);
-        float left = (1 - d->pan) * h->vel * volume[k], right = (1 + d->pan) * h->vel * volume[k];
+        float up = k == 2 ? 1 + .8f * move(RISE, block) : 1;                    // the snare climbs in a roll
+        float vel = h->vel * volume[k], left = (1 - d->pan) * vel, right = (1 + d->pan) * vel;
+        Cut f[2] = { cut(d->lo, 1, HIGH), cut(d->hi, 1, LOW) };
         for (i = 0; i < N; i++) {
-            float hz = d->hz + h->fall, x, n;
-            x = h->tone * (sine(h->p) + d->second * sine(h->q));
+            float hz = d->hz * up + h->fall, x = h->tone * (sine(h->p) + d->second * sine(h->q)), n, apart = 0;
             h->p += step_of(hz); h->q += step_of(hz * d->ratio); h->fall *= fallen;
             if (h->age++ > hold) h->tone *= tone;
-            h->seed = h->seed * 1664525 + 1013904223;
-            n = (float)(int32_t)h->seed * (1.f / 2147483648.f);
+            n = hiss_of(&h->seed);
             n += d->metal * (metal[i] - n);
-            x += h->noise * filter(&h->lp, &lp, filter(&h->hp, &hp, n));
+            x = clip((x + h->noise * two(h->f, f, n)) * d->drive);
+            if (d->wide > 0) apart = h->noise * two(h->g, f, hiss_of(&h->seed)) * d->drive * d->wide * vel;
             h->noise *= hiss;
-            x = clip(x * d->drive);
-            PART(k) { drum[2 * i] += x * left; drum[2 * i + 1] += x * right; to_room[i] += x * h->vel * volume[k] * d->room; }
+            if (MUTED(k)) continue;
+            drum[2 * i] += x * left + apart; drum[2 * i + 1] += x * right - apart; to_room[i] += x * vel * d->room;
         }
         if (h->tone < 1e-4f) h->tone = 0;                // numbers near zero would be slow
         if (h->noise < 1e-4f) h->noise = 0;
     }
+}
 
-    // ---- bass: a pure sine below, above it saws that beat against each other, through two wandering notches and a low pass
-    float place = (float)b * STEPS / blocks, y[2];       // position in sixteenths
-    if (s.bass.on || s.bass.level > 1e-3f) {
-        s.bass.note += (s.bass.want - s.bass.note) * .3f;
-        s.bass.open *= decay(130 / (float)N);
-        float hz = pitch(s.bass.note), l0 = s.bass.level, deep = move(BASSVOL, b), wave = sine((u32)(int)(place * (65536 / 16.f)) << 16);
-        s.bass.level += (s.bass.on - s.bass.level) * .15f;
-        tune(&s.bass.v, 0, hz * 2, 1); tune(&s.bass.v, 1, hz * 2.017f, 1); tune(&s.bass.v, 2, hz * 1.985f, 1); tune(&s.bass.v, 3, hz * 4.01f, .5f);
-        Cut f[4] = { cut(115, 1, HIGH), cut(620 * power2(1.5f * wave), 1.3f, NOTCH), cut(2200 * power2(-1.2f * wave), 1.3f, NOTCH),
-                     cut(240 * power2(4.4f * move(BASSCUT, b) + 1.6f * s.bass.open), .8f, LOW) };
-        for (i = 0; i < N; i++) {
-            float g = (l0 + (s.bass.level - l0) * i * (1.f / N)) * (duck0 + dduck * i) * deep, sub;
-            sub = clip(1.3f * sine(s.bass.p)) * g * volume[SUB]; s.bass.p += step_of(hz);
-            saws(&s.bass.v, 4, y);
-            for (c = 0; c < 2; c++) {
-                Mem *m = s.bass.f[c];
-                PART(SUB) music[2 * i + c] += sub;
-                float x = clip(1.4f * filter(m, f, y[c]));
-                x = clip(2 * filter(m + 1, f + 1, x));
-                x = clip(2 * filter(m + 3, f + 3, filter(m + 2, f + 2, x))) * g;
-                PART(REESE) music[2 * i + c] += x * volume[REESE];
-            }
+// A pure sine below, above it saws that beat against each other, through two wandering notches and a low pass.
+static void bass(int block, float place) {
+    static const float tune_[4] = { 2, 2.017f, 1.985f, 4.01f };
+    if (!s.bass.on && s.bass.level < 1e-3f) return;
+    glide(&s.bass.note, s.bass.want, .3f);
+    s.bass.open *= decay(130 / (float)N);
+    float hz = pitch(s.bass.note), l0 = glide(&s.bass.level, s.bass.on, .15f), deep = move(BASSVOL, block), y[2];
+    float wave = sine((u32)(int)(place * (65536 / 16.f)) << 16);              // once round in a bar
+    for (int k = 0; k < 4; k++) tune(&s.bass.v, k, hz * tune_[k], k < 3 ? 1 : .5f);
+    Cut f[4] = { cut(115, 1, HIGH), cut(620 * power2(1.5f * wave), 1.3f, NOTCH), cut(2200 * power2(-1.2f * wave), 1.3f, NOTCH),
+                 cut(240 * power2(4.4f * move(BASSCUT, block) + 1.6f * s.bass.open), .8f, LOW) };
+    for (int i = 0; i < N; i++) {
+        float g = between(l0, s.bass.level, i) * duck[i] * deep, low = clip(1.3f * sine(s.bass.p)) * g;
+        s.bass.p += step_of(hz);
+        saws(&s.bass.v, 4, y);
+        for (int c = 0; c < 2; c++) {
+            Mem *m = s.bass.f[c];
+            put(SUB, i, c, low);
+            float x = clip(2 * filter(m + 1, f + 1, clip(1.4f * filter(m, f, y[c]))));
+            put(REESE, i, c, clip(2 * two(m + 2, f + 2, x)) * g);
         }
     }
+}
 
-    // ---- growl: a tone bent by another one (FM), then the mouth: three filters that glide from vowel to vowel
-    if (s.growl.on || s.growl.level > 1e-3f) {
-        float l0 = s.growl.level, hz = pitch(s.growl.note), t, f1, f2;
-        s.growl.level += (s.growl.on - s.growl.level) * .2f;
-        t = s.growl.t += N / (.17f * rate); if (t > 1) t = 1;
-        f1 = vowel[s.growl.from][0] + (vowel[s.growl.to][0] - vowel[s.growl.from][0]) * t;
-        f2 = vowel[s.growl.from][1] + (vowel[s.growl.to][1] - vowel[s.growl.from][1]) * t;
-        float bend = 20000 + 50000 * sine((u32)(int)(t * 16384) << 16);      // how much the second tone bends the first, in 1/65536 turns
-        static const float mouth[3] = { .25f, .30f, .60f };
-        u32 dp = step_of(hz * (1 + .5f * (1 - t) * (1 - t) * .3f)), dq = step_of(hz * .5f);
-        Cut f[2][3] = { { cut(f1, .22f, BAND), cut(f2, .18f, BAND), cut(2900, .3f, BAND) },
-                        { cut(f1 * 1.05f, .22f, BAND), cut(f2 * .94f, .18f, BAND), cut(3300, .3f, BAND) } };
-        for (i = 0; i < N; i++) {
-            float g = (l0 + (s.growl.level - l0) * i * (1.f / N)) * (duck0 + dduck * i), x, y;
-            x = sine(s.growl.p + ((u32)(int)(bend * sine(s.growl.q)) << 16)) + .5f * saw(s.growl.p, dp * (1.f / 1073741824.f));
-            s.growl.p += dp; s.growl.q += dq;
-            x = clip(2.2f * x);
-            for (c = 0; c < 2; c++) {
-                y = .25f * x;
-                for (k = 0; k < 3; k++) y += mouth[k] * filter(&s.growl.f[c][k], &f[c][k], x);
-                y = clip(2.2f * y) * g;
-                PART(GROWLS) { y *= volume[GROWLS]; music[2 * i + c] += y; to_room[i] += y * .07f; }
-            }
+// A tone bent by another one (FM), then the mouth: three filters that glide from vowel to vowel.
+static void growl(void) {
+    static const float vowel[5][2] = { { 320, 700 }, { 460, 900 }, { 780, 1250 }, { 480, 1900 }, { 300, 2500 } };      // u o a e i
+    static const float mouth[3] = { .25f, .30f, .60f };
+    if (!s.growl.on && s.growl.level < 1e-3f) return;
+    const float *from = vowel[s.growl.from], *to = vowel[s.growl.to];
+    float l0 = glide(&s.growl.level, s.growl.on, .2f), hz = pitch(s.growl.note), t = s.growl.t += N / (.17f * rate);
+    if (t > 1) t = 1;
+    float f1 = from[0] + (to[0] - from[0]) * t, f2 = from[1] + (to[1] - from[1]) * t;
+    float bend = 20000 + 50000 * sine((u32)(int)(t * 16384) << 16);           // how far the second tone bends the first, in 1/65536 turns
+    u32 dp = step_of(hz * (1 + .15f * (1 - t) * (1 - t))), dq = step_of(hz * .5f);
+    Cut f[2][3] = { { cut(f1, .22f, BAND), cut(f2, .18f, BAND), cut(2900, .3f, BAND) },
+                    { cut(f1 * 1.05f, .22f, BAND), cut(f2 * .94f, .18f, BAND), cut(3300, .3f, BAND) } };
+    for (int i = 0; i < N; i++) {
+        float x = sine(s.growl.p + ((u32)(int)(bend * sine(s.growl.q)) << 16)) + .5f * saw(s.growl.p, dp * (1.f / 1073741824.f));
+        s.growl.p += dp; s.growl.q += dq;
+        x = clip(2.2f * x);
+        for (int c = 0; c < 2; c++) {
+            float y = .25f * x;
+            for (int k = 0; k < 3; k++) y += mouth[k] * filter(&s.growl.f[c][k], &f[c][k], x);
+            put(GROWLS, i, c, clip(2.2f * y) * between(l0, s.growl.level, i) * duck[i]);
         }
     }
+}
 
-    // ---- hook: six saws side by side, and six more an octave higher
-    if (s.hook.on || s.hook.level > 1e-3f) {
-        static const float wide[6] = { 1, 1.0024f, .9975f, 1.0061f, 1.0098f, .9907f };
-        s.hook.note += (s.hook.want - s.hook.note) * .12f;                    // slides quickly into the note
-        s.hook.open *= decay(180 / (float)N);
-        float hz = pitch(s.hook.note), l0 = s.hook.level;
-        s.hook.level += ((s.hook.on ? .55f + .45f * s.hook.open : 0) - s.hook.level) * .12f;
-        for (k = 0; k < 12; k++) tune(&s.hook.v, k, hz * (k < 6 ? wide[k] : 2 * wide[k - 6]), k < 6 ? 1 : .8f);
-        Cut f[2] = { cut(360, 1, HIGH), cut(300 * power2(5 * move(LEADCUT, b) + 1.2f * s.hook.open), .7f, LOW) };
-        for (i = 0; i < N; i++) {
-            float g = (l0 + (s.hook.level - l0) * i * (1.f / N)) * (.3f + .7f * (duck0 + dduck * i)) * volume[LEAD];
-            saws(&s.hook.v, 12, y);
-            for (c = 0; c < 2; c++) {
-                float x = clip(.4f * filter(&s.hook.f[c][1], f + 1, filter(&s.hook.f[c][0], f, y[c]))) * g;
-                PART(LEAD) { music[2 * i + c] += x; to_echo[i] += x * .22f; to_room[i] += x * .14f; }
-            }
-        }
+// Six saws side by side, and six more an octave higher.
+static void hook(int block) {
+    static const float wide[6] = { 1, 1.0024f, .9975f, 1.0061f, 1.0098f, .9907f };
+    if (!s.hook.on && s.hook.level < 1e-3f) return;
+    glide(&s.hook.note, s.hook.want, .12f);              // slides quickly into the note
+    s.hook.open *= decay(180 / (float)N);
+    float hz = pitch(s.hook.note), l0 = glide(&s.hook.level, s.hook.on ? .55f + .45f * s.hook.open : 0, .12f), y[2];
+    for (int k = 0; k < 12; k++) tune(&s.hook.v, k, hz * (k < 6 ? wide[k] : 2 * wide[k - 6]), k < 6 ? 1 : .8f);
+    Cut f[2] = { cut(360, 1, HIGH), cut(300 * power2(5 * move(LEADCUT, block) + 1.2f * s.hook.open), .7f, LOW) };
+    for (int i = 0; i < N; i++) {
+        saws(&s.hook.v, 12, y);
+        for (int c = 0; c < 2; c++)
+            put(LEAD, i, c, clip(.4f * two(s.hook.f[c], f, y[c])) * between(l0, s.hook.level, i) * (.3f + .7f * duck[i]));
     }
+}
 
-    // ---- pad: the chord, three saws for every note
-    {
-        const signed char *chord = tones[chords[(int)(place * (1 / 32.f))] - '0'];
-        float level = move(PAD, b);
-        for (k = 0; k < 12; k++) tune(&s.pad.v, k, pitch(chord[k / 3]) * (k % 3 == 0 ? 1 : k % 3 == 1 ? 1.0043f : .9958f), k % 3 ? 1 : .6f);
-        Cut f[2] = { cut(180, 1, HIGH), cut(200 * power2(6 * move(PADCUT, b)), .8f, LOW) };
-        for (i = 0; i < N; i++) {
-            float g = level * level * (.2f + .8f * (duck0 + dduck * i)) * volume[PADS];
-            saws(&s.pad.v, 12, y);
-            for (c = 0; c < 2; c++) {
-                float x = filter(&s.pad.f[c][1], f + 1, filter(&s.pad.f[c][0], f, y[c])) * g;
-                PART(PADS) { music[2 * i + c] += x; to_room[i] += x * .3f; }
-            }
-        }
+// The chord, three saws for every note.
+static void pad(int block) {
+    static const float wide[3] = { 1, 1.0043f, .9958f };
+    const signed char *chord = tones[chords[(int)((int64_t)block * SLOTS / blocks)] - '0'];
+    float level = move(PAD, block), y[2];
+    for (int k = 0; k < 12; k++) tune(&s.pad.v, k, pitch(chord[k / 3]) * wide[k % 3], k % 3 ? 1 : .6f);
+    Cut f[2] = { cut(180, 1, HIGH), cut(200 * power2(6 * move(PADCUT, block)), .8f, LOW) };
+    for (int i = 0; i < N; i++) {
+        saws(&s.pad.v, 12, y);
+        for (int c = 0; c < 2; c++) put(PADS, i, c, two(s.pad.f[c], f, y[c]) * level * level * (.2f + .8f * duck[i]));
     }
+}
 
-    // ---- bells of the arpeggio
-    for (k = 0; k < BELLS; k++) {
-        float l = s.bell[k].level, fade = decay(150);
+// The bells of the arpeggio, and the wind that rises before a drop.
+static void bells_and_wind(int block) {
+    float fade = decay(150), rise = move(RISE, block);
+    for (int k = 0; k < BELLS; k++) {
+        float l = s.bell[k].level;
         if (l < 1e-3f) continue;
-        for (i = 0; i < N; i++) {
-            float y = l * sine(s.bell[k].p + ((u32)(int)(l * 9000 * sine(s.bell[k].q)) << 16));
-            s.bell[k].p += s.bell[k].dp; s.bell[k].q += s.bell[k].dq; l *= fade;
-            PART(BELL) { y *= volume[BELL]; music[2 * i] += y * (1 - s.bell[k].pan); music[2 * i + 1] += y * s.bell[k].pan; to_echo[i] += y * .4f; to_room[i] += y * .3f; }
+        for (int i = 0; i < N; i++, l *= fade) {
+            float x = l * sine(s.bell[k].p + ((u32)(int)(l * 9000 * sine(s.bell[k].q)) << 16));
+            s.bell[k].p += s.bell[k].dp; s.bell[k].q += s.bell[k].dq;
+            put(BELL, i, 0, x * (1 - s.bell[k].pan)); put(BELL, i, 1, x * s.bell[k].pan);
         }
         s.bell[k].level = l;
     }
+    if (rise < .01f) return;
+    Cut band = cut(300 * power2(5 * rise), .5f, BAND);
+    for (int i = 0; i < 2 * N; i++) put(WIND, i >> 1, i & 1, filter(&s.rise[i & 1], &band, hiss_of(&s.rise_seed)) * rise * rise);
+}
 
-    // ---- wind that rises before a drop
-    float rise = move(RISE, b);
-    if (rise > .01f) {
-        Cut band = cut(300 * power2(5 * rise), .5f, BAND);
-        for (i = 0; i < N; i++)
-            for (c = 0; c < 2; c++) {
-                s.rise_seed = s.rise_seed * 1664525 + 1013904223;
-                float y = filter(&s.rise[c], &band, (float)(int32_t)s.rise_seed * (1.f / 2147483648.f)) * rise * rise;
-                PART(WIND) { y *= volume[WIND]; music[2 * i + c] += y; to_room[i] += y * .2f; }
-            }
-    }
-
-    // ---- echo (three sixteenths, left and right in turn), room (eight delay lines that feed each other)
-    Cut elp = cut(3800, 1.2f, LOW), ehp = cut(350, 1.2f, HIGH), rhp = cut(300, 1.2f, HIGH);
-    for (i = 0; i < N; i++, s.at++) {
-        float g = (all0 + (s.all - all0) * i * (1.f / N)) * .85f;
-        drum[2 * i] *= g; drum[2 * i + 1] *= g; music[2 * i] *= g; music[2 * i + 1] *= g; to_echo[i] *= g; to_room[i] *= g;
-        int e = s.at % echo_len;
-        float l = echo[0][e], r = echo[1][e], sum = 0, x, v[LINES];
-        l = filter(&s.echo_hp[0], &ehp, filter(&s.echo_lp[0], &elp, l));
-        r = filter(&s.echo_hp[1], &ehp, filter(&s.echo_lp[1], &elp, r));
-        echo[0][e] = to_echo[i] + .48f * r + 1e-15f;     // the tiny number keeps the tail away from the slow range near zero
+// Echo: three sixteenths, left and right in turn. Room: eight delay lines that feed each other.
+static void space(float all0) {
+    Cut f[2] = { cut(3800, 1.2f, LOW), cut(350, 1.2f, HIGH) }, high = cut(300, 1.2f, HIGH);
+    for (int i = 0; i < N; i++, s.at++) {
+        float g = between(all0, s.all, i) * .85f, l, r, x, sum = 0, v[LINES];
+        int e = s.at % echo_len, k;
+        drum[2 * i] *= g; drum[2 * i + 1] *= g; music[2 * i] *= g; music[2 * i + 1] *= g;
+        l = two(s.echo_f[0], f, echo[0][e]);
+        r = two(s.echo_f[1], f, echo[1][e]);
+        echo[0][e] = to_echo[i] * g + .48f * r + 1e-15f; // the tiny number keeps the tail away from the slow range near zero
         echo[1][e] = .48f * l + 1e-15f;
         music[2 * i] += l; music[2 * i + 1] += r;
-        x = filter(&s.room_hp, &rhp, to_room[i] + .25f * (l + r));
+        x = filter(&s.room_f, &high, to_room[i] * g + .25f * (l + r));
         for (k = 0; k < LINES; k++) {
-            float y = room[k][s.at % room_len[k]];
-            s.damp[k] += (y - s.damp[k]) * .42f;
+            s.damp[k] += (room[k][s.at % room_len[k]] - s.damp[k]) * .42f;
             v[k] = s.damp[k] * room_keep[k];
             sum += v[k];
         }
         sum *= -2.f / LINES;
-        for (k = 0; k < LINES; k++) room[k][s.at % room_len[k]] = v[k] + sum + (k & 1 ? -x : x) + 1e-15f;
-        drum[2 * i] += v[0] - v[1] + v[2] - v[3];
-        drum[2 * i + 1] += v[4] - v[5] + v[6] - v[7];
+        for (k = 0; k < LINES; k++) {
+            room[k][s.at % room_len[k]] = v[k] + sum + (k & 1 ? -x : x) + 1e-15f;
+            drum[2 * i + (k >> 2)] += k & 1 ? -v[k] : v[k];
+        }
     }
+}
 
-    // ---- everything together: the drums and the whole are clipped softly, then a limiter that sees one block ahead
-    float peak = 0, next, from, to;
-    static float now_[2 * N];
+static void make_block(void) {
+    int i, k, b = s.block;
+    for (i = 0; i < 2 * N; i++) drum[i] = music[i] = 0;
+    for (i = 0; i < N; i++) to_room[i] = to_echo[i] = 0;
+    for (k = 0; k < TRACKS; k++)                         // at most one new note per track and block
+        if (s.next[k] < STEPS && b >= step_start(s.next[k]) + late_by(k, s.next[k])) start(k, s.next[k]++);
+
+    float duck0 = s.duck, all0 = glide(&s.all, s.want, .2f);
+    s.duck = side(s.kick_age, 160, .95f) * side(s.snare_age, 120, .6f);
+    s.kick_age += N; s.snare_age += N;
+    for (i = 0; i < N; i++) duck[i] = between(duck0, s.duck, i);
+    drums(b);
+    bass(b, (float)b * STEPS / blocks);
+    growl();
+    hook(b);
+    pad(b);
+    bells_and_wind(b);
+    space(all0);
+
+    // Everything together: the drums and the whole are clipped softly, then a limiter that sees one block ahead.
+    static float mix[2 * N];
+    float peak = 0, from = s.gain, next, to = s.gain + (1 - s.gain) * .012f;  // it lets go slowly
     for (i = 0; i < 2 * N; i++) {
-        float x = now_[i] = knee(knee(drum[i]) + music[i]), a;
-        a = x < 0 ? -x : x;
-        if (a > peak) peak = a;
+        float x = knee(drum[i]) + music[i];
+        s.lean[i & 1] += (x - s.lean[i & 1]) * .0007f;
+        x = mix[i] = knee(x - s.lean[i & 1]);
+        if (x < 0) x = -x;
+        if (x > peak) peak = x;
     }
-    next = peak > .85f ? .85f / peak : 1;                // what the new block needs
-    from = s.gain;
-    to = s.gain + (1 - s.gain) * .012f;                  // let go slowly
+    next = peak > .78f ? .78f / peak : 1;                // what the new block needs
     if (to > s.need) to = s.need;
     if (to > next) to = next;
-    for (i = 0; i < 2 * N; i++) { out[i] = s.late[i] * (from + (to - from) * ((i >> 1) + 1) * (1.f / N)); s.late[i] = now_[i]; }
+    for (i = 0; i < 2 * N; i++) { out[i] = s.late[i] * between(from, to, (i >> 1) + 1); s.late[i] = mix[i]; }
     s.gain = to; s.need = next;
 
     if (++s.block == blocks) { s.block = 0; for (k = 0; k < TRACKS; k++) s.next[k] = 0; }     // round again, tails go on

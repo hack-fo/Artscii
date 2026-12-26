@@ -282,10 +282,14 @@ static void streets(Lines l) {
 enum { WHITE, BLACK, RED, STONE, YELLOW, TURF, SLATE, GREEN, RUST, PALE, CREAM, GREY, BLUE, OLIVE, SAND, ORANGE,
        NAVY, GOLD, COPPER, DARK, WINE, OCHRE, WARM, ICY, WOOD, SHIPGREEN, DEEPRED, INK };
 const float world_colour[32][4] = {
-    { .80f, .80f, .78f }, { .045f, .042f, .045f }, { .50f, .045f, .040f }, { .30f, .28f, .25f }, { .78f, .42f, .08f }, { .115f, .175f, .045f }, { .085f, .095f, .115f }, { .05f, .27f, .17f },
-    { .42f, .10f, .06f }, { .42f, .44f, .46f }, { .72f, .62f, .34f }, { .36f, .40f, .44f }, { .12f, .22f, .38f }, { .20f, .32f, .22f }, { .62f, .55f, .48f }, { .55f, .28f, .12f },
-    { .06f, .14f, .42f }, { .72f, .48f, .14f }, { .36f, .13f, .07f }, { .10f, .12f, .16f }, { .52f, .10f, .07f }, { .85f, .62f, .15f }, { 1.f, .82f, .50f }, { .95f, .92f, .80f },
-    { .30f, .27f, .23f }, { .30f, .34f, .32f }, { .62f, .035f, .03f }, { .05f, .07f, .10f }, { .55f, .56f, .58f }, { 1.f, .86f, .55f }, { .10f, .22f, .44f }, { .7f, .7f, .4f } };
+    { .80f, .80f, .78f }, { .045f, .042f, .045f }, { .50f, .045f, .040f }, { .30f, .28f, .25f }, { .78f, .42f, .08f }, { .115f, .175f,
+        .045f }, { .085f, .095f, .115f }, { .05f, .27f, .17f },
+    { .42f, .10f, .06f }, { .42f, .44f, .46f }, { .72f, .62f, .34f }, { .36f, .40f, .44f }, { .12f, .22f, .38f }, { .20f, .32f, .22f },
+        { .62f, .55f, .48f }, { .55f, .28f, .12f },
+    { .06f, .14f, .42f }, { .72f, .48f, .14f }, { .36f, .13f, .07f }, { .10f, .12f, .16f }, { .52f, .10f, .07f }, { .85f, .62f, .15f }, { 1.f,
+        .82f, .50f }, { .95f, .92f, .80f },
+    { .30f, .27f, .23f }, { .30f, .34f, .32f }, { .62f, .035f, .03f }, { .05f, .07f, .10f }, { .55f, .56f, .58f }, { 1.f, .86f, .55f },
+        { .10f, .22f, .44f }, { .7f, .7f, .4f } };
 // How often each colour turns up. The house's own number picks.
 static const uint8_t WALLS[16] = { WHITE, WHITE, WHITE, WHITE, WHITE, BLACK, BLACK, RED, RED, CREAM, GREY, GREY, BLUE, OLIVE, SAND, ORANGE };
 static const uint8_t ROOFS[16] = { BLACK, BLACK, BLACK, BLACK, SLATE, SLATE, SLATE, SLATE, TURF, TURF, GREEN, GREEN, RUST, RUST, PALE, PALE };
@@ -293,10 +297,14 @@ static const uint8_t HALLS[8] = { WHITE, WHITE, WHITE, PALE, PALE, GREY, RED, CR
 // Tinganes and the row of houses on the quay: walls, lowest metre, roof, height of the eaves and of the ridge in decimetres.
 // The numbers are those of TINGANES in tools/pack_world.py.
 static const uint8_t OLD[31][5] = {
-    { RED, WHITE, SLATE, 92, 142 }, { RED, WHITE, TURF, 66, 104 }, { RED, STONE, TURF, 62, 100 }, { RED, RED, TURF, 30, 40 }, { WHITE, WHITE, TURF, 50, 86 }, { WHITE, WHITE, TURF, 46, 82 },
-    { RED, STONE, GREEN, 56, 92 }, { STONE, STONE, TURF, 54, 86 }, { RED, STONE, TURF, 74, 106 }, { BLACK, STONE, TURF, 50, 82 }, { BLACK, STONE, TURF, 52, 90 }, { BLACK, STONE, TURF, 54, 94 },
-    { RED, STONE, TURF, 60, 100 }, { BLACK, STONE, TURF, 56, 94 }, { BLACK, STONE, TURF, 56, 98 }, { YELLOW, STONE, SLATE, 76, 116 }, { WHITE, STONE, SLATE, 64, 100 }, { WHITE, STONE, SLATE, 74, 104 },
-    { WHITE, STONE, BLACK, 70, 100 }, { OCHRE, STONE, SLATE, 90, 126 }, { RED, STONE, SLATE, 80, 120 }, { BLUE, STONE, BLACK, 90, 130 }, { WINE, STONE, SLATE, 86, 128 }, { OCHRE, STONE, BLACK, 92, 132 },
+    { RED, WHITE, SLATE, 92, 142 }, { RED, WHITE, TURF, 66, 104 }, { RED, STONE, TURF, 62, 100 }, { RED, RED, TURF, 30, 40 }, { WHITE, WHITE,
+        TURF, 50, 86 }, { WHITE, WHITE, TURF, 46, 82 },
+    { RED, STONE, GREEN, 56, 92 }, { STONE, STONE, TURF, 54, 86 }, { RED, STONE, TURF, 74, 106 }, { BLACK, STONE, TURF, 50, 82 }, { BLACK,
+        STONE, TURF, 52, 90 }, { BLACK, STONE, TURF, 54, 94 },
+    { RED, STONE, TURF, 60, 100 }, { BLACK, STONE, TURF, 56, 94 }, { BLACK, STONE, TURF, 56, 98 }, { YELLOW, STONE, SLATE, 76, 116 }, { WHITE,
+        STONE, SLATE, 64, 100 }, { WHITE, STONE, SLATE, 74, 104 },
+    { WHITE, STONE, BLACK, 70, 100 }, { OCHRE, STONE, SLATE, 90, 126 }, { RED, STONE, SLATE, 80, 120 }, { BLUE, STONE, BLACK, 90, 130 },
+        { WINE, STONE, SLATE, 86, 128 }, { OCHRE, STONE, BLACK, 92, 132 },
     { WHITE, STONE, SLATE, 100, 136 }, { OLIVE, STONE, BLACK, 90, 126 }, { RED, STONE, BLACK, 80, 114 },
     { WHITE, WHITE, SLATE, 70, 145 }, { COPPER, STONE, COPPER, 60, 60 }, { WHITE, STONE, TURF, 90, 90 }, { DARK, STONE, TURF, 70, 70 } };
 
@@ -312,7 +320,8 @@ static Piece *add(const float (*v)[3], int n, int made, int colour) {       // u
         int a = (d + 1) % 3, b = (d + 2) % 3;
         m[d] += (v[i][a] - v[0][a]) * (v[i + 1][b] - v[0][b]) - (v[i][b] - v[0][b]) * (v[i + 1][a] - v[0][a]);
     }
-    float L = 1 / sqrt1(m[0] * m[0] + m[1] * m[1] + m[2] * m[2] + 1e-12f), dx = v[1][0] - v[0][0], dy = v[1][1] - v[0][1], l = sqrt1(dx * dx + dy * dy) + 1e-6f;
+    float L = 1 / sqrt1(m[0] * m[0] + m[1] * m[1] + m[2] * m[2] + 1e-12f), dx = v[1][0] - v[0][0], dy = v[1][1] - v[0][1],
+        l = sqrt1(dx * dx + dy * dy) + 1e-6f;
     for (int d = 0; d < 3; d++) { m[d] *= L; m[3] += m[d] * v[0][d]; }
     p->u[0] = dx / l; p->u[1] = dy / l; p->o = v[0][0] * p->u[0] + v[0][1] * p->u[1];
     p->len = l; p->foot = v[0][2]; p->corners = (uint8_t)n; p->made = (uint8_t)made; p->colour = (uint8_t)colour;
@@ -369,7 +378,8 @@ static void body(const Body *b, int made, int colour, int below, int roof, float
         p->seed = seed; p->lit = (uint8_t)lit; p->below = (uint8_t)below; p->tall = b->z1 - b->z0;
     }
 }
-static void block(float x, float y, float z0, float z1, float l, float w, float angle, int made, int colour, int below, int roof, float seed, int lit) {
+static void block(float x, float y, float z0, float z1, float l, float w, float angle, int made, int colour, int below, int roof, float seed,
+    int lit) {
     body(&(Body){ x, y, cos1(angle), sin1(angle), l, w, z0, z1, 0, 1 }, made, colour, below, roof, seed, lit);
 }
 
@@ -382,13 +392,15 @@ static void hull(float x, float y, float angle, float L, float w, float high, in
     }
     for (int i = 0; i < 7; i++) {
         const float *a = top[i], *b = top[(i + 1) % 7];
-        for (int d = 0; d < 2; d++) { v[0][d] = x * (1 - d) + y * d; v[1][d] = v[0][d]; v[0][d] += (a[d] - v[0][d]) * .9f; v[1][d] += (b[d] - v[1][d]) * .9f; v[2][d] = b[d]; v[3][d] = a[d]; }
+        for (int d = 0; d < 2; d++) { v[0][d] = x * (1 - d) + y * d; v[1][d] = v[0][d]; v[0][d] += (a[d] - v[0][d]) * .9f;
+            v[1][d] += (b[d] - v[1][d]) * .9f; v[2][d] = b[d]; v[3][d] = a[d]; }
         v[0][2] = v[1][2] = -.4f; v[2][2] = b[2]; v[3][2] = a[2];
         Piece *p = add(v, 4, HULL, colour);
         p->below = (uint8_t)stripe; p->tall = high; p->seed = seed; p->lit = (uint8_t)lit;
     }
     static const uint8_t deck[3][4] = { { 0, 1, 5, 6 }, { 1, 2, 4, 5 }, { 2, 3, 4, 4 } };
-    for (int k = 0; k < 3; k++) { for (int i = 0; i < 4; i++) for (int d = 0; d < 3; d++) v[i][d] = top[deck[k][i]][d]; add(v, k < 2 ? 4 : 3, PLAIN, SHIPGREEN); }
+    for (int k = 0; k < 3; k++) { for (int i = 0; i < 4; i++) for (int d = 0; d < 3; d++) v[i][d] = top[deck[k][i]][d];
+        add(v, k < 2 ? 4 : 3, PLAIN, SHIPGREEN); }
 }
 
 static float dice(void) { static float n; return hash1(n += 1, 77); }       // a random number, the same in every run
@@ -399,9 +411,10 @@ static void boats(Lines l) {                                                // o
         float ax = p[0], ay = p[1], dx = p[2] - ax, dy = p[3] - ay, L = sqrt1(dx * dx + dy * dy), w = l.kind[i];
         dx /= L; dy /= L;
         float a = atan1(dy, dx);
-        begin(JETTY); block(ax + dx * L / 2, ay + dy * L / 2, -.4f, .9f, L / 2, w / 2, a, PLAIN, WOOD, 0, 28, 0, 0); end();
+        begin(JETTY); block(ax + dx * L / 2, ay + dy * L / 2, -.4f, .9f, L / 2, w / 2, a, PLAIN, WOOD, 0, SLATE, 0, 0); end();
         for (float side = -1; side < 2; side += 2) for (float s = 3; s < L - 2.5f;) {
-            float bw = 2.3f + 1.1f * dice(), bl = bw * (2.6f + .9f * dice()), o = side * (w / 2 + bl / 2 + .5f), x = ax + dx * (s + bw / 2) - dy * o, y = ay + dy * (s + bw / 2) + dx * o, r = dice();
+            float bw = 2.3f + 1.1f * dice(), bl = bw * (2.6f + .9f * dice()), o = side * (w / 2 + bl / 2 + .5f),
+                x = ax + dx * (s + bw / 2) - dy * o, y = ay + dy * (s + bw / 2) + dx * o, r = dice();
             s += bw + .5f + .5f * dice();
             if (dice() > .86f || shore_at(x, y) > -2) continue;
             static const uint8_t PAINT[8] = { WHITE, WHITE, WHITE, PALE, WHITE, BLUE, RED, INK };
@@ -425,23 +438,28 @@ static void trawler(float x, float y, float angle, float L, float w, int colour)
     end();
 }
 static void ferry(float x, float y, float angle, float L, float w) {
-    static const float D[4][5] = { { -.46f, .33f, 11, 17, .48f }, { -.44f, .27f, 17, 22.6f, .46f }, { -.36f, .24f, 22.6f, 28, .42f }, { .10f, .25f, 28, 31.4f, .50f } };
+    static const float D[4][5] = { { -.46f, .33f, 11, 17, .48f }, { -.44f, .27f, 17, 22.6f, .46f }, { -.36f, .24f, 22.6f, 28, .42f }, { .10f,
+        .25f, 28, 31.4f, .50f } };
     float c = cos1(angle), s = sin1(angle);
     begin(SHIP); hull(x, y, angle, L, w, 11, WHITE, NAVY, .11f, 90);
-    for (int i = 0; i < 4; i++) block(AT((D[i][0] + D[i][1]) / 2), D[i][2], D[i][3], L * (D[i][1] - D[i][0]) / 2, w * D[i][4], angle, CABINS, WHITE, WARM, SHIPGREEN, .1f * i, 220);
-    block(AT(-.24f), 28, 37.5f, 7, 4.2f, angle, PLAIN, NAVY, 0, INK, 0, 128); block(AT(.16f), 31.4f, 40.4f, .5f, .5f, angle, PLAIN, WHITE, 0, WHITE, 0, 128);
+    for (int i = 0; i < 4; i++) block(AT((D[i][0] + D[i][1]) / 2), D[i][2], D[i][3], L * (D[i][1] - D[i][0]) / 2, w * D[i][4], angle, CABINS,
+        WHITE, WARM, SHIPGREEN, .1f * i, 220);
+    block(AT(-.24f), 28, 37.5f, 7, 4.2f, angle, PLAIN, NAVY, 0, INK, 0, 128);
+    block(AT(.16f), 31.4f, 40.4f, .5f, .5f, angle, PLAIN, WHITE, 0, WHITE, 0, 128);
     end();
 }
 // Skansin: a round tower, white and red, with a gallery and a lantern
 static void lighthouse(float x, float y, float h, float r) {
     enum { SIDES = 12 };
-    static const float R[9][2] = { { 0, 1.f }, { .34f, .93f }, { .62f, .86f }, { .76f, .82f }, { .77f, 1.28f }, { .80f, 1.28f }, { .80f, .62f }, { .92f, .62f }, { .92f, .80f } };
+    static const float R[9][2] = { { 0, 1.f }, { .34f, .93f }, { .62f, .86f }, { .76f, .82f }, { .77f, 1.28f }, { .80f, 1.28f }, { .80f,
+        .62f }, { .92f, .62f }, { .92f, .80f } };
     static const uint8_t C[9] = { WHITE, DEEPRED, WHITE, WHITE, WHITE, PALE, 29, DEEPRED, DEEPRED };
     float z = ground_at(x, y);
     begin(LIGHTHOUSE);
     for (int k = 0; k < 9; k++) for (int i = 0; i < SIDES; i++) {
         float v[4][3], a = i * TAU / SIDES, b = (i + 1) * TAU / SIDES, p = R[k][1] * r, q = k < 8 ? R[k + 1][1] * r : 0;
-        for (int e = 0; e < 4; e++) { float t = e == 1 || e == 2 ? b : a, g = e < 2 ? p : q; v[e][0] = x + g * cos1(t); v[e][1] = y + g * sin1(t); v[e][2] = z + h * (e < 2 ? R[k][0] : k < 8 ? R[k + 1][0] : 1.02f); }
+        for (int e = 0; e < 4; e++) { float t = e == 1 || e == 2 ? b : a, g = e < 2 ? p : q; v[e][0] = x + g * cos1(t);
+            v[e][1] = y + g * sin1(t); v[e][2] = z + h * (e < 2 ? R[k][0] : k < 8 ? R[k + 1][0] : 1.02f); }
         if (k == 7) continue;                                               // the little step under the cap: nobody sees it
         Piece *s = add(v, k < 8 ? 4 : 3, k == 6 ? GLOW : PLAIN, C[k]);
         s->lit = 255;
@@ -474,18 +492,21 @@ static void houses(void) {
                 low = min1(low, z); high = max1(high, z);
             }
             // colours and the pitch of the roof come out of the house's own numbers; only the famous ones are written down
-            int old = x > -60 && x < 70 && y > -60 && y < 130, wallc = WALLS[(int)(s1 * 16)], below = s3 < .4f ? STONE : 28, roof = ROOFS[(int)(s2 * 16)], lit = flat ? 115 : 158;
+            int old = x > -60 && x < 70 && y > -60 && y < 130, wallc = WALLS[(int)(s1 * 16)], below = s3 < .4f ? STONE : 28,
+                roof = ROOFS[(int)(s2 * 16)], lit = flat ? 115 : 158;
             if (old) { wallc = s1 < .74f ? BLACK : s1 < .9f ? RED : ORANGE; below = STONE; roof = s2 < .72f ? TURF : SLATE; }
             ridge = top + 4.f; eave = ridge;
             if (flat) { wallc = HALLS[(int)(s1 * 8)]; roof = s1 < .7f ? DARK : PALE; }
             else if (!top) { eave = 2.3f; ridge = 3.2f; }
             else eave = max1(2.6f, ridge - w * .5f * (old ? .92f : .55f + .35f * s2));
-            if (special) { const uint8_t *o = OLD[special - 1]; wallc = o[0]; below = o[1]; roof = o[2]; eave = o[3] * .1f; ridge = o[4] * .1f; old = 1; }
+            if (special) { const uint8_t *o = OLD[special - 1]; wallc = o[0]; below = o[1]; roof = o[2]; eave = o[3] * .1f;
+                ridge = o[4] * .1f; old = 1; }
             float mid = (low + high) / 2;
             b.z0 = low - .6f; b.z1 = mid + eave; b.ridge = ridge > eave ? mid + ridge : 0;
             Thing *h = begin(special ? SPECIAL : HOUSE);
             h->wall = (uint8_t)wallc; h->roof = (uint8_t)roof; h->lit = (uint8_t)lit;
-            #define DRESS for (int q = thing[W.things - 1].first; q < W.pieces; q++) { piece[q].foot = mid; piece[q].tall = eave; piece[q].old = (uint8_t)old; }
+            #define DRESS for (int q = thing[W.things - 1].first; q < W.pieces; q++) { piece[q].foot = mid; piece[q].tall = eave; \
+                piece[q].old = (uint8_t)old; }
             body(&b, WALL, wallc, below, roof, s1, lit); DRESS
             if (!flat && l * w > 60 && s3 < .5f && b.ridge > 0 && x * x + y * y < 1e6f) {   // a chimney, near the harbour
                 float o = b.l * (s2 < .5f ? .44f : -.4f);
@@ -495,11 +516,14 @@ static void houses(void) {
                 float o = b.l - 2.6f; if (b.c > 0) o = -o;
                 float tx = x + b.c * o, ty = y + b.s * o, tz = mid;
                 end(); h = begin(SPECIAL); h->wall = WHITE; h->roof = DARK;
-                block(tx, ty, tz, tz + 18.2f, 3.1f, 3.1f, t, PLAIN, WHITE, 0, DARK, .3f, 255); block(tx, ty, tz + 18.2f, tz + 24.6f, 2.6f, 2.6f, t, CLOCK, WHITE, GOLD, DARK, .5f, 255);
-                body(&(Body){ tx, ty, b.c, b.s, 2.7f, 2.7f, tz + 24.6f, tz + 26.8f, 0, .37f }, PLAIN, DARK, 0, DARK, 0, 150); body(&(Body){ tx, ty, b.c, b.s, 1.f, 1.f, tz + 26.8f, tz + 31.2f, 0, .02f }, PLAIN, DARK, 0, DARK, 0, 150);
+                block(tx, ty, tz, tz + 18.2f, 3.1f, 3.1f, t, PLAIN, WHITE, 0, DARK, .3f, 255);
+                block(tx, ty, tz + 18.2f, tz + 24.6f, 2.6f, 2.6f, t, CLOCK, WHITE, GOLD, DARK, .5f, 255);
+                body(&(Body){ tx, ty, b.c, b.s, 2.7f, 2.7f, tz + 24.6f, tz + 26.8f, 0, .37f }, PLAIN, DARK, 0, DARK, 0, 150);
+                body(&(Body){ tx, ty, b.c, b.s, 1.f, 1.f, tz + 26.8f, tz + 31.2f, 0, .02f }, PLAIN, DARK, 0, DARK, 0, 150);
                 block(tx, ty, tz + 31, tz + 34.f, .12f, .12f, t, PLAIN, GOLD, 0, GOLD, 0, 255);
             }
-            if (special == 29) body(&(Body){ x, y, b.c, b.s, b.l * .68f, b.w * .72f, b.z1 - .5f, b.z1 + 32, 0, .01f }, PLAIN, COPPER, 0, COPPER, 0, 140);     // the western church: a copper pyramid
+            if (special == 29) body(&(Body){ x, y, b.c, b.s, b.l * .68f, b.w * .72f, b.z1 - .5f, b.z1 + 32, 0, .01f }, PLAIN, COPPER, 0,
+                COPPER, 0, 140);     // the western church: a copper pyramid
             end();
             for (int parts = num(parts_ + flat * 256); parts--;) {          // wings, along the axes of the main part
                 Bit *q = wing_ + flat * 4 * 256;
@@ -523,10 +547,23 @@ static void feet(void) {
     for (int i = 0; i < W.things; i++) {
         if (thing[i].kind > SPECIAL) continue;
         const Piece *a = piece + thing[i].first, *b = a + 1;                // sides 0 and 1: a long and a short one
-        float w = b->len * .5f, p[2] = { a->v[0][0] + b->u[0] * w, a->v[0][1] + b->u[1] * w }, q[2] = { a->v[1][0] + b->u[0] * w, a->v[1][1] + b->u[1] * w };
+        float w = b->len * .5f, p[2] = { a->v[0][0] + b->u[0] * w, a->v[0][1] + b->u[1] * w }, q[2] = { a->v[1][0] + b->u[0] * w,
+            a->v[1][1] + b->u[1] * w };
         for (int e = 0; e < 2; e++) { float in_ = min1(w, a->len / 2); p[e] += a->u[e] * in_; q[e] -= a->u[e] * in_; }
         for (int k = 0; k < 2; k++) stamp(wall, k, p, q, w, 2.5f, 0);
     }
+}
+
+// ---- who stands where: things by the cell in which their middle lies --------------------------------------------------------------
+static void cells(void) {
+    int *start = mem((GN * GN + 2) * 4);
+    uint16_t *in_cell = mem(MAXTHING * 2);
+    #define SIDE(v) (int)max1(0, min1(GN - 1, (v) / GCELL + GN / 2))
+    #define CELL(t) (SIDE((t).y) * GN + SIDE((t).x))
+    for (int i = 0; i < W.things; i++) start[CELL(thing[i]) + 2]++;
+    for (int i = 2; i < GN * GN + 2; i++) start[i] += start[i - 1];
+    for (int i = 0; i < W.things; i++) in_cell[start[CELL(thing[i]) + 1]++] = (uint16_t)i;      // this moves start[c + 1] from the first to behind the last
+    W.cell = start; W.in_cell = in_cell;
 }
 
 // ---- in the end the maps are packed, four bytes to a dot --------------------------------------------------------------------------
@@ -545,7 +582,8 @@ static void pack(void) {
 
 // x and y by hand from the map; z: the height of the thing itself
 static Place place[] = {
-    { "lighthouse", 387, -76, 0 }, { "church", -77.5f, 115.5f, 0 }, { "tinganes", 74, -66, 0 }, { "tip of tinganes", 122, -118, 0 }, { "east harbour", 78, 40, 0 }, { "west harbour", -110, -40, 0 },
+    { "lighthouse", 387, -76, 0 }, { "church", -77.5f, 115.5f, 0 }, { "tinganes", 74, -66, 0 }, { "tip of tinganes", 122, -118, 0 },
+        { "east harbour", 78, 40, 0 }, { "west harbour", -110, -40, 0 },
     { "old town", 34, -4, 0 }, { "ferry", 255, -335, 0 }, { "nolsoy", 6300, -1100, 0 } };
 const Place *place_named(const char *name) {
     for (int i = 0; i < W.places; i++) {
@@ -575,8 +613,10 @@ const World *world(void) {
     feet();
     boats(piers);
     ferry(255, -335, -113 * (PI / 180), 165, 28);
-    trawler(-112, -210, -54 * (PI / 180), 58, 11, INK); trawler(-62, -282, -56 * (PI / 180), 74, 13, INK); trawler(25, -470, -100 * (PI / 180), 46, 9.5f, WINE);
+    trawler(-112, -210, -54 * (PI / 180), 58, 11, INK); trawler(-62, -282, -56 * (PI / 180), 74, 13, INK);
+    trawler(25, -470, -100 * (PI / 180), 46, 9.5f, WINE);
     lighthouse(387, -76, 13.6f, 1.75f);
+    cells();
     pack();
     W.place = place; W.places = sizeof place / sizeof *place;
     for (int i = 0; i < W.places; i++) place[i].z = ground_at(place[i].x, place[i].y);
