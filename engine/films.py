@@ -12,7 +12,7 @@ film.json: title, borrows (other designs whose code this one uses), films: a lis
     pictures   how many it has (only for films that paint themselves; the others: from the bars)
     run_up     how many moments (60 a second) are drawn before the first picture of a stretch, so that trails of light are the same as in one go
 name_option: the film shows a name (render.py: --name)
-How it is finished: even_out (never more than three flashes a second), fade (in, out: seconds), tail (the song's own end), sound (plain, round, ring, soft), rate: see render.py"""
+How it is finished: even_out (holds back more than three flashes a second), fade (in, out: seconds), tail (the song's own end), sound (plain, round, ring, soft), rate: see render.py"""
 import importlib
 import json
 import math

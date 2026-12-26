@@ -478,7 +478,7 @@ def film(f, part=None, to=None, cores=None):
     shutil.move(work / "done.mp4", out)
     shutil.rmtree(work, ignore_errors=True)
     if dimmed:
-        print(f"   the light was evened out in {100 * dimmed:.1f}% of the pictures (never more than three flashes in a second)")
+        print(f"   the light was evened out in {100 * dimmed:.1f}% of the pictures (to hold back more than three flashes in a second; count with tools/flash.py)")
     print(f"{name}: finished in {(time.time() - t) / 60:.1f} minutes, {out.stat().st_size / 1e6:.0f} MB\n   {out}\n", flush=True)
     mean = lambda j: sum(q[j] for q in seen) / max(1, len(seen))
     return dict(ready=t1 - t, each=mean(1), warm=mean(2), end=(time.time() - t3) / n, p=p, n=r["n"])

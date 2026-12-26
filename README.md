@@ -79,8 +79,8 @@ Flight engine: not needed.
 | Linux (Ubuntu 24.04, x86-64), Python 3.13 | From a fresh copy: install, engine, pictures of all 57 films, five whole films with sound, compared with the finished films |
 | The same, Python 3.12 and 3.14 | A few pictures |
 | Python 3.13 for Windows in Wine 9 on Linux | Pictures of two films, one whole film with sound: like on Linux. Engine compiled on Linux with MinGW g++ |
-| Windows on a real PC | Not tested, also not the install steps and compiling on Windows |
-| macOS | Not tested |
+| Windows Server 2025, macOS 26 on Apple silicon, Ubuntu 24.04 (GitHub's machines), Python 3.13 | [After changes](.github/workflows/test-films.yml): packages, flight engine, pictures of two films, two seconds of film. Pictures of `bareup_trip` like on Linux; `bareup_solo`: some other letters |
+| The `winget` and `brew` lines, WSL | Not tested |
 
 ## Install
 
@@ -138,8 +138,6 @@ In every new terminal, in the folder: `source .venv/bin/activate`.
 
 ### Windows
 
-Not tested on a real PC.
-
 **Recommended: WSL**, because the Linux steps are tested on Ubuntu 24.04. In PowerShell as administrator:
 
 ```powershell
@@ -172,7 +170,7 @@ In all commands below: `.venv\Scripts\python` instead of `python`.
 
 ### macOS
 
-Not tested. Apple silicon only: Numba has no packages for Intel Macs. Needs [Homebrew](https://brew.sh).
+Apple silicon only: Numba has no packages for Intel Macs. Needs [Homebrew](https://brew.sh).
 
 ```bash
 xcode-select --install
@@ -239,8 +237,10 @@ The first picture of a design takes up to 5 minutes: the song is analysed, the c
 
 **Warning:** the films flash with the drums. This can be dangerous for people with photosensitive epilepsy.
 
-- Counted in the finished films with `tools/flash.py`: never more than three flashes of the whole picture in one second. This is a count, not a medical test. Bright things that move can add more.
-- `render.py` keeps this limit only in films with the flight engine. After a change in one of the others (`"even_out": false` in `film.json`), count again:
+- Usual limit: three flashes of the whole picture in any second. Counted in the finished films with `tools/flash.py`: 42 films keep it, 15 reach four in their worst second:
+  `bareup_solo`, `bareup_rave`, `bareup_trip`, `bareup_trip_first_version`, `computer_rave_v1_tinganes`, `computer_trip`, `jolabass_computer`, `jolabass_computer_lineup` and the first versions of both, `midnight_trip`, `lastchristmas_trip`, `santadan_trip`, `sleighbells_trip`, `christmas_greeting_sleighbells`.
+- This is a count, not a medical test. Bright things that move can add more.
+- `render.py` holds back flashes only in films with the flight engine, and measures less exactly than `tools/flash.py`: four in a second are possible. Count before you publish a film:
 
 ```bash
 python tools/flash.py films/computer_trip.mp4

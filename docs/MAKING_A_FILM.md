@@ -130,4 +130,4 @@ All settings of `film.json`: beginning of `engine/films.py`.
 
 ## Before you show it to people
 
-`python tools/flash.py films/my_first.mp4` counts flashes. More than three in a second can be dangerous for people with photosensitive epilepsy. `render.py` keeps this limit, unless `film.json` says `"even_out": false`.
+`python tools/flash.py films/my_first.mp4` counts flashes. More than three in a second can be dangerous for people with photosensitive epilepsy. `render.py` holds them back, unless `film.json` says `"even_out": false`, but measures less exactly: four are possible.
