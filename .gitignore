@@ -1,0 +1,10 @@
+build/
+out/
+bin/
+obj/
+*.o
+*.obj
+*.wav
+*.bmp
+*.log
+__pycache__/
