@@ -2,6 +2,7 @@
 // Without them (a server, a container) the test switches --shot, --bench and --wav still work.
 #define _GNU_SOURCE
 #include "app.h"
+#include "decode.h"
 #include "song.h"
 #include <dlfcn.h>
 #include <fcntl.h>
@@ -13,7 +14,6 @@
 #include <sys/mman.h>
 #include <sys/shm.h>
 #include <sys/syscall.h>
-#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -65,29 +65,38 @@ int file_save(const char *path, const void *data, size_t bytes) {
     return 1;
 }
 
-// Linux has no decoder of its own that is always there, so ffmpeg does it if it is installed.
+void *take(size_t bytes) { return calloc(bytes, 1); }
+void give(void *p) { free(p); }
+
+void *file_load(const char *path, size_t *bytes) {
+    int f = open(path, O_RDONLY);
+    off_t size = f < 0 ? -1 : lseek(f, 0, SEEK_END), at = 0;
+    char *all = size < 0 ? 0 : take((size_t)size + DECODE_PAD);
+    for (ssize_t n; all && at < size; at += n) if ((n = pread(f, all + at, (size_t)(size - at), at)) <= 0) { give(all); all = 0; }
+    if (f >= 0) close(f);
+    *bytes = (size_t)size;
+    return all;
+}
+
+enum { CARD = 48000 };                                                  // what nearly every sound card under Linux runs at
 static float *song[2];                                                  // this one and the one before
 int song_load(const char *path) {
-    int p[2], state = 1;
-    if (pipe(p)) return 0;
-    pid_t child = fork();
-    if (!child) {
-        dup2(p[1], 1); close(p[0]); close(p[1]);
-        execlp("ffmpeg", "ffmpeg", "-v", "quiet", "-nostdin", "-i", path, "-vn", "-f", "f32le", "-ac", "2", "-ar", "48000", "-", (char *)0);
-        _exit(1);
+    float *s = 0;
+    long frames;
+    size_t bytes;
+    int rate = 0;
+    void *file = file_load(path, &bytes);
+    int ok = file && decode(file, bytes, &s, &frames, &rate) && frames > rate;      // shorter than a second is no song
+    give(file);
+    if (ok && rate != CARD) {
+        float *same = resample(s, &frames, rate, CARD);
+        if (same) { give(s); s = same; rate = CARD; }
     }
-    close(p[1]);
-    size_t size = 1 << 24, n = 0;
-    char *all = malloc(size);
-    for (ssize_t got; all && (got = read(p[0], all + n, size - n)) > 0; )
-        if ((n += (size_t)got) == size) all = realloc(all, size *= 2);
-    close(p[0]);
-    waitpid(child, &state, 0);
-    if (!all || n < 48000 * 8) { free(all); return 0; }
-    song_analyse((float *)all, (long)(n / 8), 48000);
+    if (!ok) { give(s); return 0; }
+    song_analyse(s, frames, rate);
     song[1] = song[0];
-    song[0] = (float *)all;
-    return 48000;
+    song[0] = s;
+    return rate;
 }
 
 // ---- sound ------------------------------------------------------------------------------------------------------
@@ -220,7 +229,7 @@ static int window(void) {
     show_init();
     if (own_song) {
         int r = song_load(own_song);
-        if (r) song_rate = r; else say("Could not read this file as music.\n");
+        if (r) song_rate = r; else say(NO_SONG);
     }
     sys_thread(sound, 0);
     // X11 has no simple way to ask for the refresh of the screen, so: 60 a second by the clock

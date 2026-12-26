@@ -334,7 +334,7 @@ int app_main(int argc, char **argv) {
     if (!shot_file && !wav_file && !bench_s) return -1;
 
     music_init(song_rate);
-    if (own_song && !(song_rate = song_load(own_song))) { say("Could not read this file as music.\n"); return 1; }
+    if (own_song && !(song_rate = song_load(own_song))) { say(NO_SONG); return 1; }
     if (wav_file) return wav(wav_file);
     show_init();
     show_size(w, h);

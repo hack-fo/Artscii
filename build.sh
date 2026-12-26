@@ -2,8 +2,10 @@
 # Builds artscii.exe (Windows) and artscii (Linux):   ./build.sh win | linux | all
 # Needs nasm and x86_64-w64-mingw32-gcc (packages nasm and gcc-mingw-w64-x86-64) for Windows, nasm and gcc for Linux.
 # On Windows itself: build.bat.
-#   NOASM=1   letters.c, the same loops in plain C, instead of letters.asm
+#   NOASM=1   letters.c and decode_hot.c, the same loops in plain C, instead of letters.asm and decode_hot.asm
 #   OUT=dir   somewhere else than build/      DEFS=... EXTRA=...  more switches and files, for tests
+#   PACK=1    also artscii-packed.exe, the same program packed by our own packer (docs/PRESS.md)
+#             PRESS="-t 120" lets it search for two minutes; it prints what it found, which is as good as searching again
 set -e
 cd "$(dirname "$0")"
 WHAT=${1:-all}
@@ -33,6 +35,8 @@ compile() { # system, nasm format, then the compiler with its own switches
             *.asm) nasm -f $fmt -Isrc/ -o "$o" "$f"; continue;;
             src/platform_*|src/main.c|src/rt.c) speed=$PLAIN;;
             src/music*|src/song*) speed=$SURE;;
+            src/decode_hot.c) speed="-O3 -mavx2 -mfma -mbmi2 -mlzcnt";;
+            src/decode*) speed="-Os -mavx2 -mfma -mbmi2 -mlzcnt -mpclmul";;     # every processor with AVX2 and FMA has these
             src/letters.c) speed="-O2 -mavx2 -mfma -ffp-contract=off";;       # the same picture as letters.asm, to the bit
             src/world*) speed="$FAST -Os";;     # runs once, at the start
             *) speed=$FAST;;
@@ -59,4 +63,9 @@ if [ $WHAT != linux ]; then
     "$CC_WIN" -o "$OUT/artscii.exe" $objs -nostdlib -Xlinker --stack -Xlinker 1048576,262144 -Wl,-e,start,--subsystem,windows:10.0,--gc-sections,--build-id=none,--no-insert-timestamp -s \
         -lkernel32 -luser32 -lgdi32 -lshell32 -lole32 -ld3d11 -ldwmapi -lsynchronization -lgcc
     ls -l "$OUT/artscii.exe"
+    if [ -n "$PACK" ]; then
+        "$CC_LINUX" -O3 -march=native -ffp-contract=off -fno-math-errno -o "$OUT/press" tools/press.c -lm
+        "$OUT/press" "$OUT/artscii.exe" "$OUT/artscii-packed.exe" -d "$OUT/win" $PRESS
+        "$CC_LINUX" -O2 -o "$OUT/unpress" test/unpress.c && "$OUT/unpress" "$OUT/artscii-packed.exe" "$OUT/artscii.exe"
+    fi
 fi

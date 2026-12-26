@@ -2,7 +2,7 @@
 rem Builds build\artscii.exe on Windows. It needs GCC for Windows and NASM, both free. In a command window:
 rem    winget install BrechtSanders.WinLibs.POSIX.UCRT
 rem    winget install NASM.NASM
-rem Then open a new command window and start build.bat. (build.sh does the same on Linux and says why.)
+rem Then open a new command window and start build.bat, or build.bat packed for the small one too (docs\PRESS.md). (build.sh does the same on Linux and says why.)
 setlocal enabledelayedexpansion
 cd /d "%~dp0"
 set "PATH=%PATH%;%ProgramFiles%\NASM;%LocalAppData%\bin\NASM"
@@ -25,6 +25,7 @@ for %%f in (src\*.c) do (
     if "!NAME:~0,5!"=="music" set "SPEED=-Os -ffp-contract=off"
     if "!NAME:~0,4!"=="song" set "SPEED=-Os -ffp-contract=off"
     if "!NAME:~0,5!"=="world" set "SPEED=-Os -mavx2 -mfma -ffast-math"
+    if "!NAME:~0,6!"=="decode" set "SPEED=-Os -mavx2 -mfma -mbmi2 -mlzcnt -mpclmul"
     for %%n in (platform_win main rt) do if "!NAME!"=="%%n" set "SPEED=-Os"
     if exist "src\!NAME!.asm" set SPEED=
     if "!NAME!"=="platform_linux" set SPEED=
@@ -46,6 +47,11 @@ if errorlevel 1 goto failed
 gcc -o build\artscii.exe %OBJS% build\win\artscii.rc.o -nostdlib -Xlinker --stack -Xlinker 1048576,262144 -Wl,-e,start,--subsystem,windows:10.0,--gc-sections,--build-id=none,--no-insert-timestamp -s -lkernel32 -luser32 -lgdi32 -lshell32 -lole32 -ld3d11 -ldwmapi -lsynchronization -lgcc
 if errorlevel 1 goto failed
 for %%f in (build\artscii.exe) do echo Done: %%f, %%~zf bytes
+if /i not "%~1"=="packed" exit /b 0
+gcc -O3 -ffp-contract=off -fno-math-errno -o build\press.exe tools\press.c
+if errorlevel 1 goto failed
+build\press.exe build\artscii.exe build\artscii-packed.exe -d build/win
+if errorlevel 1 goto failed
 exit /b 0
 
 :failed

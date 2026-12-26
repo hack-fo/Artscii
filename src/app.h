@@ -34,8 +34,12 @@ void fast_floats(void);                         // this thread: numbers near zer
 
 // ---- platform -------------------------------------------------------------------------------------------------
 void  mem_part(int part);                       // from now on mem() takes from part 0 (kept) or 1 (emptied by this call)
+void *take(size_t bytes);                       // zeroed as well, but give() returns it to the system; 0 = there is not so much
+void  give(void *);
+void *file_load(const char *path, size_t *bytes);       // give() it back; 64 bytes of 0 follow the file; 0 = there is none
 void  say(const char *text);                    // console, or a box when there is none
 int   file_save(const char *path, const void *data, size_t bytes);
 int   cores(void);
 int   song_load(const char *path);              // decodes, calls song_analyse(); returns the rate, 0 = cannot read it
+#define NO_SONG "This file is no song for me. FLAC, MP3 or WAV, please.\n"
 #endif

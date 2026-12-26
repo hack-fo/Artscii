@@ -1,6 +1,6 @@
 # artscii, real time: assembler + C
 
-State: in development. All scenes run live. Not done: 64 KB limit ([docs/64K.md](docs/64K.md)), own songs, final order of scenes.
+State: in development. All scenes run live, own songs play. Not done: 64 KB limit ([docs/64K.md](docs/64K.md)), final order of scenes.
 
 ## Needs
 
@@ -30,11 +30,26 @@ cd artscii && ./build.sh all
 | `./build.sh linux` | `build/artscii` |
 | `./build.sh all` | both |
 | `NOASM=1 ./build.sh ...` | plain C instead of `letters.asm` |
+| `PACK=1 ./build.sh win` | also `build/artscii-packed.exe`, about half the size, unpacks itself in memory; packer: `tools/press.c` |
 | `OUT=dir ./build.sh ...` | other output folder |
 
 Windows: `build.bat`, its first lines list what to install. Not tested on Windows yet.
 
 ## Run
+
+Own track:
+
+```bash
+build/artscii
+```
+
+Own song, FLAC, MP3 or WAV:
+
+```bash
+build/artscii song.flac
+```
+
+The show starts eight bars before the strongest drop of the song. Beat and bars are found for music with a steady 120 to 180 beats a minute.
 
 | Switch | |
 |---|---|
@@ -64,7 +79,9 @@ Windows: `build.bat`, its first lines list what to install. Not tested on Window
 | `src/stage.c` | 3D shapes, light, shadow, mirror floor |
 | `src/engine.c`, `src/letters.asm` | light to letters, glow |
 | `src/music.c` | own track: [docs/MUSIC.md](docs/MUSIC.md) |
+| `src/decode*.c`, `src/decode_hot.asm` | FLAC, MP3, WAV |
 | `src/song.c` | beat, bars and drops of a song |
+| `tools/press.c`, `src/unpress.asm` | packer and its unpacker |
 | `src/world.c`, `data/world.bin` | map of Tórshavn: [docs/WORLD.md](docs/WORLD.md) |
 | `src/platform_win.c`, `src/platform_linux.c` | window, sound, files, clock |
 

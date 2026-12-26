@@ -11,13 +11,11 @@
 #include <d3d11.h>
 #include <dxgi1_3.h>
 #include <dwmapi.h>
-#include <mfapi.h>                                                      // in mingw the Media Foundation headers must come before the sound ones
-#include <mfidl.h>
-#include <mfreadwrite.h>
 #include <mmdeviceapi.h>
 #include <audioclient.h>
 #include <cpuid.h>
 #include "app.h"
+#include "decode.h"
 #include "song.h"
 
 static HWND window;
@@ -79,75 +77,38 @@ int file_save(const char *path, const void *data, size_t bytes) {
 }
 
 // ---- a song from a file -----------------------------------------------------------------------------------------
-// Media Foundation decodes whatever this Windows can play: mp3, m4a, flac, wma, wav, the sound of a video.
-// Loaded only now: some editions of Windows come without it, and the demo itself does not need it.
-#define FROM(lib, f) __typeof__(f) *p_##f = (__typeof__(f) *)(void *)GetProcAddress(lib, #f)
+void *take(size_t bytes) { return VirtualAlloc(0, bytes, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE); }
+void give(void *p) { if (p) VirtualFree(p, 0, MEM_RELEASE); }
 
-static int decode(const char *path, float **samples, size_t *frames) {
-    HMODULE a = LoadLibraryExW(L"mfplat.dll", 0, LOAD_LIBRARY_SEARCH_SYSTEM32), b = LoadLibraryExW(L"mfreadwrite.dll", 0, LOAD_LIBRARY_SEARCH_SYSTEM32);
-    if (!a || !b) return 0;
-    FROM(a, MFStartup); FROM(a, MFCreateMediaType); FROM(b, MFCreateSourceReaderFromURL);
-    const DWORD ALL = (DWORD)MF_SOURCE_READER_ALL_STREAMS, AUDIO = (DWORD)MF_SOURCE_READER_FIRST_AUDIO_STREAM;
-    IMFSourceReader *in = 0;
-    IMFMediaType *type = 0;
-    CoInitializeEx(0, COINIT_MULTITHREADED);
-    if (!p_MFStartup || !p_MFCreateMediaType || !p_MFCreateSourceReaderFromURL || FAILED(p_MFStartup(MF_VERSION, 0))) return 0;
-    if (FAILED(p_MFCreateSourceReaderFromURL(wide(path), 0, &in))) return 0;
-    IMFSourceReader_SetStreamSelection(in, ALL, 0);
-    IMFSourceReader_SetStreamSelection(in, AUDIO, 1);
-    if (FAILED(p_MFCreateMediaType(&type))) return 0;
-    IMFMediaType_SetGUID(type, &MF_MT_MAJOR_TYPE, &MFMediaType_Audio);
-    IMFMediaType_SetGUID(type, &MF_MT_SUBTYPE, &MFAudioFormat_Float);
-    if (FAILED(IMFSourceReader_SetCurrentMediaType(in, AUDIO, 0, type))) {      // not every decoder can do that
-        IMFMediaType_SetGUID(type, &MF_MT_SUBTYPE, &MFAudioFormat_PCM);
-        if (FAILED(IMFSourceReader_SetCurrentMediaType(in, AUDIO, 0, type))) return 0;
-    }
-    IMFMediaType_Release(type);
-    UINT32 rate = 0, ch = 0, bits = 0;
-    GUID kind;
-    if (FAILED(IMFSourceReader_GetCurrentMediaType(in, AUDIO, &type))) return 0;
-    IMFMediaType_GetUINT32(type, &MF_MT_AUDIO_SAMPLES_PER_SECOND, &rate);
-    IMFMediaType_GetUINT32(type, &MF_MT_AUDIO_NUM_CHANNELS, &ch);
-    IMFMediaType_GetUINT32(type, &MF_MT_AUDIO_BITS_PER_SAMPLE, &bits);
-    IMFMediaType_GetGUID(type, &MF_MT_SUBTYPE, &kind);
-    IMFMediaType_Release(type);
-    int real = kind.Data1 == 3, size = (int)bits / 8;                   // 3 = float, 1 = whole numbers
-    if (!rate || !ch || size < 2 || size > 4 || (real && size != 4)) return 0;
-
-    float *all = VirtualAlloc(0, ROOM, MEM_RESERVE, PAGE_READWRITE), *out = all;
-    for (;;) {
-        DWORD flags = 0, bytes = 0;
-        IMFSample *sample = 0;
-        IMFMediaBuffer *buffer = 0;
-        BYTE *p;
-        if (FAILED(IMFSourceReader_ReadSample(in, AUDIO, 0, 0, &flags, 0, &sample))) break;
-        if (sample && SUCCEEDED(IMFSample_ConvertToContiguousBuffer(sample, &buffer)) && SUCCEEDED(IMFMediaBuffer_Lock(buffer, &p, 0, &bytes))) {
-            size_t n = bytes / (ch * (unsigned)size);
-            if ((size_t)(out + n * 2 - all) * 4 > ROOM || !VirtualAlloc(out, n * 8 + 1, MEM_COMMIT, PAGE_READWRITE)) flags = MF_SOURCE_READERF_ENDOFSTREAM, n = 0;
-            for (; n; n--, p += ch * (unsigned)size, out += 2)
-                for (int side = 0; side < 2; side++) {                  // one channel goes to both sides, of more than two only the front ones play
-                    BYTE *s = p + (side && ch > 1 ? size : 0);
-                    out[side] = real ? *(float *)s : size == 2 ? *(short *)s / 32768.f : (float)(size == 3 ? (int)(*(unsigned short *)s | (unsigned)s[2] << 16) << 8 : *(int *)s) / 2147483648.f;
-                }
-            IMFMediaBuffer_Unlock(buffer);
-        }
-        if (buffer) IMFMediaBuffer_Release(buffer);
-        if (sample) IMFSample_Release(sample);
-        if (flags & (MF_SOURCE_READERF_ENDOFSTREAM | MF_SOURCE_READERF_ERROR | MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED)) break;
-    }
-    IMFSourceReader_Release(in);
-    *samples = all;
-    *frames = (size_t)(out - all) / 2;
-    return *frames > rate ? (int)rate : 0;                              // shorter than a second is no song
+void *file_load(const char *path, size_t *bytes) {
+    LARGE_INTEGER size;
+    DWORD n;
+    char *all = 0;
+    HANDLE f = CreateFileW(wide(path), GENERIC_READ, FILE_SHARE_READ, 0, OPEN_EXISTING, 0, 0);
+    if (f == INVALID_HANDLE_VALUE) return 0;
+    if (GetFileSizeEx(f, &size) && size.QuadPart < 0x7fffff00 && (all = take((size_t)size.QuadPart + DECODE_PAD))
+        && (!ReadFile(f, all, (DWORD)size.QuadPart, &n, 0) || n != (DWORD)size.QuadPart)) { give(all); all = 0; }
+    CloseHandle(f);
+    *bytes = (size_t)size.QuadPart;
+    return all;
 }
 
+static int card_rate;                                                   // what the sound card runs at, 0 = not known yet
 static float *song[2];                                                  // this one and the one before
 int song_load(const char *path) {
-    float *s;
-    size_t frames;
-    int rate = decode(path, &s, &frames);
-    if (!rate) return 0;
-    song_analyse(s, (long)frames, rate);
+    float *s = 0;
+    long frames;
+    size_t bytes;
+    int rate = 0, to;
+    void *file = file_load(path, &bytes);
+    int ok = file && decode(file, bytes, &s, &frames, &rate) && frames > rate;      // shorter than a second is no song
+    give(file);
+    if (ok && (to = card_rate) && to != rate) {                         // then Windows has nothing left to convert
+        float *same = resample(s, &frames, rate, to);
+        if (same) { give(s); s = same; rate = to; }
+    }
+    if (!ok) { give(s); return 0; }
+    song_analyse(s, frames, rate);
     song[1] = song[0];
     song[0] = s;
     return rate;
@@ -160,8 +121,8 @@ static void load(void *path) {
     int rate = song_load(path);
     if (rate) {
         song_rate = rate; paused = 0; clock_set(0, 0); sound_order++;
-        if (song[1]) { Sleep(500); VirtualFree(song[1], 0, MEM_RELEASE); song[1] = 0; }     // the sound thread may just be reading it
-    } else MessageBoxW(window, L"Windows could not read this file as music.", L"artscii", MB_ICONINFORMATION);
+        if (song[1]) { Sleep(500); give(song[1]); song[1] = 0; }     // the sound thread may just be reading it
+    } else MessageBoxA(window, NO_SONG, "artscii", MB_ICONINFORMATION);
     loading = 0;
 }
 static void load_soon(char *path) { if (!InterlockedExchange(&loading, 1)) sys_thread(load, path); }
@@ -192,6 +153,8 @@ static int sound_open(void) {
     IMMDevice_GetId(d, &card_id);
     IMMDevice_Activate(d, &IID_IAudioClient, CLSCTX_ALL, 0, (void **)&card);
     DROP(d);
+    WAVEFORMATEX *mix = 0;
+    if (card && SUCCEEDED(IAudioClient_GetMixFormat(card, &mix))) { card_rate = (int)mix->nSamplesPerSec; CoTaskMemFree(mix); }
     if (card && SUCCEEDED(IAudioClient_Initialize(card, AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, 5000000, 0, &f, 0))
         && SUCCEEDED(IAudioClient_GetBufferSize(card, &card_frames))
         && SUCCEEDED(IAudioClient_GetService(card, &IID_IAudioRenderClient, (void **)&writer))
@@ -488,7 +451,7 @@ static void show_window(void) {
 // ---- start ------------------------------------------------------------------------------------------------------
 static int good_processor(void) {
     unsigned a, b, c, d, saved, high;
-    if (!__get_cpuid_count(7, 0, &a, &b, &c, &d) || !(b & bit_AVX2)) return 0;
+    if (!__get_cpuid_count(7, 0, &a, &b, &c, &d) || !(b & bit_AVX2) || !(b & bit_BMI2)) return 0;
     if (!__get_cpuid(1, &a, &b, &c, &d) || !(c & bit_FMA) || !(c & bit_OSXSAVE)) return 0;
     __asm__("xgetbv" : "=a"(saved), "=d"(high) : "c"(0));               // does Windows save the wide registers?
     return (saved & 6) == 6;
