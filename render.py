@@ -7,7 +7,7 @@
     python render.py film <film> out.mp4               one film, with a file name of your own
     python render.py test <film>                       two seconds of a film, and how long the whole film would take
 
-    --cores 4            so many pictures at a time (picture, film, test; without it: as many as the computer can take)
+    --cores 4            film, test: so many pictures at a time; without it: as many as the computer can take
     --part 10-14         film: only from second 10 to second 14
     --name "Ada"         the name in a Christmas greeting
     --out folder         picture: where the pictures go
@@ -675,11 +675,15 @@ def main():
     if q.do == "picture":
         if len(q.words) < 2:
             raise Missing("Which picture? For example:  python render.py picture " + q.words[0] + " 100 12.5s")
-        picture(named(chosen(q.words[:1])[0], q.name), q.words[1:], q.out, q.like, q.pair)
-        return 0
-    fs = [named(f, q.name) for f in chosen(q.words)]
-    if q.name and not any(f["options"] for f in fs):
+        fs = chosen(q.words[:1])
+    else:
+        fs = chosen(q.words)
+    if q.name and not any(f["name_option"] for f in fs):
         raise Missing("--name is only for the films christmas_greeting_...")
+    fs = [named(f, q.name) for f in fs]
+    if q.do == "picture":
+        picture(fs[0], q.words[1:], q.out, q.like, q.pair)
+        return 0
     if to and len(fs) > 1:
         raise Missing("One file name, but several films.")
     if q.do == "test":
@@ -700,6 +704,11 @@ if __name__ == "__main__":
         sys.exit(main())
     except Missing as e:
         print(e, file=sys.stderr)
+        sys.exit(1)
+    except ModuleNotFoundError as e:
+        if e.name not in ("numpy", "numba", "llvmlite", "PIL", "fontTools"):
+            raise
+        print(f"The Python package {e.name} is missing. Either the environment is not switched on (README.md, Install), or this was not run yet:\n   python -m pip install -r requirements.txt", file=sys.stderr)
         sys.exit(1)
     except KeyboardInterrupt:
         sys.exit(130)

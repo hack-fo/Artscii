@@ -18,7 +18,10 @@ import json
 import math
 import os
 import shutil
+import subprocess
 import sys
+import warnings
+from functools import lru_cache
 from pathlib import Path
 
 ENGINE = Path(__file__).resolve().parent
@@ -45,16 +48,20 @@ def song(name):
                   "   songs/README.md says which song it is and where it has to begin. The songs are not part of this repository.")
 
 
+@lru_cache(None)
 def ffmpeg():
-    """The program that reads the songs and writes the films."""
-    exe = os.environ.get("FFMPEG") or shutil.which("ffmpeg")
-    if exe:
+    """The program that reads the songs and writes the films: the one FFMPEG names, the one that is installed, or the one of the package imageio-ffmpeg."""
+    named = os.environ.get("FFMPEG")
+    if named and not shutil.which(named):
+        raise Missing(f"FFMPEG says that ffmpeg is here, but it is not:\n   {named}")
+    exe = named or shutil.which("ffmpeg")
+    if exe and b"libx264" in subprocess.run([exe, "-hide_banner", "-encoders"], capture_output=True, stdin=subprocess.DEVNULL).stdout:
         return exe
     try:
         import imageio_ffmpeg
         return imageio_ffmpeg.get_ffmpeg_exe()
     except (ImportError, RuntimeError):
-        raise Missing("The program ffmpeg was not found. The simplest way to get it is\n   python -m pip install imageio-ffmpeg\n"
+        raise Missing(("The program ffmpeg was not found." if not exe else f"This ffmpeg cannot write the films, it was made without libx264:\n   {exe}\n  ") + " The simplest way to get one is\n   python -m pip install imageio-ffmpeg==0.8.2\n"
                       "   It can also be installed for the whole computer (Linux: sudo apt install ffmpeg, macOS: brew install ffmpeg, Windows: winget install Gyan.FFmpeg).") from None
 
 
@@ -96,6 +103,7 @@ class Clip:
 
     def __init__(self, f):
         from xmas import looks, show
+        warnings.filterwarnings("ignore", "invalid value", RuntimeWarning, r"xmas\.figs")   # rings that are behind the camera already: they fall out by themselves
         file, function = f["code"].split(":")
         code = importlib.import_module("xmas." + file)
         look = getattr(looks, f["look"], None) or getattr(code, f["look"])

@@ -100,6 +100,11 @@ class Clip:
         """Keep the page that frame i's loose letters fell from, set in type twice the size.
 
         Always reached the same way, so clips drawn in pieces agree on where every letter lies."""
+        turn = self.stage.turn
+        self._let_go(i)
+        self.stage.turn = turn                          # what was drawn in between does not change whose turn it is
+
+    def _let_go(self, i):
         ex = self.score.controls(i)[1]
         for k, *_ in ex.get("photos", ()):
             if k not in self.album:
