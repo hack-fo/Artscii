@@ -27,8 +27,10 @@ if /i "%~1"=="full" (
 
 rem Is Visual Studio's linker there? If not: lld-link.
 set VS=
-set "VSWHERE=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
-if exist "%VSWHERE%" for /f "delims=" %%i in ('""%VSWHERE%" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath"') do set "VS=%%i"
+pushd "%ProgramFiles(x86)%\Microsoft Visual Studio\Installer" 2>nul && (
+    for /f "delims=" %%i in ('.\vswhere.exe -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath 2^>nul') do set "VS=%%i"
+    popd
+)
 if defined VS (
     dotnet publish -r win-x64
     goto done
