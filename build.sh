@@ -1,0 +1,59 @@
+#!/bin/sh
+# Builds artscii.exe (Windows) and artscii (Linux):   ./build.sh win | linux | all
+# Needs nasm and x86_64-w64-mingw32-gcc (packages nasm and gcc-mingw-w64-x86-64) for Windows, nasm and gcc for Linux.
+# On Windows itself: build.bat.
+#   NOASM=1   letters.c, the same loops in plain C, instead of letters.asm
+#   OUT=dir   somewhere else than build/      DEFS=... EXTRA=...  more switches and files, for tests
+set -e
+cd "$(dirname "$0")"
+WHAT=${1:-all}
+OUT=${OUT:-build}
+CC_WIN=${CC_WIN:-x86_64-w64-mingw32-gcc}
+CC_LINUX=${CC_LINUX:-gcc}
+
+FAST="-O2 -mavx2 -mfma -ffast-math"     # pictures: may use everything the processor has
+SURE="-O2 -ffp-contract=off"            # music: the same bits on every machine
+PLAIN="-Os"                             # window and start: must run, and say politely what is missing, on any 64-bit processor
+BOTH="-std=gnu11 -Wall -Wextra -Isrc -ffunction-sections -fno-asynchronous-unwind-tables -fno-unwind-tables -fno-ident -fno-stack-protector"
+
+compile() { # system, nasm format, then the compiler with its own switches
+    sys=$1; fmt=$2; shift 2
+    mkdir -p "$OUT/$sys"
+    objs=
+    for f in src/*.c src/*.asm $EXTRA; do
+        case $f in
+            src/platform_$sys.c) ;;
+            src/platform_*|'src/*'*) continue;;
+            *.asm) if [ -n "$NOASM" ] && [ -f "${f%.asm}.c" ]; then continue; fi;;
+            *.c)   if [ -z "$NOASM" ] && [ -f "${f%.c}.asm" ]; then continue; fi;;
+        esac
+        o=$OUT/$sys/$(basename "$f").o
+        objs="$objs $o"
+        case $f in
+            *.asm) nasm -f $fmt -Isrc/ -o "$o" "$f"; continue;;
+            src/platform_*|src/main.c|src/rt.c) speed=$PLAIN;;
+            src/music*|src/song*) speed=$SURE;;
+            *) speed=$FAST;;
+        esac
+        "$@" $BOTH $speed $DEFS -c -o "$o" "$f"
+    done
+}
+
+if [ $WHAT != win ]; then
+    compile linux elf64 "$CC_LINUX"
+    "$CC_LINUX" -o "$OUT/artscii" $objs -Wl,--gc-sections,-z,noseparate-code -s -pthread -ldl
+    ls -l "$OUT/artscii"
+fi
+
+if [ $WHAT != linux ]; then
+    # GCC for Windows does not align the stack for 32-byte vectors. With the last switch the assembler writes the
+    # unaligned form of those instructions, which is just as fast wherever the data happens to be aligned.
+    compile win win64 "$CC_WIN" -ffreestanding -mno-stack-arg-probe -Wa,-muse-unaligned-vector-move
+    if [ -f src/artscii.rc ]; then
+        ${WINDRES:-${CC_WIN%gcc}windres} -Isrc -o "$OUT/win/artscii.rc.o" src/artscii.rc
+        objs="$objs $OUT/win/artscii.rc.o"
+    fi
+    "$CC_WIN" -o "$OUT/artscii.exe" $objs -nostdlib -Wl,-e,start,--subsystem,windows:10.0,--gc-sections,--build-id=none,--no-insert-timestamp -s \
+        -lkernel32 -luser32 -lgdi32 -lshell32 -lole32 -ld3d11 -ldwmapi -lsynchronization -lgcc
+    ls -l "$OUT/artscii.exe"
+fi

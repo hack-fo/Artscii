@@ -1,0 +1,273 @@
+// platform_linux.c - the second system: an X11 window and ALSA sound, both looked for only when they are needed.
+// Without them (a server, a container) the test switches --shot, --bench and --wav still work.
+#define _GNU_SOURCE
+#include "app.h"
+#include "song.h"
+#include <dlfcn.h>
+#include <fcntl.h>
+#include <linux/futex.h>
+#include <pthread.h>
+#include <sched.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <sys/shm.h>
+#include <sys/syscall.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
+
+// ---- memory, time, threads --------------------------------------------------------------------------------------
+// Two pieces of address space, far larger than needed; real memory only comes with the first write.
+#define ROOM ((size_t)4 << 30)
+static struct { char *base; size_t used; } part[2];
+static int where;
+
+void *mem(size_t bytes) {
+    if (!part[where].base) {
+        part[where].base = mmap(0, ROOM, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+        if (part[where].base == MAP_FAILED) { say("Not enough memory.\n"); _exit(1); }
+    }
+    void *p = part[where].base + part[where].used;
+    part[where].used += (bytes + 63) & ~(size_t)63;
+    if (part[where].used > ROOM) { say("Not enough memory.\n"); _exit(1); }
+    return p;
+}
+void mem_part(int p) {
+    where = p;
+    if (p && part[p].used) { madvise(part[p].base, part[p].used, MADV_DONTNEED); part[p].used = 0; }
+}
+
+double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec + t.tv_nsec * 1e-9; }
+int cores(void) { cpu_set_t s; return sched_getaffinity(0, sizeof s, &s) ? 1 : CPU_COUNT(&s); }
+
+void sys_sleep_on(volatile int *p, int seen) { syscall(SYS_futex, p, FUTEX_WAIT_PRIVATE, seen, 0, 0, 0); }
+void sys_wake(volatile int *p) { syscall(SYS_futex, p, FUTEX_WAKE_PRIVATE, 1 << 30, 0, 0, 0); }
+
+struct start { void (*fn)(void *); void *arg; };
+static void *begin(void *p) { struct start s = *(struct start *)p; free(p); s.fn(s.arg); return 0; }
+void sys_thread(void (*fn)(void *), void *arg) {
+    pthread_t t;
+    struct start *s = malloc(sizeof *s);
+    s->fn = fn; s->arg = arg;
+    if (!pthread_create(&t, 0, begin, s)) pthread_detach(t);
+}
+static void nap(double s) { if (s > 0) { struct timespec t = { (time_t)s, (long)((s - (time_t)s) * 1e9) }; nanosleep(&t, 0); } }
+
+// ---- files ------------------------------------------------------------------------------------------------------
+void say(const char *text) { if (write(1, text, strlen(text)) < 0) return; }
+
+int file_save(const char *path, const void *data, size_t bytes) {
+    int f = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    const char *p = data;
+    while (f >= 0 && bytes) { ssize_t n = write(f, p, bytes); if (n <= 0) break; p += n; bytes -= (size_t)n; }
+    if (f >= 0) close(f);
+    if (f < 0 || bytes) { say("Could not write the file.\n"); return 0; }
+    return 1;
+}
+
+// Linux has no decoder of its own that is always there, so ffmpeg does it if it is installed.
+int song_load(const char *path) {
+    static float *old;
+    int p[2], state = 1;
+    if (pipe(p)) return 0;
+    pid_t child = fork();
+    if (!child) {
+        dup2(p[1], 1); close(p[0]); close(p[1]);
+        execlp("ffmpeg", "ffmpeg", "-v", "quiet", "-nostdin", "-i", path, "-vn", "-f", "f32le", "-ac", "2", "-ar", "48000", "-", (char *)0);
+        _exit(1);
+    }
+    close(p[1]);
+    size_t size = 1 << 24, n = 0;
+    char *all = malloc(size);
+    for (ssize_t got; all && (got = read(p[0], all + n, size - n)) > 0; )
+        if ((n += (size_t)got) == size) all = realloc(all, size *= 2);
+    close(p[0]);
+    waitpid(child, &state, 0);
+    if (!all || n < 48000 * 8) { free(all); return 0; }
+    song_analyse((float *)all, (long)(n / 8), 48000);
+    free(old);
+    old = (float *)all;
+    return 48000;
+}
+
+// ---- sound ------------------------------------------------------------------------------------------------------
+static struct {
+    int  (*open)(void **, const char *, int, int), (*close)(void *), (*drop)(void *), (*prepare)(void *);
+    int  (*set_params)(void *, int, int, unsigned, unsigned, int, unsigned), (*delay)(void *, long *), (*recover)(void *, int, int);
+    long (*writei)(void *, const void *, unsigned long);
+} pcm;
+
+static void *sound_open(void) {
+    static const char *const names[] = { "snd_pcm_open", "snd_pcm_close", "snd_pcm_drop", "snd_pcm_prepare", "snd_pcm_set_params", "snd_pcm_delay", "snd_pcm_recover", "snd_pcm_writei" };
+    static void *lib;
+    void *card = 0;
+    if (want_mute) return 0;
+    if (!lib) {
+        if (!(lib = dlopen("libasound.so.2", RTLD_NOW))) return 0;
+        for (int i = 0; i < 8; i++) if (!(((void **)&pcm)[i] = dlsym(lib, names[i]))) { want_mute = 1; return 0; }
+    }
+    if (pcm.open(&card, "default", 0, 0) < 0) return 0;
+    // 14 = 32-bit float, 3 = left right left right; a quarter of a second ahead
+    if (pcm.set_params(card, 14, 3, 2, (unsigned)song_rate, 1, 250000) < 0) { pcm.close(card); return 0; }
+    return card;
+}
+
+static void sound(void *unused) {
+    static float block[480 * 2];
+    (void)unused;
+    while (!quit) {
+        void *card = sound_open();
+        int seen = sound_order - 1, rate = song_rate;
+        long at = 0, late;
+        double until = now() + 2;
+        while (!quit && rate == song_rate) {
+            if (seen != sound_order) {
+                seen = sound_order;
+                double t = clock_at(now());
+                at = (long)(t * rate);
+                if (card) { pcm.drop(card); pcm.prepare(card); }
+                clock_set(t, !paused);
+            }
+            if (!card && now() > until) break;                          // no sound card: look again every two seconds
+            if (!card || paused) { nap(.01); continue; }
+            music_render(block, at, 480);
+            long n = pcm.writei(card, block, 480);                      // waits until there is room
+            if (n < 0) { if (pcm.recover(card, (int)n, 1) < 0) break; continue; }
+            at += n;
+            if (pcm.delay(card, &late) >= 0) clock_heard((double)(at - late) / rate, now());
+        }
+        if (card) { pcm.drop(card); pcm.close(card); }
+    }
+}
+
+// ---- window -----------------------------------------------------------------------------------------------------
+#if __has_include(<X11/Xlib.h>) && __has_include(<X11/extensions/XShm.h>)
+#include <X11/Xlib.h>
+#include <X11/Xutil.h>
+#include <X11/extensions/XShm.h>
+#include <X11/keysym.h>
+
+// every function under its own name, but taken from the library at run time
+#define X_FUNCTIONS(F) F(XOpenDisplay) F(XCreateSimpleWindow) F(XSelectInput) F(XMapRaised) F(XPending) F(XNextEvent) F(XInternAtom) \
+    F(XSetWMProtocols) F(XChangeProperty) F(XSendEvent) F(XLookupKeysym) F(XCreateGC) F(XStoreName) F(XMoveResizeWindow) F(XSync) \
+    F(XCreateImage) F(XPutImage)
+#define E_FUNCTIONS(F) F(XShmQueryExtension) F(XShmCreateImage) F(XShmAttach) F(XShmDetach) F(XShmPutImage)
+#define DECLARE(f) static __typeof__(f) *p_##f;
+#define LOAD(f) ok &= !!(p_##f = (__typeof__(p_##f))dlsym(lib, #f));
+X_FUNCTIONS(DECLARE) E_FUNCTIONS(DECLARE)
+
+static Display *dpy;
+static Window win;
+static GC gc;
+static XImage *image;
+static XShmSegmentInfo shm = { .shmid = -1 };
+static int use_shm;
+
+static int x_load(void) {
+    int ok = 1;
+    void *lib = dlopen("libX11.so.6", RTLD_NOW);
+    if (!lib) return 0;
+    X_FUNCTIONS(LOAD)
+    if (!ok || !(dpy = p_XOpenDisplay(0))) return 0;
+    lib = dlopen("libXext.so.6", RTLD_NOW);                             // shared memory: only with a screen on this machine
+    if (lib && DisplayString(dpy)[0] == ':') { E_FUNCTIONS(LOAD) use_shm = ok && p_XShmQueryExtension(dpy); }
+    return 1;
+}
+
+static void x_size(int w, int h) {
+    Visual *v = DefaultVisual(dpy, DefaultScreen(dpy));
+    int depth = DefaultDepth(dpy, DefaultScreen(dpy));
+    if (image && shm.shmid >= 0) { p_XShmDetach(dpy, &shm); p_XSync(dpy, 0); shmdt(shm.shmaddr); }
+    else if (image) free(image->data);
+    shm.shmid = -1;
+    image = 0;
+    if (use_shm && (image = p_XShmCreateImage(dpy, v, (unsigned)depth, ZPixmap, 0, &shm, (unsigned)w, (unsigned)h))) {
+        shm.shmid = shmget(IPC_PRIVATE, (size_t)image->bytes_per_line * h, IPC_CREAT | 0600);
+        shm.shmaddr = image->data = shmat(shm.shmid, 0, 0);
+        p_XShmAttach(dpy, &shm);
+        p_XSync(dpy, 0);
+        shmctl(shm.shmid, IPC_RMID, 0);                                 // disappears with the last user
+    } else image = p_XCreateImage(dpy, v, (unsigned)depth, ZPixmap, 0, malloc((size_t)w * h * 4), (unsigned)w, (unsigned)h, 32, 0);
+    show_size(w, h);
+}
+
+static void x_full(int on) {
+    Window root = DefaultRootWindow(dpy);
+    Screen *s = DefaultScreenOfDisplay(dpy);
+    XEvent e = { .xclient = { .type = ClientMessage, .window = win, .format = 32, .message_type = p_XInternAtom(dpy, "_NET_WM_STATE", 0) } };
+    e.xclient.data.l[0] = on;
+    e.xclient.data.l[1] = (long)p_XInternAtom(dpy, "_NET_WM_STATE_FULLSCREEN", 0);
+    p_XSendEvent(dpy, root, 0, SubstructureNotifyMask | SubstructureRedirectMask, &e);
+    int h = s->height * 4 / 5;                                          // the window: 9 to 16, like a phone
+    if (on) p_XMoveResizeWindow(dpy, win, 0, 0, (unsigned)s->width, (unsigned)s->height);
+    else p_XMoveResizeWindow(dpy, win, (s->width - h * 9 / 16) / 2, s->height / 10, (unsigned)(h * 9 / 16), (unsigned)h);
+}
+
+static int window(void) {
+    if (!x_load()) return 0;
+    Screen *s = DefaultScreenOfDisplay(dpy);
+    int w = s->width, h = s->height, full = !want_window, dirty = 1, have_w = 0, have_h = 0;
+    win = p_XCreateSimpleWindow(dpy, s->root, 0, 0, (unsigned)w, (unsigned)h, 0, 0, 0);
+    p_XSelectInput(dpy, win, KeyPressMask | StructureNotifyMask | ExposureMask);
+    Atom gone = p_XInternAtom(dpy, "WM_DELETE_WINDOW", 0), fs = p_XInternAtom(dpy, "_NET_WM_STATE_FULLSCREEN", 0);
+    p_XSetWMProtocols(dpy, win, &gone, 1);
+    if (full) p_XChangeProperty(dpy, win, p_XInternAtom(dpy, "_NET_WM_STATE", 0), 4, 32, PropModeReplace, (unsigned char *)&fs, 1);
+    p_XStoreName(dpy, win, "artscii");
+    gc = p_XCreateGC(dpy, win, 0, 0);
+    p_XMapRaised(dpy, win);
+    x_full(full);
+    show_init();
+    sys_thread(sound, 0);
+    // X11 has no simple way to ask for the refresh of the screen, so: 60 a second by the clock
+    double period = 1 / 60., next = now();
+    while (!quit) {
+        while (p_XPending(dpy)) {
+            XEvent e;
+            p_XNextEvent(dpy, &e);
+            if (e.type == ConfigureNotify) { w = e.xconfigure.width; h = e.xconfigure.height; }
+            if (e.type == ClientMessage && (Atom)e.xclient.data.l[0] == gone) quit = 1;
+            if (e.type != KeyPress) { dirty = 1; continue; }
+            KeySym k = p_XLookupKeysym(&e.xkey, 0);
+            if (k == XK_Escape) quit = 1;
+            if (k == XK_w) x_full(full ^= 1);
+            if (k == XK_f || k == XK_space) show_key(k == XK_f ? 'F' : ' ');
+            if (k == XK_Left || k == XK_Right) show_key(k == XK_Left ? '<' : '>');
+            dirty = 1;
+        }
+        if (paused && !dirty) { nap(.02); next = now(); continue; }
+        dirty = 0;
+        if (w != have_w || h != have_h) x_size(have_w = w, have_h = h);
+        double t = now();
+        if (t < next) { nap(next - t); t = now(); }
+        next = t - next > .1 ? t : next + period;
+        show_draw(clock_at(show_pace(t, period)), (uint32_t *)image->data, image->bytes_per_line / 4);
+        if (shm.shmid >= 0) p_XShmPutImage(dpy, win, gc, image, 0, 0, 0, 0, (unsigned)w, (unsigned)h, 0);
+        else p_XPutImage(dpy, win, gc, image, 0, 0, 0, 0, (unsigned)w, (unsigned)h);
+        p_XSync(dpy, 0);
+    }
+    return 1;
+}
+#else
+static int window(void) { return 0; }
+#endif
+
+static void load(void *unused) {                                          // the show goes on with its own music meanwhile
+    (void)unused;
+    int r = song_load(own_song);
+    if (!r) { say("Could not read this file as music.\n"); return; }
+    song_rate = r;
+    clock_set(0, 0);
+    sound_order++;
+}
+
+int main(int argc, char **argv) {
+    if (!__builtin_cpu_supports("avx2") || !__builtin_cpu_supports("fma")) { say("This demo needs a processor with AVX2.\n"); return 1; }
+    int code = app_main(argc, argv);
+    if (code >= 0) _exit(code);                                         // the threads end with the program
+    music_init(song_rate);
+    if (own_song) sys_thread(load, 0);
+    if (!window()) { say("No window here (it needs X11). --shot, --bench and --wav work without one.\n"); return 1; }
+    nap(.05);                                                           // let the sound card fall silent
+    _exit(0);
+}

@@ -1,0 +1,340 @@
+// main.c - the show: which scene when, the clock of the music, the picture rate in the corner, the test switches.
+// Knows nothing about Windows or Linux; those are platform_win.c and platform_linux.c.
+#include "app.h"
+#include <immintrin.h>
+
+int hud, want_window, want_gdi, want_mute, threads, song_rate = 48000;
+volatile int quit, paused, sound_order;
+char *own_song;
+static int width, height;
+
+static double floor_(double x) { double n = (double)(long long)x; return n > x ? n - 1 : n; }
+static double wrap(double x, double len) { return len > 0 ? x - floor_(x / len) * len : x; }
+static double abs_(double x) { return x < 0 ? -x : x; }
+
+// ---- small text -------------------------------------------------------------------------------------------------
+static char *put(char *p, const char *s) { while (*s) *p++ = *s++; *p = 0; return p; }
+
+static char *num(char *p, double v, int digits, int decimals) {     // right-aligned to `digits` before the point
+    char t[24];
+    int n = 0, unit = decimals == 2 ? 100 : decimals ? 10 : 1;
+    if (v < 0) v = 0;
+    if (v > 1e8) v = 1e8;
+    unsigned u = (unsigned)(v * unit + .5);
+    for (int d = decimals; d > 0; d--) { t[n++] = '0' + u % 10; u /= 10; }
+    if (decimals) t[n++] = '.';
+    int point = n;
+    do { t[n++] = '0' + u % 10; u /= 10; } while (u);
+    while (n - point < digits) t[n++] = ' ';
+    while (n) *p++ = t[--n];
+    *p = 0;
+    return p;
+}
+
+static int same(const char *a, const char *b) { while (*a && *a == *b) a++, b++; return *a == *b; }
+
+static double number(const char **s) {
+    double v = 0, unit = 1;
+    int point = 0;
+    for (const char *p = *s; ; p++) {
+        if (*p == '.' && !point) { point = 1; continue; }
+        if (*p < '0' || *p > '9') { *s = p; return v; }
+        if (point) v += (*p - '0') * (unit *= .1); else v = v * 10 + *p - '0';
+    }
+}
+
+// ---- which scene ------------------------------------------------------------------------------------------------
+static const Scene *scene_at(double bar, float *k, int *index, double *start) {
+    double all = 0, at = 0;
+    for (int i = 0; i < scene_count; i++) all += scene_list[i]->bars;
+    double x = wrap(bar, all);
+    int i = 0;
+    while (i < scene_count - 1 && x >= at + scene_list[i]->bars) at += scene_list[i++]->bars;
+    *k = (float)((x - at) / scene_list[i]->bars);
+    *index = i;
+    *start = bar - (x - at);
+    return scene_list[i];
+}
+
+static double bar_at(double t) { Beat b; music_at(t, &b); return b.bar; }
+
+static double time_of(double bar) {                                     // the bars only ever grow: halve until found
+    double a = 0, b = music_length();
+    while (b - a > 1e-4) { double m = (a + b) / 2; if (bar_at(m) < bar) a = m; else b = m; }
+    return b;
+}
+
+static double jump(double t, int by) {                                  // where the scene before or after this one starts
+    float k; int i; double start, len = music_length();
+    t = wrap(t, len);
+    const Scene *s = scene_at(bar_at(t), &k, &i, &start);
+    if (by > 0) start += s->bars;
+    else if (k * s->bars < 1) scene_at(start - .5, &k, &i, &start);     // right after the start: the one before
+    if (start < 0) scene_at(bar_at(len - .01), &k, &i, &start);
+    return start >= bar_at(len - .01) ? 0 : time_of(start);
+}
+
+// ---- clock ------------------------------------------------------------------------------------------------------
+// song second = shift + now(). Every report of the sound card moves `shift` a little; only a real jump is taken at once.
+// Written by the sound thread, read by the drawing thread; a double is written in one piece on this processor.
+static volatile double shift, frozen;
+static volatile int running;
+
+void clock_set(double song, int run) { frozen = song; shift = song - now(); running = run; }
+void clock_heard(double song, double when) {
+    double off = song - when - shift;
+    shift += abs_(off) > .06 ? off : off * .015;
+}
+double clock_at(double when) { return running ? shift + when : frozen; }
+
+void show_key(int key) {
+    double t = clock_at(now());
+    if (key == 'F') { hud ^= 1; return; }
+    if (key == ' ') paused ^= 1;
+    if (key == '<') t = jump(t, -1);
+    if (key == '>') t = jump(t, 1);
+    clock_set(t, 0);                                                    // the sound thread lets it run again
+    sound_order++;
+}
+
+// ---- pace -------------------------------------------------------------------------------------------------------
+// The screen shows pictures at an even beat, but the thread that draws wakes up a little early or late. Moving the
+// scene by the time of waking up would show as trembling, so the time of a picture advances in whole refreshes and is
+// only pulled gently towards the real clock.
+#define KEEP 256
+static float gap[KEEP], draw[KEEP];             // seconds between the last pictures, milliseconds to compute them
+static int pictures;
+
+double show_pace(double woke, double period) {
+    static double last, shown, doubt;
+    double passed = woke - last;
+    last = woke;
+    if (passed > .5) passed = period;                                   // the very first one, or it was paused
+    gap[pictures % KEEP] = (float)passed;
+    double steps = floor_(passed / period + .5);
+    // does this screen really work in whole refreshes? One with a variable rate, or none at all, does not
+    doubt += (abs_(passed / period - steps) - doubt) * .05;
+    if (doubt > .2) return shown = woke;
+    shown += (steps < 1 ? 1 : steps) * period;
+    double off = woke - shown;
+    return shown = abs_(off) > 1.5 * period ? woke : shown + off * .08;
+}
+
+// If the processor cannot fill every refresh of a very fast screen, every second one evenly looks smoother than
+// a mixture of both.
+int show_every(double period) {
+    static int every = 1, calm;
+    static float usual;
+    float ms = draw[(pictures + KEEP - 1) % KEEP], full = (float)(period * 1000);
+    usual += (ms - usual) * .05f;
+    if (usual > full * every * .95f) { if (every < 4) every++; calm = 0; }
+    else if (every > 1 && usual < full * (every - 1) * .8f) { if (++calm > 200) { every--; calm = 0; } }
+    else calm = 0;
+    return every;
+}
+
+// ---- picture rate -----------------------------------------------------------------------------------------------
+// Letters of 3 x 5 dots, 15 bits each: digits, A to Z, point.
+static const uint16_t dots[37] = {
+    0x7b6f, 0x2c97, 0x73e7, 0x72cf, 0x5bc9, 0x79cf, 0x79ef, 0x7292, 0x7bef, 0x7bcf,
+    0x2bed, 0x6bae, 0x3923, 0x6b6e, 0x79a7, 0x79a4, 0x396b, 0x5bed, 0x7497, 0x126a, 0x5bad, 0x4927, 0x5fed,
+    0x6b6d, 0x2b6a, 0x6ba4, 0x2b73, 0x6bad, 0x388e, 0x7492, 0x5b6f, 0x5b6a, 0x5bfd, 0x5aad, 0x5a92, 0x72a7, 0x0002 };
+
+static void letters(uint32_t *bgra, int pitch, int line, const char *s) {
+    int dot = (width < height ? width : height) / 300, n = 0;
+    if (dot < 1) dot = 1;
+    while (s[n]) n++;
+    int wide = (n * 4 + 1) * dot;
+    if (wide > width || (line + 1) * 7 * dot > height) return;
+    for (int y = 0; y < 7 * dot; y++) {
+        uint32_t *row = bgra + (size_t)(line * 7 * dot + y) * pitch;
+        int v = y / dot - 1;
+        for (int x = 0; x < wide; x++) {
+            int u = x / dot - 1, c = u < 0 ? ' ' : s[u / 4], on = 0;
+            int g = c >= '0' && c <= '9' ? c - '0' : c >= 'A' && c <= 'Z' ? c - 'A' + 10 : c >= 'a' && c <= 'z' ? c - 'a' + 10 : c == '.' ? 36 : -1;
+            if (g >= 0 && u >= 0 && u % 4 < 3 && v >= 0 && v < 5) on = dots[g] >> (14 - v * 3 - u % 4) & 1;
+            row[x] = on ? 0xffffc0ff : 0xff000000;
+        }
+    }
+}
+
+static void rate_display(uint32_t *bgra, int pitch, const char *scene) {
+    // what stands there changes only four times a second, otherwise nobody can read it
+    static char text[3][64];
+    static double next;
+    double t = now(), sum = 0, worst = 0, ms = 0, most = 0;
+    if (t > next) {
+        next = t + .25;
+        int n = 0, have = pictures < KEEP ? pictures : KEEP;
+        for (; n < have && sum < 4; n++) {                              // the last four seconds
+            int i = (pictures - 1 - n) % KEEP;
+            sum += gap[i]; ms += draw[i];
+            if (gap[i] > worst) worst = gap[i];
+            if (draw[i] > most) most = draw[i];
+        }
+        if (!n || sum <= 0) return;
+        char *p = text[0];
+        p = put(p, "RATE "); p = num(p, 1 / gap[(pictures - 1) % KEEP], 3, 1);
+        p = put(p, "  AVERAGE ");  p = num(p, n / sum, 3, 1);
+        p = put(p, "  WORST ");    p = num(p, 1 / worst, 3, 1);
+        p = text[1];
+        p = put(p, "MS   "); p = num(p, draw[(pictures - 1) % KEEP], 3, 1);
+        p = put(p, "  AVERAGE ");  p = num(p, ms / n, 3, 1);
+        p = put(p, "  WORST ");    p = num(p, most, 3, 1);
+        p = put(text[2], scene);
+    }
+    for (int i = 0; i < 3; i++) if (text[i][0]) letters(bgra, pitch, i, text[i]);
+}
+
+// ---- drawing ----------------------------------------------------------------------------------------------------
+void show_init(void) {
+    for (int i = 0; i < scene_count; i++) if (scene_list[i]->init) scene_list[i]->init();
+}
+
+void show_size(int w, int h) {
+    mem_part(1);
+    engine_init(width = w, height = h);
+    mem_part(0);
+}
+
+static const Scene *picture(double t, uint32_t *bgra, int pitch) {
+    Beat b;
+    int i; double start;
+    music_at(wrap(t, music_length()), &b);
+    const Scene *s = scene_at(b.bar, &b.k, &i, &start);
+    engine_draw(&b, s, bgra, pitch);
+    return s;
+}
+
+void show_draw(double t, uint32_t *bgra, int pitch) {
+    double from = now();
+    const Scene *s = picture(t, bgra, pitch);
+    draw[pictures++ % KEEP] = (float)((now() - from) * 1000);
+    if (hud) rate_display(bgra, pitch, s->name);
+}
+
+// ---- test switches ----------------------------------------------------------------------------------------------
+static char report[8192];
+
+// --bench: every scene for the same time, as fast as it goes. "least" is the number to compare on a busy machine.
+static int bench(double seconds) {
+    uint32_t *bgra = mem((size_t)width * height * 4);
+    char *p = report;
+    double bar = 0;
+    p = num(p, width, 0, 0); p = put(p, " x "); p = num(p, height, 0, 0); p = put(p, ", "); p = num(p, threads, 0, 0);
+    p = put(p, " threads. Milliseconds for one picture:\n");
+    p = put(p, "                   least average   worst |  scene  choose     set | pictures/s\n");
+    double all_sum = 0; int all_n = 0; double all_worst = 0;
+    for (int i = 0; i < scene_count; bar += scene_list[i++]->bars) {
+        const char *name = scene_list[i]->name;
+        double sum = 0, least = 1e9, worst = 0, step[3] = { 0, 0, 0 };
+        double from = time_of(bar), secs = time_of(bar + scene_list[i]->bars) - from, until = now() + seconds / scene_count;
+        int n = 0;
+        for (double t = 0; now() < until || n < 8; n++) {
+            double q = now();
+            picture(from + t, bgra, width);
+            q = (now() - q) * 1000;
+            t += 1 / 60.;
+            if (t > secs - .02) t = 0;                                  // the scene is over: from its start again
+            if (n < 3) continue;                                        // the first ones fill the caches
+            sum += q;
+            if (q < least) least = q;
+            if (q > worst) worst = q;
+            for (int j = 0; j < 3; j++) step[j] += step_ms[j];
+        }
+        n -= 3;
+        char *line = p;
+        p = put(p, name);
+        while (p - line < 16) *p++ = ' ';
+        p = num(p, least, 5, 2); p = num(p, sum / n, 5, 2); p = num(p, worst, 5, 2);
+        p = put(p, " |");
+        for (int j = 0; j < 3; j++) p = num(p, step[j] / n, 5, 2);
+        p = put(p, " |"); p = num(p, 1000 * n / sum, 7, 1);
+        p = put(p, "\n");
+        all_sum += sum; all_n += n;
+        if (worst > all_worst) all_worst = worst;
+        if (p - report > 7800) break;
+    }
+    p = put(p, "all: average "); p = num(p, all_sum / all_n, 0, 2);
+    p = put(p, ", worst ");      p = num(p, all_worst, 0, 2);
+    p = put(p, ", ");            p = num(p, 1000 * all_n / all_sum, 0, 1);
+    put(p, " pictures a second\n");
+    say(report);
+    return 0;
+}
+
+static int shot(double t, const char *file) {
+    size_t bytes = (size_t)width * height * 4;
+    uint32_t *all = mem(bytes + 64), *bgra = all + 16;                  // the 54 bytes of the header end right before
+    // the engine may remember earlier pictures (glow, trails): run up to the moment
+    for (int i = 20; i >= 0; i--) picture(t - i / 60. < 0 ? 0 : t - i / 60., bgra, width);
+    unsigned char *h = (unsigned char *)bgra - 54;
+    uint32_t head[13] = { (uint32_t)bytes + 54, 0, 54, 40, (uint32_t)width, (uint32_t)-height, 1 | 32 << 16, 0, (uint32_t)bytes, 2835, 2835, 0, 0 };
+    h[0] = 'B'; h[1] = 'M';
+    for (int i = 0; i < 52; i++) h[2 + i] = (unsigned char)(head[i / 4] >> i % 4 * 8);
+    return file_save(file, h, bytes + 54) ? 0 : 1;
+}
+
+static int wav(const char *file) {
+    long frames = (long)(music_length() * song_rate + .5), step = 4800;
+    float *f = mem(step * 2 * sizeof *f);
+    uint32_t bytes = (uint32_t)frames * 4, *h = mem(bytes + 44);
+    int16_t *out = (int16_t *)(h + 11);
+    h[0] = 0x46464952; h[1] = bytes + 36; h[2] = 0x45564157;            // RIFF .. WAVE
+    h[3] = 0x20746d66; h[4] = 16; h[5] = 1 | 2 << 16; h[6] = (uint32_t)song_rate; h[7] = (uint32_t)song_rate * 4; h[8] = 4 | 16 << 16;
+    h[9] = 0x61746164; h[10] = bytes;
+    for (long at = 0; at < frames; at += step) {
+        long n = frames - at < step ? frames - at : step;
+        music_render(f, at, n);
+        for (long i = 0; i < n * 2; i++) {
+            float v = f[i] * 32767;
+            *out++ = (int16_t)_mm_cvtss_si32(_mm_set_ss(v > 32767 ? 32767 : v < -32767 ? -32767 : v));
+        }
+    }
+    return file_save(file, h, bytes + 44) ? 0 : 1;
+}
+
+int app_main(int argc, char **argv) {
+    const char *shot_file = 0, *wav_file = 0;
+    double shot_t = 0, bench_s = 0;
+    int w = 1080, h = 1920;
+    for (int i = 1; i < argc; i++) {
+        const char *a = argv[i], *v = i + 1 < argc ? argv[i + 1] : "";
+        if (same(a, "--shot") && i + 2 < argc) { shot_t = number(&v); shot_file = argv[i + 2]; i += 2; }
+        else if (same(a, "--bench")) { bench_s = number(&v); if (bench_s > 0) i++; else bench_s = 10; }
+        else if (same(a, "--wav") && *v) { wav_file = v; i++; }
+        else if (same(a, "--size") && *v) { w = (int)number(&v); if (*v) v++; h = (int)number(&v); i++; }
+        else if (same(a, "--threads") && *v) { threads = (int)number(&v); i++; }
+        else if (same(a, "--window")) want_window = 1;
+        else if (same(a, "--gdi")) want_gdi = 1;
+        else if (same(a, "--mute")) want_mute = 1;
+        else if (same(a, "--rate")) hud = 1;
+        else if (a[0] == '-' && a[1] == '-') {
+            say("artscii [song]            the show, full screen, with the song you give it or with its own\n"
+                "  --window                in a window\n"
+                "  --rate                  with the picture rate (key F)\n"
+                "  --mute                  without sound\n"
+                "  --threads N             number of threads\n"
+                "  --shot SECOND FILE.bmp  one picture into a file\n"
+                "  --bench [SECONDS]       how fast is it here?\n"
+                "  --wav FILE.wav          the music into a file\n"
+                "  --size WxH              size for --shot and --bench\n"
+                "Keys: Esc end, F picture rate, W window or full screen, space pause, left and right other scenes\n");
+            return 1;
+        }
+        else own_song = argv[i];
+    }
+    if (w < 64 || h < 64 || w > 8192 || h > 8192) { w = 1080; h = 1920; }
+    if (threads < 1) threads = cores();
+    if (threads > 32) threads = 32;                                     // more only stand in each other's way
+    pool_init(threads);
+    fast_floats();
+    if (!shot_file && !wav_file && !bench_s) return -1;
+
+    music_init(song_rate);
+    if (own_song && !(song_rate = song_load(own_song))) { say("Could not read this file as music.\n"); return 1; }
+    if (wav_file) return wav(wav_file);
+    show_init();
+    show_size(w, h);
+    return shot_file ? shot(shot_t, shot_file) : bench(bench_s);
+}
