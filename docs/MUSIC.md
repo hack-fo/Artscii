@@ -245,7 +245,7 @@ Measured against the sound: hits sit on the right sixteenth everywhere; snare an
 
 ## 7. Somebody's own song
 
-`src/listen.c` hears it before it is played: [LISTEN.md](LISTEN.md). `src/song.c` plays it and answers `music_at()` for it, `src/director.c` makes
+`src/listen.c` hears it while it begins to play: [LISTEN.md](LISTEN.md). `src/song.c` plays it and answers `music_at()` for it, `src/director.c` makes
 the show: [DIRECTOR.md](DIRECTOR.md). It begins at second 0; after the end the file begins again.
 
 ## 8. Test values

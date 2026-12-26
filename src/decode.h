@@ -11,12 +11,18 @@
 
 enum { DECODE_PAD = 64, LONGEST = 1 << 28 };    // frames: 100 minutes at 44100, 2 GB
 int    decode(const void *file, size_t bytes, float **stereo, long *frames, int *rate);
+// If this is set, decode() calls it when about the first minute is there. The rest follows, much faster than it is listened to.
+extern void (*decode_begun)(const float *stereo, long frames, int rate);
 
-// The same music at another rate, again in memory from take(). *frames changes, too. 0 = no memory.
-float *resample(const float *stereo, long *frames, int from, int to);
+// The same music at another rate, while it plays: frames first.. of the endless row that begins with frame `start` of `in`;
+// after its last frame the first one follows. rate_new() takes memory with take(), 0 = there is none.
+typedef struct { int from, to, steps, taps; float weight[]; } Rate;
+Rate  *rate_new(int from, int to);
+void   rate_play(const Rate *, const float *in, long frames, long start, int64_t first, float *out, long n);
 
 // ---- inside ---------------------------------------------------------------------------------------------------------
 int decode_mp3(const uint8_t *file, size_t bytes, float **stereo, long *frames, int *rate);
+void in_order(int n, void (*fn)(void *, int), void *ctx, const float *out, long frames, int rate);      // all pieces on all cores, the beginning first
 
 // A place in a row of bits, the highest bit of a byte first. Never reads further than 8 bytes after `bytes`.
 typedef struct { const uint8_t *data; size_t bytes, pos; } Bits;

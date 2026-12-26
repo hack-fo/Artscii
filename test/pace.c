@@ -13,6 +13,9 @@ float step_ms[3]; const Scene *const scene_list[] = { 0 }; const int scene_count
 void *mem(size_t n) { return calloc(1, n); } void mem_part(int p) { (void)p; } void say(const char *s) { (void)s; } int cores(void) { return 1; }
 int file_save(const char *p, const void *d, size_t n) { (void)p; (void)d; (void)n; return 0; } int song_load(const char *p) { (void)p; return 0; }
 void pool_init(int n) { (void)n; } void fast_floats(void) {} void music_init(int r) { (void)r; } float music_length(void) { return 100; }
+const Song *volatile own; float song_ms; const Heard *song_heard(const Song *s) { (void)s; return 0; } const Act *show_plan; int show_acts; void show_title(void) {}
+void direct(void) {} void act_on(const Act *a, float f, Beat *b) { (void)a; (void)f; (void)b; } Text text_title, text_sign;
+void text_read(Text *t, int l, const char *s) { (void)t; (void)l; (void)s; } uint32_t text_dots(int l, int *a) { (void)l; (void)a; return 0; }
 void music_render(float *s, int64_t a, long n) { (void)s; (void)a; (void)n; } void music_at(double t, Beat *b) { (void)t; (void)b; }
 void engine_init(int w, int h) { (void)w; (void)h; } void engine_draw(const Beat *b, const Scene *s, uint32_t *p, int q) { (void)b; (void)s; (void)p; (void)q; }
 

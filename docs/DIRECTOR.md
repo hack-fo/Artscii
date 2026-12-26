@@ -8,9 +8,9 @@ The built-in track plays the plan of `src/show.c` as it was composed.
 | parts, how strong, high point, beats, bars, how sure | the plan: scene, first bar, how many bars, colours (`Act`, as in `show.c`) |
 | loudness every 10 ms | speed of every scene (`act_time`), light at the beginning and end (`engine_light`) |
 | kick, snare, highs every 10 ms | list of strokes for `stage_drums()` in `stage.c` |
-| song number, from the loudness of the song | which of the fitting scenes, which colours |
+| song number, from the loudness of the first 20 s | first scene, which of the fitting scenes, which colours |
 
-Same file, same show, on any number of cores. At another rate of the sound card: the same scenes and colours, movements up to a few ms apart.
+Same file, same show: on any number of cores, with any rate of the sound card, on Linux and Windows.
 
 ## Three ways, by how sure the bars are
 
@@ -21,6 +21,13 @@ Same file, same show, on any number of cores. At another rate of the sound card:
 | no beat | at the greatest change of loudness; out of the dark and back into it | slowly, on a guessed count | all soft | no | no |
 
 No part found, or under about two seconds: the composed plan.
+
+## Before the whole song is heard
+
+| | |
+|---|---|
+| the first moment | a scene that needs no plan, chosen by the song number: tower, whirlpool or mirrors over water; a song that begins loud never gets the mirrors |
+| after .2 to .5 s, for songs up to 5 min | the plan is ready. Its first act has the same scene and the same colours; where the scene was ahead of the plan is made up for little by little, never backwards |
 
 ## 1. Where it changes
 
@@ -35,6 +42,9 @@ All ways through the borders of the parts are weighed; the best sum wins.
 | length of an act | -1.3 (x + 1/x - 2), x = seconds / 20 when loud, / 30 when quiet |
 | more than 16 bars after the high point, if the cube can play | -6 |
 | under 8 s | never |
+
+Measured against the borders and bars people hear, 115 blind and new songs, 691 changes: 78 of 100 on a true bar line (90 where the bars are sure), 52 on a
+true border, 60 within a bar of one. Of 52 true drops 63 of 100 have a change on them, 85 within a bar.
 
 ## 2. Which scene
 
@@ -78,8 +88,11 @@ red, green and blue (`kinds`, `moods` in `director.c`; `order` in `light_and_cho
 
 ## Flashes
 
-`hold()` in `engine.c` counts flashes in 28 fields before the picture is shown. A fourth one within 1.05 s is held back by less light, whatever the song does.
-A flash: a quarter of the picture gets brighter by a tenth or more, after it was darker by as much.
+| | |
+|---|---|
+| Rule | at most three flashes in any second, whatever the song does |
+| A flash | within 1/15 s a quarter of the picture gains a tenth of full light or more, in linear light (WCAG 2.3.1, ITU-R BT.1702) |
+| How | `hold()` in `engine.c` knows the light of 28 fields before the picture is shown, within .007 of the pixels on the screen. After the third flash the light is held just below the next one until the first is 1.05 s old |
 
 ## One composed show for one song
 
@@ -93,30 +106,30 @@ eight bars earlier, and after the last second the file goes on with its beginnin
 | Rule | Result |
 |---|---|
 | acts fill the song without a gap; never the same scene twice in a row | 134 of 134 |
-| bars sure: change on the first bar of a part, or 8, 16 .. bars into it | all changes in 98 songs |
-| bars not sure: change at most 2.4 s from there, on the beat if there is one | all; half of them within .7 s |
-| high point: a new, strong scene | 98 of 98; the cube in 59 |
+| bars sure: change on the first bar of a part, or 8, 16 .. bars into it | all changes in 93 songs |
+| bars not sure: change at most 2.4 s from there, on the beat if there is one | all; half of them within .9 s |
+| high point: a new, strong scene | 92 of 93; the cube in 55. The other: the high point begins at second 6, inside the first scene |
 | length of a scene, seconds: shortest 10 %, middle, longest 10 % | 11, 20, 33 |
-| .. knot and tunnel as one | 15, 25, 35; shortest 7.7, longest 62 |
-| different songs, different scenes or colours | 133 shows for 134 songs |
-| same plan again, and with 1 and 4 threads | 10 of 10 |
-| same scenes and colours at 44.1 and 48 kHz | 10 of 10 |
-| full-picture flashes in any second | at most 3, counted from the finished pixels. 540x960: 25 songs, 11 to 140 s each. 1920x1080: 5 songs. 1080x1920: 7 songs, the built-in show, the composed show with 3 songs |
-| Linux and Windows (Wine), 5 moments of 2 songs | same scenes, colours and moment; not the same pixels, the card rates differ |
-| 1 s, 2.5 s, 40 s of silence, constant level, 480 strokes a minute, broken samples: address and overflow checks | no errors |
+| .. knot and tunnel as one | 14, 25, 35; shortest 7.5, longest 62 |
+| different songs, different scenes or colours | 131 shows for 134 songs |
+| first scene | whirlpool 64, tower 63, mirrors 7 |
+| same plan at 44.1, 48 and 96 kHz | 13 of 13, every act and stroke |
+| full-picture flashes in any second, counted from the finished pixels in linear light, in 28 and in 112 fields | at most 3. 540x960: 21 songs, 40 to 50 s each, the built-in show, the beginnings of 7 songs before their plan. 1080x1920 and 1920x1080: 3 songs each, 20 to 25 s of the hardest, half of the built-in show |
+| Linux and Windows (Wine) | 13 songs: the same beats, bars, parts to the last digit; 5 moments of 4 songs: every pixel the same |
+| 80 broken and strange files (cut, damaged, silent, 1 s, constant level, not a number), whole program with address and overflow checks | no errors |
 
 | Time, one core of a 2.3 GHz Xeon, busy machine | |
 |---|---:|
-| once for a song of 3 to 5 min | 2 to 5 ms |
-| once for 60 min | 45 ms |
-| every picture | .001 ms |
-| every picture of the 60 minutes, average; worst | .008 ms; .065 ms |
+| once for a song of 2 to 5 min, beside the picture | 1 to 4 ms |
+| once for 60 min | 32 ms |
+| every picture | .0001 ms |
 
 ## What it cannot do
 
 | | |
 |---|---|
-| a wrong beat or bar in `listen.c` | is wrong in the show too |
+| a wrong beat or bar in `listen.c` | is wrong in the show too: [how often](LISTEN.md#how-good) |
 | tempo that changes | no cube |
 | 3/4 | beats right, bars of the scenes run across |
+| high point in the first seconds | no scene of its own |
 | taste | the points in the table were set by eye on 16 songs |

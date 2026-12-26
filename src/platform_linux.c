@@ -12,6 +12,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/resource.h>
 #include <sys/shm.h>
 #include <sys/syscall.h>
 #include <time.h>
@@ -78,25 +79,17 @@ void *file_load(const char *path, size_t *bytes) {
     return all;
 }
 
-enum { CARD = 48000 };                                                  // what nearly every sound card under Linux runs at
-static float *song[2];                                                  // this one and the one before
-int song_load(const char *path) {
-    float *s = 0;
-    long frames;
-    size_t bytes;
-    int rate = 0;
-    void *file = file_load(path, &bytes);
-    int ok = file && decode(file, bytes, &s, &frames, &rate) && frames > rate;      // shorter than a second is no song
-    give(file);
-    if (ok && rate != CARD) {
-        float *same = resample(s, &frames, rate, CARD);
-        if (same) { give(s); s = same; rate = CARD; }
-    }
-    if (!ok) { give(s); return 0; }
-    song_analyse(s, frames, rate);
-    song[1] = song[0];
-    song[0] = s;
-    return rate;
+#ifndef CARD
+#define CARD 48000                                                      // what nearly every sound card under Linux runs at
+#endif
+int card_rate(void) { return CARD; }
+
+static volatile int loading;
+static void load(void *path) {
+    fast_floats();
+    setpriority(PRIO_PROCESS, 0, 5);                                    // this thread alone: the picture goes first
+    if (!song_load(path)) say(NO_SONG);
+    loading = 0;
 }
 
 // ---- sound ------------------------------------------------------------------------------------------------------
@@ -232,8 +225,9 @@ static int window(void) {
     x_full(full);
     show_init();
     if (own_song) {
-        int r = song_load(own_song);
-        if (r) song_rate = r; else say(NO_SONG);
+        loading = 1;
+        sys_thread(load, own_song);
+        while (loading && !own) nap(.005);                              // begin with it
     }
     sys_thread(sound, 0);
     // X11 has no simple way to ask for the refresh of the screen, so: 60 a second by the clock

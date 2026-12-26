@@ -35,7 +35,7 @@ static int16_t *down, *dither;
 static unsigned char drawn[sizeof outlines];                    // the outlines with places instead of steps
 static Line sign_line[SIGN_MAX + 1];                            // the words in the corner
 static int sign_lines;
-static float inked[ALPHABET];                                    // how much of its cell a letter covers
+static float inked[2][ALPHABET];                                // how much of its cell a letter covers; how much of the light of a full cell it gives
 static float *shine;                                            // the glow at the corners of the cells: one r, one g and one b row for every line between two rows
 
 // ------------------------------------------------------------------------------------------------ the letters
@@ -122,6 +122,9 @@ COLD void draw_letter(int c, int w, int h, float *cover) {
         for (int x = 0; x < w; x++) sum += cover[y * w + x], cover[y * w + x] = min1(1, sum < 0 ? -sum : sum);
     }
 }
+
+// How much light a screen gives for a colour, both 0..1: a third-degree curve, nowhere more than .003 off the one of the sRGB standard.
+#define real(c) ((c) * (c) * ((c) * .3f + .7f))
 
 // What does not depend on the size of the window.
 COLD void tables(void) {
@@ -213,9 +216,12 @@ __attribute__((cold)) void engine_init(int w, int h) {
     float *cover = mem((size_t)cw * ch * sizeof(float));
     for (int g = 1; g < ALPHABET; g++) {
         draw_letter(32 + g, cw, ch, cover);
-        inked[g] = 0;
+        inked[0][g] = inked[1][g] = 0;
         // The edge of a letter is blended after the tone curve; this bends it back to what it is when blended before.
-        for (int i = 0; i < cw * ch; i++) atlas[g * cw * ch + i] = (uint8_t)(255 * cover[i] * 2.f / (1 + cover[i]) + .5f), inked[g] += atlas[g * cw * ch + i] / (255.f * cw * ch);
+        for (int i = 0; i < cw * ch; i++) {
+            const float c = cover[i] * 2.f / (1 + cover[i]);
+            atlas[g * cw * ch + i] = (uint8_t)(255 * c + .5f); inked[0][g] += c / (cw * ch); inked[1][g] += real(c) / (cw * ch);
+        }
     }
 
     down = mem((size_t)ch * 32);
@@ -290,7 +296,7 @@ VEC f8 tone(f8 t) { t = t * dim; return vmin(t * mad(t, F(.0625f), F(1)) / (t + 
 // Three in the last second: until the first of them is a second old, the light is held just below the next one.
 enum { FIELDS = 28, FLASHES = 3 };
 #define RISE .10f
-#define SURE .0125f                                             // more than fields_() is off at most (.009), against the pixels on the screen
+#define SURE .0125f                                             // more than fields_() is off (.007 at most), against the pixels on the screen
 
 static void glow_down(void *ctx, int y) {                       // the glow on the line above row y
     (void)ctx;
@@ -313,18 +319,21 @@ static void fields_(float *v) {                                 // light of the 
         float sum = 0;
         for (int y = (int)y0; y < y1 - .01f; y++) for (int x = (int)x0 & ~7; x < x1; x += 8) {
             const f8 i = steps8(x, 1), part = vmax(vmin(i + 1.f, F(x1)) - vmax(i, F(x0)), F(0)) * (min1(y + 1, y1) - max1(y, y0));    // of a cell in this field
-            const f8 cover = _mm256_i32gather_ps(inked, _mm256_loadu_si256((i8 *)(letter + y * line + x)), 4);
+            const i8 g = _mm256_loadu_si256((i8 *)(letter + y * line + x));
+            const f8 full = _mm256_i32gather_ps(inked[0], g, 4), thin = _mm256_i32gather_ps(inked[1], g, 4);
             f8 grey = F(0);
             for (int k = 0; k < 3; k++) {
                 const long at = (3 * y + k) * line + x;
                 const float *up = shine + at, *dn = up + 3 * line;
                 f8 glow = (_mm256_loadu_ps(up) + _mm256_loadu_ps(up + 1) + _mm256_loadu_ps(dn) + _mm256_loadu_ps(dn + 1)) * .25f;
-                f8 lo = _mm256_loadu_ps(paper + at) * 1.9f + glow, a = tone(lo), b = tone(lo + _mm256_loadu_ps(ink + at) * 1.9f + glow);
-                grey = mad(mad(b - a, cover, a), F(k == 0 ? .299f : k == 1 ? .587f : .114f), grey);
+                f8 lo = _mm256_loadu_ps(paper + at) * 1.9f + glow, a = tone(lo) * (1 / 32640.f), b = tone(lo + _mm256_loadu_ps(ink + at) * 1.9f + glow) * (1 / 32640.f);
+                const f8 cover = mad(full - thin, 2.f * a / (a + b + 1e-9f), thin);    // the edges of a letter: how much they give depends on the ground
+                a = real(a); b = real(b);
+                grey = mad(mad(b - a, cover, a), F(k == 0 ? .2126f : k == 1 ? .7152f : .0722f), grey);
             }
             sum += sum8(grey * part);
         }
-        v[f] = pow1(sum / (w * h * 255 * 128) + 1e-6f, 2.2f);
+        v[f] = sum / (w * h);
     }
 }
 
@@ -340,7 +349,9 @@ static void hold(double t) {
         for (int f = 0; f < FIELDS; f++) rose[f] += (float)jump, fell[f] += (float)jump;
     }
     was = t;
-    const int same = t - flash[FLASHES - 1] < .062, full = !same && t - flash[0] < 1.05;    // the last flash is still coming up; that was the last one for now
+    int fallen = 0;                                             // fields that lost their light again since the last flash
+    for (int f = 0; f < FIELDS; f++) fallen += fell[f] > (float)flash[FLASHES - 1];
+    const int same = t - flash[FLASHES - 1] < .062 && fallen < FIELDS / 4, full = !same && t - flash[0] < 1.05;    // the last flash is still coming up; that was the last one for now
     for (dim = engine_light; ; dim *= .9f) {
         int most = 0;
         fields_(v);
@@ -352,7 +363,7 @@ static void hold(double t) {
             }
             if (n > most) most = n;
         }
-        if (most < FIELDS / 4) break;
+        if (most < FIELDS / 4 - full) break;
         if (!full) {
             for (int i = 0; !same && i < FLASHES; i++) flash[i] = i + 1 < FLASHES ? flash[i + 1] : t;
             break;

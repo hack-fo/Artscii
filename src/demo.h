@@ -24,6 +24,7 @@ typedef struct {
 
 // platform
 void   par_for(int n, void (*fn)(void *ctx, int i), void *ctx);             // all cores, returns when all are done
+void   spare_for(int n, void (*fn)(void *ctx, int i), void *ctx);           // the same for work that can wait: the pieces of par_for() go first
 void  *mem(size_t bytes);                                                   // zeroed, 64-byte aligned, never freed
 double now(void);                                                           // seconds
 

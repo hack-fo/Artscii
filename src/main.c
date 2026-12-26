@@ -305,7 +305,7 @@ static int wav(const char *file) {
 // --listen: what the program hears in the song, as JSON. Beats, first beats of the bars and beginnings of the parts in seconds,
 // drops (the strongest first), how sure it is of beats and bars (.5 and more: it builds on them), milliseconds it took.
 static char *list(char *p, const char *name, int n) {
-    const Heard *h = song_heard();
+    const Heard *h = own ? song_heard(own) : 0;
     p = put(p, name); p = put(p, "\": [");
     for (int i = 0, k = 0; i < n; i++) {
         const int j = *name != 'd' ? i : i ? i - (i <= h->best) : h->best;      // the best one, then the others
@@ -317,7 +317,7 @@ static char *list(char *p, const char *name, int n) {
 }
 static int heard(void) {
     static const Heard nothing;
-    const Heard *h = song_heard() ? song_heard() : &nothing;
+    const Heard *h = own && song_heard(own) ? song_heard(own) : &nothing;
     char *text = mem((size_t)(h->beats + h->bars + 2 * h->parts) * 12 + 256), *p = put(text, "{\"");
     p = list(p, "beats", h->beats); p = list(p, "bars", h->bars); p = list(p, "parts", h->parts); p = list(p, "drops", h->parts);
     p = put(p, "sure\": {\"beat\": "); p = num(p, h->beat_sure, 0, 3); p = put(p, ", \"bar\": "); p = num(p, h->bar_sure, 0, 3);
@@ -382,7 +382,7 @@ int app_main(int argc, char **argv) {
     if (!shot_file && !wav_file && !bench_s && !listen_only) return -1;
     if (w < 64 || h < 64 || w > 8192 || h > 8192) { w = 1080; h = 1920; }
     music_init(song_rate);
-    if (own_song && !(song_rate = song_load(own_song))) { say(NO_SONG); return 1; }
+    if (own_song && !song_load(own_song)) { say(NO_SONG); return 1; }
     if (listen_only) return heard();
     if (wav_file) return wav(wav_file);
     show_init();

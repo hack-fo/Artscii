@@ -3,7 +3,9 @@
 #define DIRECTOR_H
 #include "demo.h"
 
-void direct(void);                              // before every picture. Another song than before: finds its strokes and makes its plan (show_plan, show_acts)
+struct Song;
+struct Show *direct_song(const struct Song *);  // finds the strokes of a song and makes its plan, in memory of take(). song.c calls it before the song plays
+void direct(void);                              // before every picture. Another song than before: takes its strokes and its plan (show_plan, show_acts)
 void act_on(const Act *, float start, Beat *);  // the act that plays, and the bar of the music where it began: sets Beat.k, colours, light and act_time
 
 // Bar `start` of the music is bar 0 of the scene. With every bar of the music the scene goes on by `pace` bars, a stroke of the drums

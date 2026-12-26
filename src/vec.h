@@ -46,12 +46,13 @@ VEC f8 keep(f8 m, f8 a) { return _mm256_and_ps(m, a); }                         
 VEC f8 vmix(f8 a, f8 b, f8 k) { return mad(b - a, k, a); }
 VEC f8 smooth(f8 a, f8 b, f8 x) { f8 t = clamp01((x - a) / (b - a)); return t * t * (3.f - 2.f * t); }
 
+// The numbers in vsin, vexp, vlog and vatan2 come from tools/curves.py.
 // sin and cos to about 1e-6 for |x| < 10000
 VEC_MATH f8 vsin(f8 x) {
     f8 n = vround(x * (1 / PI));
     x = _mm256_fnmadd_ps(n, F(3.140625f), x);
     x = _mm256_fnmadd_ps(n, F(9.67653589793e-4f), x);
-    f8 q = x * x, s = mad(mad(mad(mad(F(2.60831598e-6f), q, F(-1.98106907e-4f)), q, F(8.33307858e-3f)), q, F(-1.66666597e-1f)) * q, x, x);
+    f8 q = x * x, s = mad(mad(mad(mad(F(2.5988224e-6f), q, F(-.00019806028f)), q, F(.0083330087f)), q, F(-.16666657f)) * q, x, x);
     return _mm256_xor_ps(s, _mm256_castsi256_ps(_mm256_slli_epi32(_mm256_cvtps_epi32(n), 31)));
 }
 VEC f8 vcos(f8 x) { return vsin(x + PI / 2); }
@@ -59,21 +60,21 @@ VEC f8 vcos(f8 x) { return vsin(x + PI / 2); }
 VEC_MATH f8 vexp(f8 x) {                                                                      // to about 3e-6
     x = vmin(vmax(x * 1.44269504f, F(-126)), F(126));
     f8 n = vfloor(x), f = x - n;
-    f8 p = mad(mad(mad(mad(mad(F(1.8775767e-3f), f, F(8.9893397e-3f)), f, F(5.5826318e-2f)), f, F(2.4015361e-1f)), f, F(6.9315308e-1f)), f, F(1.f));
+    f8 p = mad(mad(mad(mad(mad(F(.0018669525f), f, F(.0090174805f)), f, F(.055799514f)), f, F(.24016459f)), f, F(.6931513f)), f, F(1.f));
     return p * _mm256_castsi256_ps(_mm256_slli_epi32(_mm256_add_epi32(_mm256_cvtps_epi32(n), I(127)), 23));
 }
 VEC f8 vlog(f8 x) {                                                                      // x > 0, to about 1e-4
     i8 i = _mm256_castps_si256(vmax(x, F(1e-30f)));
     f8 e = _mm256_cvtepi32_ps(_mm256_sub_epi32(_mm256_srli_epi32(i, 23), I(127)));
     f8 m = _mm256_castsi256_ps(_mm256_or_si256(_mm256_and_si256(i, I(0x7fffff)), I(0x3f800000)));
-    f8 p = mad(mad(mad(mad(mad(F(-3.4436006e-2f), m, F(3.1821337e-1f)), m, F(-1.2315303f)), m, F(2.5988452f)), m, F(-3.3241990f)), m, F(3.1157899f));
+    f8 p = mad(mad(mad(mad(mad(F(-.026457367f), m, F(.25573808f)), m, F(-1.0379165f)), m, F(2.3021655f)), m, F(-3.0995288f)), m, F(3.0485523f));
     return (p * (m - 1.f) + e) * .693147181f;
 }
 VEC f8 vpow(f8 a, f8 b) { return keep(gt(a, F(0)), vexp(vlog(a) * b)); }
 
 VEC_MATH f8 vatan2(f8 y, f8 x) {                                                              // to about 1e-4
     f8 ax = vabs(x), ay = vabs(y), a = vmin(ax, ay) / vmax(vmax(ax, ay), F(1e-20f)), s = a * a;
-    f8 r = mad(mad(mad(F(-.0464964749f), s, F(.15931422f)), s, F(-.327622764f)) * s, a, a);
+    f8 r = mad(mad(mad(F(-.043812886f), s, F(.15531611f)), s, F(-.32623819f)) * s, a, a);
     r = sel(gt(ay, ax), PI / 2 - r, r);
     r = sel(lt(x, F(0)), PI - r, r);
     return _mm256_or_ps(r, _mm256_and_ps(y, F(-0.f)));

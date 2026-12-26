@@ -10,7 +10,7 @@
 #include "text.h"
 #include "vec.h"
 
-enum { CUTS = 4096, ACTS = 1024, MOST = 1 << 18 };            // borders, acts, strokes: enough for a whole night
+enum { CUTS = 4096, ACTS = 1024, MOST = 1 << 17 };            // borders, acts, strokes: enough for hours
 #define DESIGN .7273f                           // bars a second of the music the scenes were made for
 
 // ---------------------------------------------------------------- the strokes
@@ -18,36 +18,40 @@ enum { CUTS = 4096, ACTS = 1024, MOST = 1 << 18 };            // borders, acts, 
 // The built-in music says exactly what it plays. In a song that is only listened to, hats and voices look like snares now and
 // then, and a cymbal drowns the kick: whatever hits on two and four is the snare, whatever hits on the one is the kick, and
 // other kicks have to be a quarter away from the last.
-// Only the beat is sure, or the song is in 3/4: strokes are looked for everywhere. No beat: the same, but all of them are soft.
+// Only the beat is sure, or the song is in 3/4: strokes are looked for everywhere. No beat, or not heard yet: the same, but all of them are soft.
 // A whole bar without a kick, or without a snare: soft ones on their places, so that nothing on the stage ever stands still.
-Stroke *stroke;
-int strokes, stroke_bars;
+typedef struct Show {                           // all that is made for one song
+    int strokes, bars;                          // how many strokes, how many bars
+    int acts, opening, soft;                    // soft: no beat, the scenes come out of the dark and go back into it
+    float end;                                  // the last sound
+    Act plan[2 * ACTS + 1];
+    struct { float pace, age; } speed[2 * ACTS + 1];            // see director.h
+    Stroke *stroke, all[MOST];
+} Show;
 enum { SOFT = 4 };                              // bit 0: kick, 1: snare; times SOFT: half as hard
 
-static void level_at(double t, float *v) {      // 2 high, 3 kick, 4 snare
+static void level_at(const Song *s, double t, float *v) {       // 2 high, 3 kick, 4 snare
     Beat x;
-    if (own) { song_levels(t, v); return; }
+    if (s) { song_levels(s, t, v); return; }
     music_at(t, &x);
     v[2] = x.high; v[3] = x.kick; v[4] = x.snare;
 }
 
-static void strokes_of(const Heard *h) {
-    static Stroke all[MOST];
-    const float length = music_length();
+static void strokes_of(Show *w, const Song *own, const Heard *h) {
+    const float length = own ? song_length(own) : music_length();
     Beat x;
-    music_at(length - .01, &x);
-    stroke_bars = (int)x.bar + 1;
-    stroke = all;
-    strokes = 0;
-    if (own && !h) return;
-    const int sure = own ? h->sure : HEARD_BARS, grid = !own || (sure == HEARD_BARS && h->metre == 4), steps = !own ? stroke_bars * 16 : grid ? h->beats * 4 - 4 : h->steps;
+    if (!own) music_at(length - .01, &x);
+    w->bars = (own ? song_bars(own) : (int)x.bar) + 1;
+    w->stroke = w->all;
+    int strokes = 0;
+    const int sure = own ? h->sure : HEARD_BARS, grid = !own || (sure == HEARD_BARS && h->metre == 4), steps = !own ? w->bars * 16 : grid ? h->beats * 4 - 4 : h->steps;
     float last[3] = { -9, -9, -9 }, before = -9, real[2] = { -9, -9 };      // bars: the last one kept of each kind, the one before that of `any`; the last that was no made-up one
     int was_at = 0, cut = 0;
     for (int i = 0; i < steps; i++) {
         float t = i * .01f;
         if (!own) t = i * (length / steps);
         else if (grid) { const float *b = h->beat + i / 4; t = b[0] + (b[1] - b[0]) * (i & 3) * .25f; }
-        float bar = own ? (float)song_bar_of(t) : i / 16.f, now_[6], was[6], hit_[2] = { 0, 0 }, high = 0;
+        float bar = own ? (float)song_bar_of(own, t) : i / 16.f, now_[6], was[6], hit_[2] = { 0, 0 }, high = 0;
         if (grid) bar = floor1(bar * 16 + .5f) / 16;
         const int at = (int)(bar * 16);
         if (COMPOSED > 0 && at < was_at - 16) {                 // the show begins in the middle: what came before this place belongs to its end
@@ -55,9 +59,9 @@ static void strokes_of(const Heard *h) {
             last[0] = last[1] = last[2] = before = real[0] = real[1] = -9;
         }
         was_at = at;
-        level_at(t - .020f, was);
+        level_at(own, t - .020f, was);
         for (int j = 0; j < (grid ? 5 : 1); j++) {
-            level_at(t - .006f + j * .012f, now_);
+            level_at(own, t - .006f + j * .012f, now_);
             for (int k = 0; k < 2; k++) hit_[k] = max1(hit_[k], now_[3 + k]);
             if (j < 3) high = now_[2] - was[2];
         }
@@ -79,42 +83,53 @@ static void strokes_of(const Heard *h) {
             last[k] = bar;
             out |= (is & (k + 1) && !roll ? 1 : 2) << 2 * k;
         }
-        if (out && strokes < MOST / 2) all[strokes++] = (Stroke){ bar, out };
+        if (out && strokes < MOST / 2) w->all[strokes++] = (Stroke){ bar, out };
     }
-    if (COMPOSED > 0) for (int i = 0; i < cut; i++) all[strokes + i] = all[i];
-    stroke += cut;
+    if (COMPOSED > 0) for (int i = 0; i < cut; i++) w->all[strokes + i] = w->all[i];
+    w->stroke += cut; w->strokes = strokes;
 }
 
 // ---------------------------------------------------------------- the plan
 extern const Scene scene_title, scene_cube, scene_knot, scene_tunnel;
-enum { CUBE = 1, KNOT, TUNNEL, CALM = 0, MIDDLE, BUILD, STRONG };   // the numbers of scene_list; how strong an act is
+enum { CUBE = 1, KNOT, TUNNEL, TOWER, CALM = 0, MIDDLE, BUILD, STRONG };   // the numbers of scene_list; how strong an act is
 // For every scene of scene_list: how well it fits a calm act, one in the middle, a build-up, a strong one;
 // and the order of the colours (engine_turned) it takes in mood 1 and in mood 2; mood 0 is as it was painted. "": never by itself.
 static const char kinds[][8] = { "", "001822", "142712", "", "463642", "453631", "847131", "353522", "562400" };
-static const char moods[8][2] = { { 1, 0 }, { 0, 1 }, { 1, 2 }, { 0, 2 }, { 2, 0 }, { 0, 2 }, { 2, 1 }, { 0, 1 } };     // four for loud songs, four for quiet ones: strong acts, the others
+static const char moods[8][2] = { { 1, 0 }, { 0, 1 }, { 1, 2 }, { 0, 2 }, { 2, 0 }, { 2, 1 }, { 0, 2 }, { 1, 2 } };     // four for loud songs, four for quiet ones, in the same order: strong acts, the others
 
-static Act plan[2 * ACTS + 1];
-static struct { float pace, age; } speed[2 * ACTS + 1];         // see director.h
-static int acts, soft;                                          // soft: no beat, the scenes come out of the dark and go back into it
-static float seconds, song_end;                                 // of a bar, in this act; the last sound
+static float seconds;                                           // of a bar, in this act
 
 // A scene fills its act; but it is at most as fast as in the built-in show, times `quick`: with too little time it stops before its end.
-static void act(const Scene *s, float from, float to, float bars, float room, int turned, float quick) {
+static void act(Show *w, const Scene *s, float from, float to, float bars, float room, int turned, float quick) {
     const float usual = DESIGN * seconds, pace = min1((to - from) / max1(room, .01f), quick * usual);
-    speed[acts].pace = pace; speed[acts].age = max1(pace, usual);
-    plan[acts++] = (Act){ s, from, bars, turned };
+    w->speed[w->acts].pace = pace; w->speed[w->acts].age = max1(pace, usual);
+    w->plan[w->acts++] = (Act){ s, from, bars, turned };
 }
 
-static void plan_of(const Heard *h) {
+// What a song begins with is known before the song is, from its number alone: the opening and the plan begin with the same scene in
+// the same colours. One of tower, whirlpool, mirrors; a song that begins loud gets no mirrors.
+static int number;                                              // of the song, see song.h
+static int first_scene(void) { return TOWER + (number >> 1) % (3 - (number & 1)); }
+static int first_mood(void) { return moods[number >> 4 & 3][1]; }
+static int colours(int scene, int mood) { return mood ? kinds[scene][3 + mood] - '0' : 0; }
+
+static void opening(Show *w) {                                  // over and over, until the plan is ready
+    const Scene *s = scene_list[first_scene()];
+    w->opening = 1; w->end = 1e9f; seconds = 4;
+    if (text_title.n) act(w, &scene_title, 0, 3, 1, 1, first_mood(), 9);
+    act(w, s, 0, s->bars * .992f, 8, 8, colours(first_scene(), first_mood()), .55f);
+}
+
+static void plan_of(Show *w, const Song *own, const Heard *h) {
     static struct { float at, worth, best; int part, from; } cut[CUTS];     // second; .. ; the best sum up to here, and where the act before began
     static struct { float at, bar, power; int part; } on[ACTS + 1];         // the acts: second, bar, how strong, the part it begins with
     const int high = h->best, parts = h->parts;
     const Part *part = h->part;
-    const float length = music_length();
+    const float length = song_length(own);
     // The cube turns by the bars of the music: they have to be sure, even, and neither very short nor very long
     const float one = h->sure == HEARD_BARS && h->steady ? h->bar[1] - h->bar[0] : 0;
     const int cube = one > .92f && one < 2.8f;
-    soft = !h->sure;
+    const int soft = w->soft = !h->sure;
 
     // 1. Changes come only where a part begins: best of all with a drop, or where it gets much louder or softer. Where a part goes on
     // for very long also after 8, 16 .. bars of it. All ways to choose are weighed: what the borders are worth, less what it costs that
@@ -122,7 +137,7 @@ static void plan_of(const Heard *h) {
     int n = 1, m = 0, best = -9;
     int i = h->steps;
     while (--i > 0 && h->level[0][i] + h->level[1][i] + h->level[2][i] < 12) ;
-    song_end = min1(length, max1(i * .01f + .5f, length - 3));
+    const float song_end = w->end = min1(length, max1(i * .01f + .5f, length - 3));
     for (int p = 0; p < parts; p++) for (int b = 0; b < part[p].bars; b += 8) {
         const float at = h->bar[part[p].bar + b], jump = part[p].better;
         if (at < 8 || n == CUTS - 1) continue;
@@ -153,7 +168,7 @@ static void plan_of(const Heard *h) {
             if (max1(c, -c) > most) most = max1(c, -c), on[a].at = s * .01f;
         }
         if (!most) on[a].at = at;
-        float bar = a ? (float)song_bar_of(on[a].at) : 0;
+        float bar = a ? (float)song_bar_of(own, on[a].at) : 0;
         if (!soft) bar = floor1(bar * 4 + .5f) / 4;
         on[a].bar = bar; on[a].part = cut[i].part;
     }
@@ -172,11 +187,9 @@ static void plan_of(const Heard *h) {
     }
 
     // 3. The scenes. The one that fits best, with some luck that belongs to the song, and not one that was just there.
-    const int number = song_number() & 0xffff;
     const char *pair = moods[(number >> 4 & 3) + 4 * (all < .55f || soft)];
     int last[16], had[16];                                      // act and colours where a scene was last seen
     for (int i = 0; i < 16; i++) last[i] = had[i] = -9;
-    acts = 0;
     for (int a = 0; a < m; a++) {
         const float power = on[a].power, long_ = on[a + 1].at - on[a].at;
         float bar = on[a].bar, room = on[a + 1].bar - bar, most = -1e9f, from = 0;
@@ -184,10 +197,10 @@ static void plan_of(const Heard *h) {
         seconds = long_ / max1(room, .01f);
         if (!a && text_title.n) {                               // first the words, four seconds and up to the next bar
             from = min1(floor1(3.5f / seconds) + 1, room);
-            act(&scene_title, 0, 3, from, from, pair[1], 9);
+            act(w, &scene_title, 0, 3, from, from, first_mood(), 9);
             bar += from; room -= from; from = 0;
         }
-        const float bars = (a + 1 < m ? on[a + 1].bar : stroke_bars) - bar;
+        const float bars = (a + 1 < m ? on[a + 1].bar : w->bars) - bar;
         const int role = part[on[a].part].kind == PART_DROP || power > .8f * top ? STRONG : a + 1 < m && part[on[a + 1].part].kind == PART_DROP ? BUILD : power > .5f * top;
         for (int i = CUBE; i < scene_count; i++) {
             const int ago = a - last[i];
@@ -198,44 +211,73 @@ static void plan_of(const Heard *h) {
         // The high point is the cube's: it turns through the bars before, and with the drop it is back
         const int before = a + 1 == best && role != STRONG;
         if (cube && room < 16.1f && (a == best || (before && on[a + 2].bar - on[a + 1].bar < 16.1f))) pick = CUBE;
-        int turned = pair[role != STRONG && pick != CUBE];
-        if (last[pick] == a - 1) turned = had[pick]; else if (turned == had[pick]) turned = pair[0] + pair[1] - turned;
-        had[pick] = turned; last[pick] = a;
-        if (turned) turned = kinds[pick][3 + turned] - '0';
+        if (!a) pick = first_scene();
+        int mood = a ? pair[role != STRONG && pick != CUBE] : first_mood();
+        if (last[pick] == a - 1) mood = had[pick]; else if (mood == had[pick]) mood = pair[0] + pair[1] - mood;
+        had[pick] = mood; last[pick] = a;
+        const int turned = colours(pick, mood);
         const Scene *s = scene_list[pick];
-        if (pick == CUBE) act(s, before ? 16 - room : 16, before ? 16 : 16 + room, bars, room, turned, 9);        // bar for bar
+        if (pick == CUBE) act(w, s, before ? 16 - room : 16, before ? 16 : 16 + room, bars, room, turned, 9);        // bar for bar
         else if (pick == KNOT && long_ > 15 && !soft) {         // it swallows the camera, and on we go inside
             const float half = floor1(room * .5f + .5f);
-            act(s, 0, 4, half, half, turned, 9); act(&scene_tunnel, 0, 3.96f, bars - half, room - half, turned, 9);
-        } else act(s, 0, pick == KNOT ? 4 : s->bars * .992f, bars, room, turned, .55f + .45f * (role == STRONG ? 1 : power));
+            act(w, s, 0, 4, half, half, turned, 9); act(w, &scene_tunnel, 0, 3.96f, bars - half, room - half, turned, 9);
+        } else act(w, s, 0, pick == KNOT ? 4 : s->bars * .992f, bars, room, turned, .55f + .45f * (role == STRONG ? 1 : power));
     }
+}
+
+Show *direct_song(const Song *own) {
+    Show *w = take(sizeof *w);
+    const Heard *h = own ? song_heard(own) : 0;
+    if (!w) return 0;
+    strokes_of(w, own, h);
+    if (!own || !song_number(own)) return w;
+    number = song_number(own) & 0xffff;
+    if (h->parts) plan_of(w, own, h); else opening(w);
+    return w;
 }
 
 // ---------------------------------------------------------------- for main.c
 struct ActTime act_time = { 0, 1, 1 };
+Stroke *stroke;
+int strokes, stroke_bars;
+static const Show *on;
+static int fresh;                                               // the plan has just taken the place of the opening
 
 void direct(void) {
     static const Song *last = (const Song *)1;
     static const Act *composed;                                 // the plan of show.c
-    static int composed_acts;
-    if (own == last) return;
-    last = own;
+    static int composed_acts, opened;
+    static Show *built_in;
+    const Song *s = own;
+    if (s == last) return;
+    last = s;
     if (!composed) composed = show_plan, composed_acts = show_acts;
-    const Heard *h = song_heard();
-    strokes_of(h);
-    show_acts = composed_acts; show_plan = composed;
-    if (h && h->parts && song_number()) { plan_of(h); show_plan = plan; show_acts = acts; }
+    if (!s && !built_in) built_in = direct_song(0);
+    if (!(on = s ? song_show(s) : built_in)) { strokes = 0; return; }      // no memory
+    stroke = on->stroke; strokes = on->strokes; stroke_bars = on->bars;
+    show_acts = on->acts ? on->acts : composed_acts; show_plan = on->acts ? on->plan : composed;
+    fresh = opened && !on->opening; opened = on->opening;
 }
 
 void act_on(const Act *p, float from, Beat *b) {
+    static const Scene *before;
+    static float at, ahead, then;                               // bars of the scene: where it is, how far the opening was ahead of the plan; since which second
+    float slip = 0;
     act_time.pace = act_time.age = engine_light = 1;
-    if (show_plan == plan) {
-        act_time.pace = speed[p - plan].pace; act_time.age = speed[p - plan].age;
-        float up = min1(b->t, song_end - b->t);
-        if (soft) up = min1(up, 5 * min1(b->bar - from, from + p->bars - b->bar));
+    if (on && on->acts) {
+        const float pace = act_time.pace = on->speed[p - on->plan].pace, is = p->from + (b->bar - from) * pace;
+        act_time.age = on->speed[p - on->plan].age;
+        float up = min1(b->t, on->end - b->t);
+        if (on->soft) up = min1(up, 5 * min1(b->bar - from, from + p->bars - b->bar));
         engine_light = smooth1(0, 1, up);
+        // The opening goes over into the first act without a jump: what it was ahead is made up for little by little
+        if (fresh) ahead = at - is, then = b->t;
+        if (p->scene != before || b->t < then) ahead = 0;
+        fresh = 0; before = p->scene;
+        slip = ahead * (1 - smooth1(0, 3 + 6 * max1(ahead, -ahead), b->t - then));
+        at = is + slip;
     }
-    act_time.start = from - p->from / act_time.pace;
-    b->k = (p->from + (b->bar - from) * act_time.pace) / p->scene->bars;
+    act_time.start = from - (p->from + slip) / act_time.pace;
+    b->k = (p->from + slip + (b->bar - from) * act_time.pace) / p->scene->bars;
     engine_turned = p->turned;
 }
