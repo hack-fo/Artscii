@@ -85,5 +85,8 @@ WP      equ     CODESTART+128           ; in the main program rbp points here
 %xdefine KERNEL KERNEL,QueryPerformanceCounter,QueryPerformanceFrequency
 %endif
         DLL     kernel32,KERNEL
-IATEND:
+%ifdef TEST
+        DLL     msvcrt,strtok,atof,sscanf,printf,fopen,fwrite,fclose
+%endif
+IATEND:                                 ; every list before here: real Windows opens only these pages while it fills them in
 %include "data.inc"

@@ -4,7 +4,6 @@
 ;   --scene <0..7>      with --bench: only this scene, two rounds
 ;   --bench [seconds]   how long a picture takes: the whole film in 640 pictures, six times, or as often as begins in that time
 ; It uses msvcrt.dll, which is part of every Windows.
-        DLL     msvcrt,strtok,atof,sscanf,printf,fopen,fwrite,fclose
 tSpace  db      " ",0
 tWxH    db      "%dx%d",0
 tWB     db      "wb",0
