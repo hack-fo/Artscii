@@ -3,6 +3,7 @@
 #include "app.h"
 #include "text.h"
 #include "song.h"
+#include "director.h"
 #include <immintrin.h>
 
 int hud, want_window, want_gdi, want_mute, threads, song_rate = 48000;
@@ -195,12 +196,11 @@ void show_size(int w, int h) {
 
 static const Scene *picture(double t, uint32_t *bgra, int pitch) {
     Beat b;
-    double start, len = music_length(), n = floor_(t / len);
+    direct();
+    double start, len = music_length(), n = floor_(t / len), before = n * round_();
     music_at(t - n * len, &b);
-    double bar = n * round_() + b.bar;
-    const Act *p = act_at(bar, &start);
-    b.k = (float)((p->from + bar - start) / p->scene->bars);
-    engine_turned = p->turned;
+    const Act *p = act_at(before + b.bar, &start);
+    act_on(p, (float)(start - before), &b);
     engine_draw(&b, p->scene, bgra, pitch);
     return p->scene;
 }

@@ -9,7 +9,7 @@
 // A sample of light is one ray, or two (Look.rays): then the pictures of camera and mirror have two lines for every row of samples,
 // the upper one a little to the left and the lower one a little to the right, and narrow gaps neither flicker nor vanish.
 #include "stage.h"
-#include "song.h"
+#include "director.h"
 
 enum { SAMPLES = 1 << 20, WIDEST = 8192, SHADOW = 360, STRIP = 24, CHUNK = 256, RIM = 9 };
 
@@ -29,59 +29,24 @@ void turn3(float R[9], float x, float y, float z, float angle) {
 }
 
 // ---------------------------------------------------------------- the strokes of the drums
-// A stroke is looked for on every sixteenth: it is there when the level jumps up.
-// The own music says exactly what it plays. In a song that is only listened to, hats and voices look like snares now and
-// then, and a cymbal drowns the kick: if its bars are sure, whatever hits on two and four is the snare, whatever hits on the one is the
-// kick, and other kicks have to be a quarter away from the last.
-// A whole bar without a kick, or without a snare: soft ones on their places, so that nothing on the stage ever stands still.
-enum { SIX = 512, KICK = 1, SNARE = 2, SOFT = 4 };              // SOFT * KICK, SOFT * SNARE: half as hard
-static struct { double t; int step, is; } seen[SIX];
-
-static int stroke_at(int s, double t) {
-    const int i = s & (SIX - 1);
-    if (seen[i].step == s && seen[i].t - t < .005 && t - seen[i].t < .005) return seen[i].is;
-    Beat x, was;
-    float kick = 0, snare = 0, high = 0;
-    music_at(t - .020, &was);
-    for (int j = 0; j < 5; j++) { music_at(t - .006 + j * .012, &x); kick = max1(kick, x.kick); snare = max1(snare, x.snare); if (j < 3) high = x.high - was.high; }
-    const float any = max1(kick, snare), least = own ? .45f : .28f;
-    int k = kick > least && kick > was.kick * 1.4f, n = snare > least && snare > was.snare * 1.4f;
-    const Heard *h = song_heard();
-    if (h && h->sure == HEARD_BARS && h->metre == 4) n = (s & 7) == 4 && any > .35f, k = s & 15 ? k && !(s & 1) && !n : any > .3f || high > .15f;
-    else k *= kick < .45f ? SOFT : 1, n *= snare < .45f ? SOFT : 1;                 // a roll that begins quietly
-    seen[i].step = s; seen[i].t = t;
-    return seen[i].is = k * KICK | n * SNARE;
-}
-
+// The strokes of the whole music are known already, see director.c. Here they are put into the time of the scene: the later one of
+// where the scene was when it fell, and where it was as long ago as the stroke is old for the eye. In a slow scene a stroke still rings
+// and dies away as fast as in the others.
 const Drums *stage_drums(const Beat *q, float bars) {
     static Drums d;
-    static float length;                                        // tells one song from another
-    const float b = q->k * bars;
-    Beat x;
-    if (length != music_length()) { length = music_length(); for (int i = 0; i < SIX; i++) seen[i].step = -9999999; }
-    music_at(q->t + .5, &x);
-    float bar = x.bar - q->bar, len;                            // seconds a bar
-    if (bar <= 0) { music_at(q->t - .5, &x); bar = q->bar - x.bar; }
-    len = .5f / max1(bar, .05f);
-
-    const int first = (int)floor1((q->bar - b) * 16 + .5f), last = (int)floor1(q->bar * 16 + .002f);
+    const float b = q->k * bars, start = act_time.start, pace = act_time.pace, lag = act_time.age - pace;
     Strokes *all[3] = { &d.kick, &d.snare, &d.both };
-    int quiet[2] = { 0, 0 };                                    // sixteenths without a kick, without a snare
     for (int k = 0; k < 3; k++) all[k]->n = 0;
-    for (int s = first - 32; s <= last; s++) {
-        int is = stroke_at(s, q->t - (q->bar - s * (1 / 16.f)) * len);
-        for (int k = 0; k < 2; k++) {
-            if (is & (1 | SOFT) << k) quiet[k] = 0;
-            else if (++quiet[k] > 16 && (k ? s & 7 : s & 15) == 4 * k) is |= SOFT << k;
-        }
-        if (s < first - 16) continue;
-        const float at = (s - first) * (1 / 16.f);
-        for (int k = 0; k < 3; k++) {                           // a roll counts as eighths
-            Strokes *o = all[k];
-            if (!(is & (1 | SOFT) * (k + 1)) || o->n == 192 || (o->n && at - o->at[o->n - 1] < (own && !k && s & 3 ? .24f : .1f))) continue;
-            // In a roll the light of every stroke is soft, or the whole picture flashes more than three times a second.
-            const int roll = k == 2 && o->n > 1 && at - o->at[o->n - 2] < .3f;
-            o->how[o->n] = is & (k + 1) && !roll ? 1 : .5f; o->at[o->n++] = at;
+    // from a bar before the scene began; what lies before bar 0 is the end of the music
+    for (int a = start < 1 ? -strokes : 0; a < strokes; a++) {
+        const Stroke *s = stroke + (a < 0 ? a + strokes : a);
+        const float bar = s->bar - (a < 0 ? stroke_bars : 0), in = (bar - start) * pace, late = lag * (q->bar - bar);
+        if (bar > q->bar + 2e-4f) break;
+        if (bar < start - 1) continue;
+        const float at = in > -.01f ? max1(0, in - late) : min1(in - late, -.02f);
+        for (int k = 0; k < 3; k++) {
+            const int is = s->is >> 2 * k & 3;
+            if (is && at <= b + 1e-3f && all[k]->n < STROKES) all[k]->how[all[k]->n] = is & 1 ? 1 : .5f, all[k]->at[all[k]->n++] = at;
         }
     }
     return &d;

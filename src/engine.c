@@ -20,6 +20,7 @@ static const char family[8][LEVELS + 1] = {
     " ....::++**xxooOO0@@", " ...,~:;;***xxooXXX#", " ....::!!||[[]III##H", " ``````..---::::+++=" };
 
 int engine_turned;
+float engine_light = 1;
 float step_ms[3];                                               // scene, choosing letters, setting letters: milliseconds of the last picture
 
 static Field field;
@@ -247,8 +248,9 @@ static void light_and_choose(void *ctx, int y) {
     double t0 = now();
     for (int i = 0; i < stride * SY; i += 8) _mm256_store_ps(field.m + y * SY * stride + i, F(0));
     Field f = field;
-    if (engine_turned == 1) f.r = field.b, f.g = field.r, f.b = field.g;
-    if (engine_turned == 2) f.r = field.g, f.g = field.r;
+    static const char order[][3] = { { 0, 1, 2 }, { 2, 0, 1 }, { 1, 0, 2 }, { 2, 1, 0 }, { 1, 2, 0 } };       // the first three: show.c
+    float *plane_[3] = { field.r, field.g, field.b };
+    f.r = plane_[(int)order[engine_turned][0]]; f.g = plane_[(int)order[engine_turned][1]]; f.b = plane_[(int)order[engine_turned][2]];
     j->scene->rows(j->beat, &f, y * SY, y * SY + SY);
     double t1 = now();
 
@@ -326,9 +328,10 @@ static void fields_(float *v) {                                 // light of the 
     }
 }
 
+#define RISES(f) (up[f] < 2 && v[f] - lo[f] >= RISE - SURE && (up[f] < 1 || v[f] > hi[f]))
 static void hold(double t) {
     static float lo[FIELDS], hi[FIELDS], rose[FIELDS], fell[FIELDS];    // when a field last rose or fell by a tenth, and what it was between
-    static signed char up[FIELDS];
+    static signed char up[FIELDS];                              // 2: it rose. 1: perhaps; on the screen it may be a little less, and can still do it. -1: perhaps it fell
     static double was, flash[FLASHES] = { -9, -9, -9 };
     float v[FIELDS];
     if (t < was || t > was + 1) {                               // the music begins again: what was a moment ago still is
@@ -338,18 +341,18 @@ static void hold(double t) {
     }
     was = t;
     const int same = t - flash[FLASHES - 1] < .062, full = !same && t - flash[0] < 1.05;    // the last flash is still coming up; that was the last one for now
-    for (dim = 1; ; dim *= .9f) {
+    for (dim = engine_light; ; dim *= .9f) {
         int most = 0;
         fields_(v);
         for (float ago = .008f; ago < .06f; ago += .0165f) {    // what falls at the same time counts against it
             int n = 0;
             for (int f = 0; f < FIELDS; f++) {
-                n += (up[f] <= 0 && v[f] - lo[f] >= RISE - SURE) || (float)t - rose[f] < ago;
-                n -= (up[f] >= 0 && hi[f] - v[f] >= RISE + SURE) || (float)t - fell[f] < ago;
+                n += RISES(f) || (float)t - rose[f] < ago;
+                n -= hi[f] - v[f] >= RISE + SURE && (!(up[f] & 1) || (float)t - fell[f] < ago);
             }
             if (n > most) most = n;
         }
-        if (most < FIELDS / 4 - 1 - full) break;                // the pixels may show one or two fields more than fields_()
+        if (most < FIELDS / 4) break;
         if (!full) {
             for (int i = 0; !same && i < FLASHES; i++) flash[i] = i + 1 < FLASHES ? flash[i + 1] : t;
             break;
@@ -357,8 +360,13 @@ static void hold(double t) {
         if (dim < .02f) break;
     }
     for (int f = 0; f < FIELDS; f++) {
-        if (up[f] <= 0 && v[f] - lo[f] >= RISE) up[f] = 1, rose[f] = (float)t, lo[f] = hi[f] = v[f];
-        else if (up[f] >= 0 && hi[f] - v[f] >= RISE) up[f] = -1, fell[f] = (float)t, lo[f] = hi[f] = v[f];
+        if (RISES(f)) {
+            up[f] = 1; rose[f] = (float)t; hi[f] = v[f];
+            if (v[f] - lo[f] >= RISE + SURE) up[f] = 2, lo[f] = v[f];
+        } else if (up[f] >= 0 && hi[f] - v[f] >= RISE - SURE) {
+            if (up[f] == 1) fell[f] = -9; else fell[f] = (float)t, lo[f] = v[f];
+            up[f] = -1;
+        }
         lo[f] = min1(lo[f], v[f]); hi[f] = max1(hi[f], v[f]);
     }
 }

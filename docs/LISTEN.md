@@ -1,6 +1,6 @@
 # How the program hears a song
 
-`src/listen.c` reads the whole song before the show plays it. `src/song.c` turns the result into bars and levels for the scenes.
+`src/listen.c` reads the whole song before the show plays it. `src/song.c` turns the result into bars and levels for the scenes, `src/director.c` into a show: [DIRECTOR.md](DIRECTOR.md).
 
 | In | Out (`src/listen.h`) |
 |---|---|
@@ -32,9 +32,9 @@ See what it hears: `artscii --listen SONG` (Linux build, or Windows with `PACK=0
 
 | Level | When | The show gets |
 |---|---|---|
-| `HEARD_BARS` | beat and bar .5 or more | beats, bars, parts, drops; begins eight bars before the first strong drop |
-| `HEARD_BEATS` | only the beat is .5 or more | beats, counted in fours from the first one; begins at second 0 |
-| `HEARD_NOTHING` | else | loudness and attacks; the show runs on the best guess of a beat |
+| `HEARD_BARS` | beat and bar .5 or more | beats, bars, parts, drops |
+| `HEARD_BEATS` | only the beat is .5 or more | beats, counted in fours from the first one; parts |
+| `HEARD_NOTHING` | else | loudness and attacks, bars of four seconds; the show flows, slowly |
 
 `song_start()` plays a song at once, before it has been heard: loudness and attacks as they come, a slow even count. When `song_analyse()` is
 done, the true bars take over in about four seconds, never backwards. The platform code does not call it yet: today the song begins

@@ -10,6 +10,7 @@ struct Song {
     const float *pcm;
     long frames, start;                             // where the show begins, in frames
     int rate, steps;                                // steps of 10 ms in level[]
+    unsigned mark;                                  // see song_number()
     const Heard *heard;                             // 0 = not yet
     float *number;                                  // of every beat: bars since the first one
     double zero, turn, joined, soft;                // number of bar 0 of the show; bars of a whole round; when the beat was found, seconds to get there
@@ -25,10 +26,10 @@ static float larger(float a, float b) { return a > b ? a : b; }
 static float smaller(float a, float b) { return a < b ? a : b; }
 static int whole(double x) { int i = (int)x; return i > x ? i - 1 : i; }              // rounds down
 
-// Bars since the first one, at second t of the file. Not known yet: four seconds a bar, slower than any song.
+// Bars since the first one, at second t of the file. No beat, or not known yet: four seconds a bar, slower than any song.
 static double bar_at(const Song *s, double t) {
     const Heard *h = s->heard;
-    if (!h || h->beats < 2) return t * PACE;
+    if (!h || !h->sure || h->beats < 2) return t * PACE;
     int a = 0, z = h->beats - 1;                    // the beat before t: halve until found; outside of all beats the nearest two go on
     while (z - a > 1) { int m = (a + z) / 2; if (h->beat[m] <= t) a = m; else z = m; }
     return s->number[a] + ((double)s->number[z] - s->number[a]) * (t - h->beat[a]) / ((double)h->beat[z] - h->beat[a]);
@@ -65,7 +66,17 @@ static void live(Song *s) {
 static Song *new_song(const float *pcm, long frames, int rate) {
     if (!pcm || rate < 8000 || frames < rate) return 0;
     Song *s = take(sizeof *s);
-    if (s) { s->pcm = pcm; s->frames = frames; s->rate = rate; s->joined = -1e9; s->soft = 1; }
+    if (!s) return 0;
+    s->pcm = pcm; s->frames = frames; s->rate = rate; s->joined = -1e9; s->soft = 1;
+    // A number that belongs to this song: of each sixteenth of it but the last, whether it is louder than the one before. So it stays the same
+    // when the sound card runs at another rate.
+    float sum = 0, before = 0;
+    s->mark = 1;
+    for (int64_t i = 1; i < 1 << 20; i++) {
+        const float x = pcm[(i * frames >> 20) * 2];
+        sum += x < 0 ? -x : x;
+        if (!(i & 0xffff)) s->mark = s->mark * 2 + (sum > before), before = sum, sum = 0;
+    }
     return s;
 }
 // Only with everything in place, and in one step: from here on this song plays. The one before may still be in use just now,
@@ -111,15 +122,10 @@ void song_analyse(const float *pcm, long frames, int rate) {
             for (int i = a; i < z; i++) s->number[i] = bar + (float)(i - a) / (z < h->beats ? z - a : 4);
         }
 
-    // Eight bars before the first of the good drops
+    // A song begins with its first second. Only in a build with COMPOSED: eight bars before the bar at that second
     const double length = (double)frames / rate;
     double from = 0;
-    if (h->sure == HEARD_BARS && h->parts && !(before && !before->heard && before->pcm == pcm)) {
-        const Part *best = h->part + h->best, *p = h->part;
-        while (p < best && (p->kind != PART_DROP || p->power < .85f * best->power || p->better < .6f * best->better)) p++;
-        int drop = p->kind == PART_DROP ? p->bar : 0;
-        if (drop > 8) from = h->bar[drop - 8];
-    }
+    if (COMPOSED > 0) for (int i = 8; i < h->bars; i++) if (h->bar[i] < COMPOSED + .5) from = h->bar[i - 8];
     s->start = (long)(from * rate + .5);
     s->zero = from > 0 ? bar_at(s, from) : whole(bar_at(s, 0) + .1);      // a song that begins with a part of a bar begins inside of bar 0
     // After the last second the file begins again. The bars go on counting upwards there, by whole phrases
@@ -134,6 +140,7 @@ void song_analyse(const float *pcm, long frames, int rate) {
 }
 
 const Heard *song_heard(void) { const Song *s = own; return s ? s->heard : 0; }
+unsigned song_number(void) { const Song *s = own; return s && !(COMPOSED > 0) ? s->mark : 0; }
 
 // ---- what music.c asks for -------------------------------------------------------------------------------------------
 float song_length(const Song *s) { return (float)s->frames / s->rate; }
@@ -161,6 +168,17 @@ double song_bar_of(double second) {
     return s ? show_bar(s, second, second * s->rate + .5 < s->start) : 0;
 }
 
+// Between two steps of 10 ms. The picture of the sound hears an attack a little before it comes (.3 steps); the ear without foresight does not.
+static void levels_at(const Song *s, double second, float w, float *v) {
+    const double x = second * 100 - (s->heard ? .3 : 1);
+    const int i = whole(x), i0 = i < 0 ? 0 : i >= s->steps ? s->steps - 1 : i, i1 = i0 + 1 < s->steps ? i0 + 1 : i0;
+    for (int k = 0; k < LEVELS; k++) {
+        v[k] = (s->level[k][i0] + (s->level[k][i1] - s->level[k][i0]) * (float)(x - i)) * (1 / 255.f);
+        if (w < 1 && i0 < LIVE) v[k] = s->live[k][i0] * (1 / 255.f) * (1 - w) + v[k] * w;
+    }
+}
+void song_levels(double second, float level[6]) { levels_at(own, second, 1, level); }
+
 void song_at(const Song *s, double t, Beat *b) {
     double length = (double)s->frames / s->rate, in_file, bar, w = 1;
     t -= whole(t / length) * length;
@@ -176,14 +194,8 @@ void song_at(const Song *s, double t, Beat *b) {
     }
     b->t = (float)t; b->bar = (float)bar; b->k = (float)(t / length);
     b->beat = (float)(bar * 4 - whole(bar * 4));
-    float v[LEVELS], f;
-    for (int k = 0; k < LEVELS; k++) {
-        double x = in_file * 100 - (s->heard ? .3 : 1);        // .3: the picture of the sound hears an attack a little before it comes; 1: no foresight
-        int i = whole(x), i0 = i < 0 ? 0 : i >= s->steps ? s->steps - 1 : i, i1 = i0 + 1 < s->steps ? i0 + 1 : i0;
-        f = (float)(x - i);
-        v[k] = (s->level[k][i0] + (s->level[k][i1] - s->level[k][i0]) * f) * (1 / 255.f);
-        if (w < 1 && i0 < LIVE) v[k] = s->live[k][i0] * (1 / 255.f) * (1 - (float)w) + v[k] * (float)w;
-    }
+    float v[LEVELS];
+    levels_at(s, in_file, (float)w, v);
     b->low = v[0]; b->mid = v[1]; b->high = v[2]; b->kick = v[3]; b->snare = v[4]; b->lead = v[5];
     b->all = smaller(1, .35f * v[0] + .25f * v[1] + .2f * v[2] + .15f * v[5] + .25f * larger(v[3], v[4]));
 }
