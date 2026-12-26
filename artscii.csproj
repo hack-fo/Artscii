@@ -153,6 +153,7 @@
   </Target>
   <!-- ... and nothing for the linker but our own code and the names of the system's functions. -->
   <Target Name="OnlyOurs" AfterTargets="SetupOSSpecificProps" Condition="'$(Full)' != 'true'">
+    <PropertyGroup Condition="'$(Windows)' == 'true'"><ExportsFile></ExportsFile></PropertyGroup>      <!-- an empty list, from which Microsoft's linker makes an empty table -->
     <ItemGroup>
       <NativeLibrary Remove="@(NativeLibrary)" />
       <LinkerArg Remove="@(LinkerArg)" />
