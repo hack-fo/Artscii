@@ -31,10 +31,22 @@ jobs:
         shell: pwsh
         run: |
           mkdir songs | Out-Null
-          $p = Start-Process result\artscii-test.exe '--wav songs\track.wav' -Wait -PassThru
+          $p = Start-Process result\artscii-test.exe '--wav songs\track.wav' -PassThru
+          if (-not $p.WaitForExit(90000)) {                             # what does it wait for? A picture of the screen
+            Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+            $all = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $picture = New-Object System.Drawing.Bitmap $all.Width, $all.Height
+            [System.Drawing.Graphics]::FromImage($picture).CopyFromScreen($all.Location, [System.Drawing.Point]::Empty, $all.Size)
+            $picture.Save("$pwd\result\hangs.png")
+            Get-Process | Where-Object MainWindowTitle | Format-Table Name, CPU, MainWindowTitle
+            Get-Process artscii* | Format-List Name, CPU, WorkingSet64, Responding, Threads
+            Get-ChildItem songs; $p.Kill(); exit 1
+          }
+          Write-Host "track.wav: exit code $($p.ExitCode), $((Get-Item songs\track.wav).Length) bytes"
           if ($p.ExitCode -ne 0) { exit 1 }
           python tools/flac.py songs\track.wav songs\track.flac
-          if (Get-Command ffmpeg -ErrorAction SilentlyContinue) { ffmpeg -v error -i songs\track.wav -b:a 192k songs\track.mp3 }
+          Write-Host 'track.flac'
+          if (Get-Command ffmpeg -ErrorAction SilentlyContinue) { ffmpeg -nostdin -v error -i songs\track.wav -b:a 192k songs\track.mp3 }
           else { Write-Host 'no ffmpeg here: MP3 is not tested' }
           Get-FileHash songs\* | Format-Table Hash, Path
 
