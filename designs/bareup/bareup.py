@@ -36,7 +36,7 @@ def bareup_solo(s):
     # 76: a voice on every beat, and a bottle that knows how to dance
     M.jive(s, 76, 78); M.harbour(s, 76, 78, dance_=.6); M.volley(s, 76.25, 78, 1., size=2., seed=3, z=-5.5); fly(s, [k(76, .3, .02, 3.7, 1.5, .05, "cut"), k(77, -.3, .06, 4.2, 1.45, -.05), k(77, -.5, -.08, 3.5, 1.6, -.08, "cut"), k(78, .2, .04, 4.1, 1.45, .04)]); hush(s, 76, "freeze", turn=.7); hush(s, 77, "crt")
     party.play(s, [(78, "fly_through@town"), 79])
-    # 79: four strokes
+    # 79: three strokes
     Z.clock(s, 79, 79.75, .75, 0., at(79, 0, 4, 8)); M.harbour(s, 79, 80); fly(s, [k(79, -.6, -.14, 2.5, 1.20, -.20, "cut"), k(79.25, .55, .15, 2.4, 1.0, .18, "cut"), k(79.5, .0, .02, 2.0, 1.2, 0., "cut"), k(79.75, .0, .0, 1.4, 1.3, 0., "in")]); core(s, 79.75, 80); M.harbour(s, 79.75, 80)
     # 80: second drop
     party.drop(s, 80, 82, 2, "water", frm="dial", size=4.2); shock(s, 80, 1.1, 14., 4.); Z.battery(s, 80, 9, seed=3); hush(s, 80, "hole"); Z.chord(s, 81.75, side=-1, seed=4)
@@ -76,7 +76,7 @@ def bareup_rave(s):
     party.play(s, [(72, "hats@crowd"), (73, "gulp@crowd", 1), (74, "rings"), 76]); hush(s, 72, "slash"); hush(s, 73, "hole", side=-1)
     # 76: a voice on every beat
     party.play(s, [(76, "belts@crowd", 1), (77, "stomp@crowd", 2), (78, "equal@crowd", 4), 79]); hush(s, 76, "freeze", side=-1, turn=.7); hush(s, 77, "cls")
-    # 79: four strokes
+    # 79: three strokes
     punch(s, 79, 79.75); lasers(s, 79, 79.75, "tunnel"); fly(s, [k(79, .5, -.08, 3.8, 1.4, .10, "cut"), k(79.25, -.5, .10, 3.6, 1.35, -.10, "cut"), k(79.5, .15, .0, 3.4, 1.3, .0, "cut"), k(79.75, .1, .0, 2.9, 1.25)]); stutter(s, at(79, 0, 4, 8), .09, end=79.75, heat=lambda j: .2 if j == 0 else 0.); M.fountains(s, at(79, 0, 4, 8)); core(s, 79.75, 80)
     # 80: second drop
     party.drop(s, 80, 82, 2, "crowd", size=4.); lasers(s, 80, 82, "fan"); hush(s, 80, "rewind"); Z.chord(s, 81.75, side=-1, seed=2)

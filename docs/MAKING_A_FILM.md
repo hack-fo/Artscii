@@ -1,6 +1,6 @@
 # Making a film of your own
 
-A film is a folder in `designs/` with two files: the settings (`film.json`) and the choreography (a Python file). `render.py` finds it by itself.
+A film is a folder in `designs/` with `film.json` (settings) and a Python file (choreography). `render.py` finds it.
 
 ## The smallest film
 
@@ -42,7 +42,7 @@ def my_first(s):
 Then:
 
 ```bash
-python tools/dry.py my_first                             # goes through it without drawing: finds mistakes in seconds
+python tools/dry.py my_first                             # finds mistakes in seconds, draws nothing
 python tools/contact.py my_first sheet.jpg --n 24        # 24 small pictures on one sheet
 python render.py picture my_first 20 5s                  # single pictures in full size
 python render.py film my_first                           # the film, with the song
@@ -50,28 +50,84 @@ python render.py film my_first                           # the film, with the so
 
 ## How a choreography is written
 
-- All times are **bars of the song**. Bar 0 begins at 0.00 s of the file, a bar has four beats, so `64.25` is the second beat of bar 64. Which bar is where: [SONGS.md](SONGS.md) and the bar tables ([bareup](bars_bareup.txt), [computer](bars_computer.txt), [comedown](bars_comedown.txt)).
-- A **scene** is a function with the score and two bars: `twister(s, 66, 68)`. It changes the settings of the picture for these bars. Several scenes can work at the same time: `lasers` with `stomp`, for example. All of them are in the [reference](REFERENCE.md).
-- The **camera** is a list of keys: `k(bar, yaw, pitch, dist, ty, roll, ease)`. `yaw` and `pitch` are angles in radians, `dist` is how far away it is, `ty` the height it looks at. `ease="cut"` jumps to the place, `"out"` arrives slowly, `"in"` starts slowly.
-- A **stretch of your own**: `q = Span(s, 64, 66)` gives you these bars. `q.set(SAT=.5)` sets a value, `q.mul(...)` multiplies it, `q.add(...)` adds to it. `q.b` counts beats from the beginning of the stretch, `q.k` and `q.sn` are 1 on every kick and snare and die away, `q.lead` is how loud the melody is. All names of settings, with a comment for each, are in `engine/xmas/ctl.py`.
-- The **look** (colours, shapes, sky, floor) is a function in `engine/xmas/looks.py`. A design can have its own: write the function into your file and put its name behind `"look"`. Give it a name that is not in `looks.py` yet, otherwise the one from `looks.py` is used.
+| | |
+|---|---|
+| Time | Bars of the song. Bar 0 begins at 0.00 s. |
+| Beat | A bar has four: `64.25` is the second beat of bar 64. |
+| Which bar is where | [SONGS.md](SONGS.md#where-the-bars-are), bar tables: [bareup](bars_bareup.txt), [computer](bars_computer.txt), [comedown](bars_comedown.txt) |
+| Scene | A function with the score and two bars: `twister(s, 66, 68)`. All: [reference](REFERENCE.md). |
+| Several scenes | Can work at the same time. A later line overwrites an earlier one. |
+| Camera | `fly(s, [keys])`. A key: `k(bar, yaw, pitch, dist, ty, roll, ease)` |
+| `yaw`, `pitch`, `roll` | Angles in radians |
+| `dist`, `ty` | Distance, height it looks at |
+| `ease` | `"cut"` jumps, `"out"` arrives slowly, `"in"` starts slowly. Without it: smooth. |
+| Stretch of bars | `q = Span(s, 64, 66)`. `q.b`: beats since its beginning |
+| Own settings | `q.set(SAT=.5)` sets, `q.mul(...)` multiplies, `q.add(...)` adds. All names: `engine/xmas/ctl.py` |
+
+### Hits
+
+Drums: written by hand, bar by bar, in `engine/xmas/songs.py`. Loudness: measured from the song file.
+
+| Name | What it is |
+|---|---|
+| `s.kicks`, `s.snares`, `s.hats` | All hits, in beats (bar x 4) |
+| `q.K`, `q.S`, `q.H` | 1 on a kick, snare, hi-hat. About a third after 0.10, 0.12, 0.06 s |
+| `q.k`, `q.sn` | The same for kick and snare, slower: 0.26, 0.30 s |
+| `q.dir` | 1 or -1, changes on every snare |
+| `q.sub`, `q.mid`, `q.lead`, `q.high`, `q.loud` | Loudness: deep bass, middle, melody, treble, all |
+| `q.spec` | 32 parts of the sound, low to high |
+| `ears(s)` in `engine/xmas/ears.py` | Loudness of voice, melody, bass and drums. Only for `computer` and `comedown` |
+
+Example, from the scene `punch`: `q.set(TWIST=.55 * q.dir * q.sn)` twists the shape on every snare, each time the other way.
+
+`PUNCH = dict(my_first=dict(power=.85, angles=.28, space=0.))` in the Python file: the whole picture jumps with the drums. The key is the name of the function, `power=0` is off.
+
+### Looks
+
+`"look"` in `film.json` is a function in `engine/xmas/looks.py`: colours, light, sky, floor, and the figures a shape can turn into (`extra`). [All looks](REFERENCE.md#looks).
+
+A look of your own: write the function into your Python file and put its name behind `"look"`. The name must not be in `looks.py`, otherwise that one is used.
+
+### Words
+
+| Words | Where |
+|---|---|
+| Big words of `jolabass_computer` and `jolabass_comedown` | `engine/xmas/say.py`, switched on with `XMAS_SAY` in `film.json` |
+| Graffiti letters of `jolabass_short1` to `short6` | `engine/xmas/jola.py`, table `G`. The words: in the files of each design, see its README |
+| Letters made of points | `shapes.lettering`, used in `christmas_greeting` |
+
+`"env": {"XMAS_SAY": "a"}` in `film.json`: `a` words and signature, `b` also the line-up, `loop` the loop.
+
+Letters in `G`: A to Z, Ó, 0 to 9, `.`, `-` and a small `x`. Other small letters become capitals. Any other sign stops the program with a `KeyError`; add it to `G`.
+
+## How a picture is drawn
+
+### Two moments in one picture
+
+The world is computed 60 times a second. A film has 30 pictures a second, so each holds the light of two moments. With `"fps": 60` it is one moment.
+
+### Run-up
+
+Trails of light need the moments before. `"run_up"` says how many (60 a second) are drawn before a single picture and before every stretch of a film: 64, in `computer_flight` 100. `tools/contact.py` always takes 6, so its trails are shorter.
+
+Films that paint their pictures themselves (below) use neither.
 
 ## Kinds of films
 
 | | How | An example |
 |---|---|---|
 | Choreography | `"code": "file:function"`, no `"engine"` | `designs/bareup`, `designs/santadan` |
-| The same with flights over the town | `"engine": "plain"` as well | `designs/computer_trip`, `designs/comedown_flight` |
-| A film that paints its pictures itself | `"code": "file"`, `"pictures": 526`. The file has `picture(bar)`, `B0`, `B1`, `BPM`, `FPS` and `score()` | `designs/jolabass_short4_copper` |
+| The same with flights over the town | also `"engine": "plain"` | `designs/computer_trip`, `designs/comedown_flight` |
+| Paints its pictures itself | `"code": "file"`, `"pictures": 513`. The file has `picture(bar)`, `B0`, `BPM`, `FPS`, `score()` | `designs/jolabass_short4_copper` |
 
-All settings of `film.json` are listed at the beginning of `engine/films.py`.
+All settings of `film.json`: beginning of `engine/films.py`.
 
 ## A song of your own
 
-1. `python tools/newsong.py /path/to/song.mp3 --save mysong` measures the tempo and writes `songs/mysong.flac`, cut so that bar 0 is at 0.00 s. Check the first beat with your ears.
+1. `python tools/newsong.py /path/to/song.mp3 --save mysong` measures the tempo and writes `songs/mysong.flac`, cut so that bar 0 is at 0.00 s. It looks for 160 to 186 beats a minute; for others add for example `--tempo 120 140`. Check the first beat with your ears; if it is wrong: `--bar0 <seconds>`.
 2. Put the tempo into `BPM` in `engine/films.py`.
-3. Write the drums into `engine/xmas/songs.py`: a function `mysong_drums(s)` that says on which sixteenths the kick and the snare are, and a line in `DRUMS`. `bareup_drums` shows how.
+3. Write the drums into `engine/xmas/songs.py`: a function `mysong_drums(s)` and a line in `DRUMS`. Example: `bareup_drums`. `s.pattern(64, 72, (0, 2.5), (1, 3))`: kicks and snares of bars 64 to 72, in beats. `s.hits(71, (0, 10), (4, 12))`: extra kicks and snares of bar 71, in sixteenths.
 
 ## Before you show it to people
 
-`python tools/flash.py films/my_first.mp4` counts flashes. More than three in a second can hurt people with photosensitive epilepsy. `render.py` evens the light out by itself, unless `film.json` says `"even_out": false`.
+`python tools/flash.py films/my_first.mp4` counts flashes. More than three in a second can be dangerous for people with photosensitive epilepsy. `render.py` keeps this limit, unless `film.json` says `"even_out": false`.

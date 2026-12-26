@@ -6,7 +6,7 @@ We did not change any of them.
 | File | Family, version | Made by | Licence | Used for |
 |---|---|---|---|---|
 | `DejaVuSansMono-Bold.ttf` | DejaVu Sans Mono Bold 2.37 | Bitstream, DejaVu fonts team | Bitstream Vera licence, DejaVu changes are public domain: [DejaVuSansMono.txt](DejaVuSansMono.txt) | all the characters of the ASCII picture, small lines |
-| `LilitaOne-Regular.ttf` | Lilita One 1.002 | Juan Montoreano | SIL OFL 1.1: [LilitaOne.txt](LilitaOne.txt) | words of the one-minute rave promos |
+| `LilitaOne-Regular.ttf` | Lilita One 1.002 | Juan Montoreano | SIL OFL 1.1: [LilitaOne.txt](LilitaOne.txt) | words of the one-minute rave promos and of one Christmas greeting |
 | `PaytoneOne-Regular.ttf` | Paytone One 1.002 | Vernon Adams | SIL OFL 1.1: [PaytoneOne.txt](PaytoneOne.txt) | greeting "Happy 2027!" |
 | `TitanOne-Regular.ttf` | Titan One 1.001 | Rodrigo Fuenzalida | SIL OFL 1.1: [TitanOne.txt](TitanOne.txt) | greeting "Happy 2027!" |
 | `AlfaSlabOne-Regular.ttf` | Alfa Slab One 2.000 | JM Solé | SIL OFL 1.1: [AlfaSlabOne.txt](AlfaSlabOne.txt) | words in the Christmas scenes |

@@ -1,10 +1,14 @@
 # World data
 
-`world.tar.xz.part1` and `part2` are one packed file, cut in two because of the size limits of GitHub. Joined: 44 891 704 bytes. Unpacked: 287 MB, one folder `world/` with 22 files.
+Map of Tórshavn and the Faroe Islands. `python setup_engine.py` unpacks it into `engine/drone/world/`.
 
-`world.sha256` is the checksum of the joined file.
+| | |
+|---|---|
+| `world.tar.xz.part1`, `world.tar.xz.part2` | One file in two parts. Joined: 44 891 704 bytes, two xz streams. |
+| `world.sha256` | Checksum of the joined file |
+| Unpacked | 287 MB, folder `world/`, 22 files |
 
-Linux, macOS:
+By hand, Linux and macOS:
 
 ```bash
 cat data/world.tar.xz.part* > world.tar.xz
@@ -12,7 +16,7 @@ sha256sum -c data/world.sha256          # macOS: shasum -a 256 -c data/world.sha
 tar -xJf world.tar.xz                   # needs xz
 ```
 
-Any system, only Python:
+By hand, any system with Python:
 
 ```python
 import glob, hashlib, io, tarfile
@@ -21,6 +25,4 @@ assert hashlib.sha256(b).hexdigest() == open("data/world.sha256").read().split()
 tarfile.open(fileobj=io.BytesIO(b), mode="r:xz").extractall(".", filter="data")
 ```
 
-The packed file is made of two xz streams one after the other. `xz`, `tar` with xz and Python read that without help.
-
-The data is made from OpenStreetMap (© OpenStreetMap contributors, ODbL 1.0) and ArcticDEM (Polar Geospatial Center, CC BY 4.0). What you must write when you use it: [../LICENSES/DATA.md](../LICENSES/DATA.md).
+Made from OpenStreetMap (© OpenStreetMap contributors, ODbL 1.0) and ArcticDEM (Polar Geospatial Center, CC BY 4.0). Credits to write when you use it: [../LICENSES/DATA.md](../LICENSES/DATA.md).

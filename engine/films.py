@@ -10,7 +10,7 @@ film.json: title, borrows (other designs whose code this one uses), films: a lis
     fps        30 or 60        letters   12 (big, fill the picture) or 9 (small, only without an engine)      pure   false: letters are zoomed as in the first films
     folder     a folder inside the design whose files go before the others       older  true: an earlier version
     pictures   how many it has (only for films that paint themselves; the others: from the bars)
-    run_up     how many pictures are drawn before the first one of a stretch, so that trails of light are the same as in one go
+    run_up     how many moments (60 a second) are drawn before the first picture of a stretch, so that trails of light are the same as in one go
 name_option: the film shows a name (render.py: --name)
 How it is finished: even_out (never more than three flashes a second), fade (in, out: seconds), tail (the song's own end), sound (plain, round, ring, soft), rate: see render.py"""
 import importlib
