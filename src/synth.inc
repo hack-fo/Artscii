@@ -1,162 +1,113 @@
 ; ------------------------------------------------------------------------------------------------ the music
 ; Every sample is computed from its number alone, so all threads can work on different parts of the song at once.
+; Six voices, one formula: a sine, bent by a second sine and by noise, that gets softer:
+;       bump(short * t) * loud * sin(phase + bend * sin(3.01 * phase) + noise)
+; The phase of a drum is not t but its root: it falls, that is what makes a drum.
 
-; 65536 samples, chunk number eax. Stack of the floating point unit: t, time in sixteenths, is always at the bottom.
-synth:  shl     eax,16
-        xchg    edi,eax
-        lea     esi,[rdi+1]             ; noise
+; 65536 samples, left and right in turn; eax: which 65536.
+synth:  push    rbx
         sub     rsp,40
+        mov     ebx,bRoot
+        shl     eax,16
+        xchg    edi,eax
+        lea     r10d,[rdi+1]            ; noise
 .next:  mov     [rsp],edi
         fild    dword [rsp]
         fmul    dword [C(cStep)]
         fld     st0
         fisttp  dword [rsp]
-        mov     r10d,[rsp]              ; number of the sixteenth
-        mov     r9d,r10d
+        mov     r8d,[rsp]               ; number of the sixteenth
+        mov     r9d,r8d
         shr     r9d,7                   ; part of the film
-        mov     [rsp+8],esi
-        imul    esi,esi,16807
-        mov     [rsp],esi
-
-        ; kick: a sine that falls: sin(k sqrt(t))
-        mov     edx,KICK
-        mov     al,KICKPARTS
-        fld     st0
+        fldz                            ; the mix; below it the time
+        mov     esi,VOICES
+.voice: vpmovzxbd ymm0,[rsi+5]
+        vcvtdq2ps ymm0,ymm0
+        vmovups [rsp],ymm0
+        fld     st1
         call    since
         fld     st0
-        fmul    dword [C(c04)]
+        fmul    dword [rsp]
+        fmul    dword [C(c16th)]
         call    bump
-        fxch
+        fld     st0                     ; kick and snare push the others aside
+        fmul    dword [rsp+20]
+        fmul    dword [C(c16th)]
+        fld1
+        fsubrp
+        fmulp   st3,st0
+        fmul    dword [rsp+16]
+        fmul    dword [C(c16th)]
+        fxch                            ; time, loudness, mix
+        cmp     byte [rsi+10],0
+        je      .tone
         fsqrt
-        fmul    dword [C(cKick)]
-        fsin
-        fmul    st0,st1                 ; kick, its envelope, t
-
-        ; snare: a higher falling sine and noise
-        fld     st2
-        mov     edx,SNARE
-        mov     al,SNAREPARTS
-        call    since
-        fld     st0
-        fmul    dword [C(c07)]
-        call    bump
-        fxch
-        fsqrt
-        fmul    dword [C(cSnare)]
-        fsin
-        fild    dword [rsp]
-        fmul    dword [C(cNoise)]
-        faddp
-        fmulp
-        faddp                           ; mix, envelope of the kick, t
-
-        ; hats: only the fast part of the noise
-        fild    dword [rsp]
-        fild    dword [rsp+8]
-        fsubp
-        fmul    dword [C(cNoise)]
-        fld     st3
-        mov     edx,HATS
-        mov     al,HATPARTS
-        call    since
-        fadd    st0,st0
-        call    bump
-        fmulp
-        fmul    dword [C(c012)]
-        faddp
-
-        ; bass: two sines that are not quite in tune bend each other
-        fld     st2
-        mov     edx,BASS
-        mov     al,BASSPARTS
-        call    since
-        mov     eax,r10d
-        shr     eax,5
-        and     eax,3
-        movzx   eax,byte [bRoot+rax]
-        mov     [rsp+16],eax
-        fild    dword [rsp+16]
-        fmulp
+.tone:  fmul    dword [rsp+4]
         fmul    dword [C(cTone)]
+        mov     eax,r8d                 ; the note: root of these two bars x melody (xlatb: al = [rbx + al])
+        shr     eax,5
+        and     al,3
+        xlatb
+        xchg    ecx,eax
+        lea     eax,[r8*5]
+        shr     eax,1
+        and     al,[rsi+11]
+        add     al,bMelody-bRoot
+        xlatb
+        mul     cl
+        mov     [rsp],eax
+        fimul   word [rsp]
         fld     st0
         fmul    dword [C(cBend)]
-        fsin
-        fld     st4
-        fmul    dword [C(c04)]          ; and how much they do goes up and down
-        fsin
-        fadd    dword [C(c18)]
-        fmulp
+        test    dil,1                   ; a little different on the right
+        jz      .left
+        fadd    dword [C(kHalf)]
+.left:  fsin
+        fmul    dword [rsp+8]
+        faddp
+        imul    r10d,r10d,93
+        mov     [rsp],r10d
+        fild    dword [rsp]
+        fmul    dword [C(cNoise)]
+        fmul    dword [rsp+12]
         faddp
         fsin
-        fld1
-        fsub    st0,st3                 ; it makes room for the kick
         fmulp
-        fmul    dword [C(c07)]
-        ; only in its parts: long after the last note there is none
-        bt      dword [C(cBassParts)],r9d
-        jc      .bass
-        fmul    dword [C(c012)]
-.bass:  faddp
-        fsin                            ; too loud is folded back softly
-        fstp    dword [DRY+rdi*8]
-        fstp    st0
-
-        ; bells for the echo
-        fld     st0
-        mov     edx,BELLS
-        mov     al,255
-        call    since
-        lea     eax,[r10*5]
-        shr     eax,1
-        and     eax,7
-        movzx   eax,byte [bBell+rax]
-        mov     [rsp+16],eax
-        fild    dword [rsp+16]
-        fmul    st0,st1
-        fmul    dword [C(cTone)]
-        fmul    dword [C(c8)]
-        fsin
+        faddp
+        add     esi,12
+        cmp     esi,VOICEEND
+        jb      .voice
         fxch
-        fmul    dword [C(c07)]
-        call    bump
+        fmul    dword [C(c16th)]
+        call    fade
         fmulp
-        fmul    dword [C(c016)]
-        fstp    dword [DRY+rdi*8+4]
-        fstp    st0
-
+        fstp    dword [DRY+rdi*4]
         inc     edi
         test    di,di
         jnz     .next
         add     rsp,40
+        pop     rbx
         ret
 
-music:  sub     rsp,40
-        push    CHUNKS
-        pop     rax
-        mov     edx,synth
-        call    par
+; The echo: three sixteenths later, on the other side, without the bass, over and over. Then 16 bit numbers for Windows.
+; (sin: too loud is not cut off but folded back softly)
+%macro ECHO 0
         mov     esi,wavHead
         mov     edi,WAV
         push    11
         pop     rcx
         rep     movsd
-        mov     ecx,CHUNK*CHUNKS
+        mov     ecx,PCMSIZE/2
         mov     esi,DRY
-.out:   movss   xmm1,[rsi+4]            ; the echo, over and over, softer and softer
-        movss   xmm2,[rsi+4-8*ECHO1]
-        mulss   xmm2,[C(cHalf)]
-        addss   xmm1,xmm2
-        movss   [rsi+4],xmm1
-        movss   xmm0,[rsi]
-        addss   xmm1,xmm0
-        addss   xmm0,[rsi+4-8*ECHO2]    ; a little later on the right
-        unpcklps xmm1,xmm0
-        mulps   xmm1,[YF(kLoud)]
-        cvtps2dq xmm1,xmm1
-        packssdw xmm1,xmm1
-        movd    eax,xmm1
-        stosd
-        add     esi,8
+.out:   fld     dword [rsi-4*DELAY]
+        fsub    dword [rsi-4*DELAY-4*40]
+        fmul    dword [c04]
+        fadd    dword [rsi]
+        fst     dword [rsi]
+        fsin
+        fmul    dword [cLoud]
+        fistp   word [rdi]
+        scasw
+        lodsd
         loop    .out
-        add     rsp,40
-        ret
+%endmacro

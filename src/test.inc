@@ -1,16 +1,16 @@
 ; The switches of the test program. None of this is in the intro.
-;   --shot <seconds> <file.bmp>  (as often as you like)   --size <W>x<H>   --bench   --wav <file>
+;   --shot <seconds> <file.bmp>  (as often as you like)   --size <W>x<H>   --bench [seconds]   --wav <file>   --window
 ; It uses msvcrt.dll, which is part of every Windows.
         DLL     msvcrt,strtok,atof,sscanf,printf,fopen,fwrite,fclose
 tSpace  db      " ",0
 tWxH    db      "%dx%d",0
 tWB     db      "wb",0
 tHead   db      "%d x %d dots, %d x %d letters of %d x %d",10,0
-tLine   db      "%-8s average %7.3f ms   worst %7.3f ms",10,0
-tNames  db      "build",0,0,0,"trace",0,0,0,"glow",0,0,0,0,"press",0,0,0,"all",0,0,0,0,0
+tLine   db      "%-8s average %6.2f ms, best picture %6.2f, worst picture %6.2f",10,0
+tNames  db      "blocks",0,0,"letters",0,"glow",0,0,0,0,"all",0,0,0,0,0
 tMs     dq      1000.0
 tSec    dq      1.3793103448            ; seconds in a bar
-tStep   dd      F(0.0333333)
+tStep   dd      F(0.1)
 
 test_args:
         push    rdi
@@ -32,14 +32,14 @@ test_args:
         je      .bench
         cmp     eax,'--wa'
         je      .wav
+        cmp     eax,'--wi'
+        jne     .more
+        inc     dword [tWindow]
 .more:  xor     ecx,ecx
         jmp     .next
-.shot:  call    .word
-        mov     rcx,rax
-        call    [atof]
+.shot:  call    .number
         mov     esi,[tShots]
         inc     dword [tShots]
-        divsd   xmm0,[tSec]
         movsd   [tTime+rsi*8],xmm0
         call    .word
         mov     [tName+rsi*8],rax
@@ -60,6 +60,14 @@ test_args:
         pop     rsi
         pop     rdi
         ret
+.number:                                ; seconds -> bars
+        sub     rsp,40
+        call    .word
+        mov     rcx,rax
+        call    [atof]
+        divsd   xmm0,[tSec]
+        add     rsp,40
+        ret
 .word:  sub     rsp,40
         xor     ecx,ecx
         mov     edx,tSpace
@@ -67,6 +75,7 @@ test_args:
         add     rsp,40
         ret
 
+; after the window is there: another size?
 test_size:
         mov     eax,[tSize]
         test    eax,eax
@@ -76,24 +85,158 @@ test_size:
         mov     [V(vRect+12)],eax
 .no:    ret
 
+; before the music: pictures and speed need none
 test_begin:
         sub     rsp,40
-        push    rsi
-        push    rdi
+        mov     ecx,tFreq
+        call    [QueryPerformanceFrequency]
+        add     rsp,40
+        mov     eax,[tShots]
+        add     eax,[tBench]
+        jz      .music
+        pop     rax                     ; go on somewhere else
+        jmp     frame
+.music: ret
+
+test_music:
+        cmp     qword [tWav],0
+        je      .no
+        sub     rsp,40
+        mov     rcx,[tWav]
+        mov     edx,tWB
+        call    [fopen]
+        mov     rsi,rax
+        mov     ecx,WAV
+        mov     edx,PCMSIZE+44
+        mov     r8d,1
+        mov     r9,rsi
+        call    [fwrite]
+        mov     rcx,rsi
+        call    [fclose]
+        mov     ebp,WP
+        jmp     quit
+.no:    ret
+
+; the time is not that of the clock but the one we want to look at
+test_time:
+        sub     rsp,40
         cmp     dword [tShots],0
         je      .bench
+        mov     eax,[tN]                ; two pictures each, because the glow comes one picture later
+        shr     eax,1
+        cmp     eax,[tShots]
+        jae     .quit
+        cvtsd2ss xmm0,[tTime+rax*8]
+        jmp     .set
+.bench: cmp     dword [tBench],0
+        je      .no
+        mov     eax,[tN]                ; the whole film in 640 pictures, again and again: the smallest time of each counts
+        cdq
+        div     dword [cPics]
+        cmp     eax,ROUNDS
+        jae     .say
+        mov     [tPic],edx
+        cvtsi2ss xmm0,edx
+        mulss   xmm0,[tStep]
+.set:   movss   [V(vBar)],xmm0
+        call    clock
+.no:    add     rsp,40
+        ret
+.say:   mov     edx,[V(vRect+8)]
+        mov     r8d,[V(vRect+12)]
+        mov     r9d,[V(vCols)]
+        mov     eax,[V(vRows)]
+        sub     rsp,64
+        mov     [rsp+32],rax
+        mov     eax,[V(vCW)]
+        mov     [rsp+40],rax
+        mov     eax,[V(vCH)]
+        mov     [rsp+48],rax
+        mov     ecx,tHead
+        call    [printf]
         xor     esi,esi
-.shot:  movsd   xmm0,[tTime+rsi*8]
-        cvtsd2ss xmm0,xmm0
-        movss   [V(vBar)],xmm0
-        sub     rsp,32
-        call    picture
-        ; a bmp of 32 bits a dot
-        mov     ecx,[tName+rsi*8]
+.line:  mov     eax,esi
+        imul    eax,eax,8*PICS
+        add     eax,tBest
+        xorps   xmm0,xmm0               ; sum, best, worst of this part over all pictures
+        movsd   xmm1,[rax]
+        movsd   xmm2,xmm1
+        mov     ecx,PICS
+.sum:   addsd   xmm0,[rax]
+        minsd   xmm1,[rax]
+        maxsd   xmm2,[rax]
+        add     eax,8
+        loop    .sum
+        cvtsi2sd xmm3,[cPics]
+        divsd   xmm0,xmm3
+        movq    r8,xmm0
+        movq    r9,xmm1
+        movsd   [rsp+32],xmm2
+        mov     ecx,tLine
+        lea     edx,[tNames+rsi*8]
+        call    [printf]
+        inc     esi
+        cmp     esi,4
+        jb      .line
+.quit:  jmp     quit
+PICS    equ     640
+ROUNDS  equ     6
+cPics   dd      PICS
+
+clock:  sub     rsp,40
+        mov     eax,[tPart]
+        lea     ecx,[tQ+rax*8]
+        call    [QueryPerformanceCounter]
+        inc     dword [tPart]
+        add     rsp,40
+        ret
+
+; called after the blocks, after the letters, after the glow
+test_tick:
+        call    clock
+        cmp     dword [tPart],4
+        jb      .no
+        mov     dword [tPart],0
+        xor     ecx,ecx
+.t:     mov     rax,[tQ+8+rcx*8]
+        sub     rax,[tQ+rcx*8]
+        cmp     ecx,3
+        jb      .part
+        mov     rax,[tQ+24]
+        sub     rax,[tQ]
+.part:  cvtsi2sd xmm0,rax
+        mulsd   xmm0,[tMs]
+        cvtsi2sd xmm1,qword [tFreq]
+        divsd   xmm0,xmm1
+        mov     eax,ecx
+        imul    eax,eax,PICS
+        add     eax,[tPic]
+        cmp     dword [tN],PICS
+        jb      .first
+        minsd   xmm0,[tBest+rax*8]
+.first: movsd   [tBest+rax*8],xmm0
+        inc     ecx
+        cmp     ecx,4
+        jb      .t
+        inc     dword [tN]
+        cmp     dword [tShots],0
+        je      .no
+        test    byte [tN],1
+        jz      test_save
+.no:    ret
+
+; the picture as a bmp of 32 bits a dot
+test_save:
+        push    rsi
+        push    rdi
+        sub     rsp,40
+        mov     esi,[tN]
+        shr     esi,1
+        mov     ecx,[tName-8+rsi*8]
         mov     edx,tWB
         call    [fopen]
         mov     [tFile],rax
-        mov     edi,MSG
+        mov     edi,tBmp
         mov     word [rdi],'BM'
         mov     dword [rdi+10],54
         mov     dword [rdi+14],40
@@ -115,7 +258,7 @@ test_begin:
         xor     edi,edi
 .row:   mov     ecx,edi
         imul    ecx,[V(vPitch)]
-        add     ecx,[V(vBits)]
+        add     ecx,[V(vPic)]
         mov     edx,[V(vRect+8)]
         shl     edx,2
         mov     r8d,1
@@ -126,107 +269,7 @@ test_begin:
         jb      .row
         mov     rcx,[tFile]
         call    [fclose]
-        add     rsp,32
-        inc     esi
-        cmp     esi,[tShots]
-        jb      .shot
-        jmp     quit
-.bench: cmp     dword [tBench],0
-        je      .no
-        sub     rsp,64
-        mov     ecx,tHead
-        mov     edx,[V(vRect+8)]
-        mov     r8d,[V(vRect+12)]
-        mov     r9d,[V(vCols)]
-        mov     eax,[V(vRows)]
-        mov     [rsp+32],rax
-        mov     eax,[V(vCW)]
-        mov     [rsp+40],rax
-        mov     eax,[V(vCH)]
-        mov     [rsp+48],rax
-        call    [printf]
-        mov     ecx,tFreq
-        call    [QueryPerformanceFrequency]
-.pic:   mov     ecx,tQ
-        call    [QueryPerformanceCounter]
-        call    build
-        mov     ecx,tQ+8
-        call    [QueryPerformanceCounter]
-        mov     eax,[V(vRows)]
-        mov     edx,strip
-        call    par
-        mov     ecx,tQ+16
-        call    [QueryPerformanceCounter]
-        call    blur
-        call    sign
-        mov     ecx,tQ+24
-        call    [QueryPerformanceCounter]
-        mov     eax,[V(vRows)]
-        mov     edx,press
-        call    par
-        mov     ecx,tQ+32
-        call    [QueryPerformanceCounter]
-        xor     ecx,ecx
-.t:     mov     rax,[tQ+8+rcx*8]
-        sub     rax,[tQ+rcx*8]
-        cmp     ecx,4
-        jb      .part
-        mov     rax,[tQ+32]
-        sub     rax,[tQ]
-.part:  cvtsi2sd xmm0,rax
-        mulsd   xmm0,[tMs]
-        cvtsi2sd xmm1,qword [tFreq]
-        divsd   xmm0,xmm1
-        movsd   xmm1,[tSum+rcx*8]
-        addsd   xmm1,xmm0
-        movsd   [tSum+rcx*8],xmm1
-        maxsd   xmm0,[tMax+rcx*8]
-        movsd   [tMax+rcx*8],xmm0
-        inc     ecx
-        cmp     ecx,5
-        jb      .t
-        inc     dword [tN]
-        movss   xmm0,[V(vBar)]
-        addss   xmm0,[tStep]
-        movss   [V(vBar)],xmm0
-        cmp     dword [V(vBar)],F(64.0)
-        jb      .pic
-        xor     esi,esi
-.say:   cvtsi2sd xmm1,dword [tN]
-        movsd   xmm2,[tSum+rsi*8]
-        divsd   xmm2,xmm1
-        movsd   xmm3,[tMax+rsi*8]
-        movq    r8,xmm2
-        movq    r9,xmm3
-        mov     ecx,tLine
-        lea     edx,[tNames+rsi*8]
-        call    [printf]
-        inc     esi
-        cmp     esi,5
-        jb      .say
-        jmp     quit
-.no:    pop     rdi
-        pop     rsi
         add     rsp,40
-        ret
-
-test_music:
-        cmp     qword [tWav],0
-        je      .no
-        sub     rsp,40
-        mov     rcx,[tWav]
-        mov     edx,tWB
-        call    [fopen]
-        mov     rsi,rax
-        mov     ecx,WAV
-        mov     edx,CHUNK*CHUNKS*4+44
-        mov     r8d,1
-        mov     r9,rsi
-        call    [fwrite]
-        mov     rcx,rsi
-        call    [fclose]
-        jmp     quit
-.no:    ret
-
-test_time:
+        pop     rdi
+        pop     rsi
         ret

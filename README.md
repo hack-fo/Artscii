@@ -1,7 +1,35 @@
 # artscii, real time: assembler only
 
-A tiny intro written completely in x86-64 assembler: window, picture, letters, sound. It is a small work of its own, not a copy of the big demo.
+State: in development. 4,608 bytes, not packed.
 
-**Status: being written.** Goal: 4 to 8 KB for the whole program, without a packer.
+## Needs
 
-The films this comes from are on the [main branch](../../tree/main). The big demo: [assembler and C](../../tree/realtime-asm-c), [C#](../../tree/realtime-csharp).
+Windows 10/11 64-bit, processor with AVX2 and FMA. Nothing else.
+
+## Build
+
+Any system with [NASM](https://www.nasm.us):
+
+```bash
+git clone -b realtime-asm https://github.com/hack-fo/artscii.git
+```
+```bash
+cd artscii/src && nasm -f bin -o artscii4k.exe intro.asm
+```
+
+| Switch | |
+|---|---|
+| `-DTEST` | with test switches, see `src/test.inc` |
+
+## Files
+
+| File | |
+|---|---|
+| `src/intro.asm` | start, window, main loop |
+| `src/shape.inc` | the shapes |
+| `src/trace.inc` | rays and light |
+| `src/synth.inc` | sound |
+| `src/data.inc`, `src/tables.inc` | numbers |
+| `src/pe.inc`, `src/imports.inc` | header of the exe, functions of Windows |
+
+Licence: MIT. Other versions: [assembler + C](../../tree/realtime-asm-c), [C#](../../tree/realtime-csharp). Films: [main](../../tree/main).
