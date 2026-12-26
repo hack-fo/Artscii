@@ -2,7 +2,9 @@
 // Windows.cs - Windows 10 and 11: window, picture on the screen, threads, sound. Follows platform_win.c of the C version.
 //
 // Three threads besides the workers of Pool.cs: one owns the window (it must answer Windows at any time, also while
-// somebody drags the window), one draws, one feeds the sound card. They talk through a few plain numbers.
+// somebody drags the window), one draws, one feeds the sound card. They talk through a few plain numbers. A fourth one
+// comes for a moment when there is a song to read.
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading;
 
@@ -21,14 +23,15 @@ static unsafe partial class Demo
     [DllImport(K), Direct] static extern int QueryPerformanceFrequency(long* f);
     [DllImport(K), Direct] static extern nint CreateThread(void* security, nint stack, delegate* unmanaged<void*, uint> fn, void* arg, uint flags, uint* id);
     [DllImport(K), Direct] static extern nint GetCurrentThread();
+    [DllImport(K), Direct] static extern uint GetCurrentThreadId();
     [DllImport(K), Direct] static extern int SetThreadPriority(nint thread, int priority);
     [DllImport(K), Direct] static extern int CloseHandle(nint h);
     [DllImport(K), Direct] static extern uint WaitForSingleObject(nint h, uint ms);
     [DllImport(K), Direct] static extern void GetSystemInfo(int* info);
     [DllImport(K), Direct] static extern int IsProcessorFeaturePresent(uint feature);
     [DllImport(K), Direct] static extern long GetEnabledXStateFeatures();
-    [DllImport(K), Direct] static extern nint LoadLibraryExA(byte* name, nint zero, uint flags);
-    [DllImport(K), Direct] static extern void* GetProcAddress(nint dll, byte* name);
+    [DllImport(K), Direct] static extern void RtlCaptureContext(void* registers);
+    [DllImport(K), Direct] static extern void RtlRestoreContext(void* registers, void* exception);
     [DllImport(K), Direct] static extern void Sleep(uint ms);
     [DllImport(K), Direct] static extern void ExitProcess(uint code);
     [DllImport(K), Direct] static extern uint SetThreadExecutionState(uint flags);
@@ -36,29 +39,30 @@ static unsafe partial class Demo
     [DllImport(SY), Direct] static extern void WakeByAddressAll(int* p);
 
     // Two pieces of address space, far larger than needed; Windows only gives memory for what is really taken.
-    const nint ROOM = 0x3fff0000;             // nearly a gigabyte
+    // Part 1 belongs to the drawing thread while it sets up the engine for a new size; whoever else asks gets part 0.
+    static nint ROOM => (nint)4 << 30;
     static byte* part0, part1;
-    static nint used0, used1;
-    static int part;
+    static long used0, used1;
+    static uint sets_up;                                                    // the thread that gets part 1
 
-    static void* mem(nint bytes)
+    public static void* mem(nint bytes)                                     // zeroed, 64-byte aligned, never freed
     {
-        if (part0 == null)
-        {
-            part0 = (byte*)VirtualAlloc(null, ROOM * 2, 0x2000, 4);
-            part1 = part0 + ROOM;
-        }
-        byte* p = part == 0 ? part0 + used0 : part1 + used1;
+        if (part0 == null) { part0 = (byte*)VirtualAlloc(null, ROOM * 2, 0x2000, 4); part1 = part0 + ROOM; }
+        bool one = GetCurrentThreadId() == sets_up;
         bytes = (bytes + 63) & ~63;
-        if (part == 0) used0 += bytes; else used1 += bytes;
-        if (VirtualAlloc(p, bytes, 0x1000, 4) == null) { say(Text("Not enough memory."u8)); ExitProcess(1); }
+        nint at = (nint)(one ? Interlocked.Add(ref used1, bytes) : Interlocked.Add(ref used0, bytes)) - bytes;
+        byte* p = (one ? part1 : part0) + at;
+        if (at + bytes > ROOM || VirtualAlloc(p, bytes, 0x1000, 4) == null) { say(Text("Not enough memory."u8)); ExitProcess(1); }
         return p;
     }
     static void mem_part(int p)
     {
-        part = p;
-        if (p == 1 && used1 != 0) { VirtualFree(part1, used1, 0x4000); used1 = 0; }
+        sets_up = p != 0 ? GetCurrentThreadId() : 0;
+        if (p != 0 && used1 != 0) { VirtualFree(part1, (nint)used1, 0x4000); used1 = 0; }
     }
+    // Large pieces that go back to the system.
+    public static void* take(nint bytes) => VirtualAlloc(null, bytes, 0x3000, 4);
+    public static void give(void* p) { if (p != null) VirtualFree(p, 0, 0x8000); }
 
     static double tick;
     static double now()
@@ -74,17 +78,27 @@ static unsafe partial class Demo
     static void sys_sleep_on(ref int p, int seen) { fixed (int* q = &p) WaitOnAddress(q, &seen, 4, 0xffffffff); }
     static void sys_wake(ref int p) { fixed (int* q = &p) WakeByAddressAll(q); }
 
-    // Numbers near zero count as zero, they are slow otherwise. C# has no word for that switch, the C library of Windows has.
+    // This thread: numbers near zero count as zero, they are slow otherwise. C# has no word for that switch. But Windows can
+    // write down all registers of a thread and set them again, and the switch is one of them. Setting them also brings the
+    // thread back to where they were written down, so the way through here goes twice past the first call.
+    [MethodImpl(MethodImplOptions.NoInlining)]
     static void fast_floats()
     {
-        var set = (delegate* unmanaged<uint, uint, uint>)GetProcAddress(LoadLibraryExA(Text("ucrtbase.dll"u8), 0, 0x800), Text("_controlfp"u8));
-        if (set != null) set(0x01000000, 0x03000000);
+        byte* room = stackalloc byte[1232 + 15], registers = (byte*)((nint)room + 15 & ~15);
+        int passes = 0;
+        RtlCaptureContext(registers);
+        if (Interlocked.Add(ref passes, 1) > 1) return;
+        *(uint*)(registers + 0x34) |= 0x8040;                               // MXCSR: results near zero, and inputs near zero
+        *(uint*)(registers + 0x118) |= 0x8040;                              // it stands there twice
+        RtlRestoreContext(registers, null);
     }
 
     // ---- text and files ------------------------------------------------------------------------------------------
     [DllImport(K), Direct] static extern nint GetStdHandle(int which);
     [DllImport(K), Direct] static extern int AttachConsole(int process);
     [DllImport(K), Direct] static extern nint CreateFileW(char* path, uint access, uint share, void* security, uint how, uint flags, nint template);
+    [DllImport(K), Direct] static extern int GetFileSizeEx(nint f, long* bytes);
+    [DllImport(K), Direct] static extern int ReadFile(nint f, void* data, uint bytes, uint* done, void* overlapped);
     [DllImport(K), Direct] static extern int WriteFile(nint f, void* data, uint bytes, uint* done, void* overlapped);
     [DllImport(K), Direct] static extern char* GetCommandLineW();
     [DllImport(K), Direct] static extern int MultiByteToWideChar(uint page, uint flags, byte* s, int n, char* to, int room);
@@ -105,17 +119,55 @@ static unsafe partial class Demo
         if (f == 0 || f == -1 || WriteFile(f, s, n, &n, null) == 0) MessageBoxA(window, s, Text("artscii"u8), 0);   // started with a double click
     }
 
+    const int PATH = 2048;                                                  // letters of a path at most
+    static nint file_open(byte* path, uint access, uint share, uint how)
+    {
+        char* wide = stackalloc char[PATH];
+        return MultiByteToWideChar(65001, 0, path, -1, wide, PATH) != 0 ? CreateFileW(wide, access, share, null, how, 0, 0) : -1;
+    }
     static int file_save(byte* path, void* data, nint bytes)
     {
         uint n = 0;
-        char* wide = (char*)mem(4096);
-        MultiByteToWideChar(65001, 0, path, -1, wide, 2048);
-        nint f = CreateFileW(wide, 0x40000000, 0, null, 2, 0, 0);
+        nint f = file_open(path, 0x40000000, 0, 2);
         bool ok = f != -1 && WriteFile(f, data, (uint)bytes, &n, null) != 0 && n == (uint)bytes;
         CloseHandle(f);
         if (!ok) say(Text("Could not write the file.\n"u8));
         return ok ? 0 : 1;
     }
+    static byte* file_load(byte* path, nint* bytes)                         // give() it back; some 0 follow the file; null = there is none
+    {
+        long size = 0;
+        uint n = 0;
+        byte* all = null;
+        nint f = file_open(path, 0x80000000, 1, 3);
+        if (f == -1) return null;
+        if (GetFileSizeEx(f, &size) != 0 && size < 0x7fffff00) all = (byte*)take((nint)size + Decode.PAD);
+        if (all != null && (ReadFile(f, all, (uint)size, &n, null) == 0 || n != size)) { give(all); all = null; }
+        CloseHandle(f);
+        *bytes = (nint)size;
+        return all;
+    }
+
+    // ---- a song while the show goes on ---------------------------------------------------------------------------
+    // The old music plays until the new one is ready.
+    static int loading;
+    [UnmanagedCallersOnly]
+    static uint song_thread(void* path)
+    {
+        fast_floats();
+        card_ask();
+        int r = song_load((byte*)path);
+        if (r != 0)
+        {
+            song_rate = r; paused = 0; clock_set(0, 0);
+            Interlocked.Add(ref sound_order, 1);
+            if (song_before != null) { Sleep(500); give(song_before); song_before = null; }      // the sound thread may just be reading it
+        }
+        Volatile.Write(ref loading, 0);                                     // before the message: the show does not wait for somebody to read it
+        if (r == 0) MessageBoxA(window, no_song, Text("artscii"u8), 0x40);
+        return 0;
+    }
+    static void load_soon(byte* path) { if (Interlocked.Exchange(ref loading, 1) == 0) sys_thread(&song_thread, path); }
 
     // ---- COM: an object is a pointer to a table of functions, a method is its number in that table ----------------
     static void** table(void* o) => *(void***)o;
@@ -159,11 +211,27 @@ static unsafe partial class Demo
 
     struct WaveFormat { public ushort kind, channels; public int rate, bytes; public ushort block, bits, extra; }
 
-    static void* usual_card()
+    static void* cards() { void* o = null; CoCreateInstance(Text(iids), null, 23, Text(iids) + 16, &o); return o; }
+    static void* usual_card(void* all)
     {
         void* d = null;
-        ((delegate* unmanaged<void*, int, int, void**, int>)table(devices)[4])(devices, 0, 1, &d);      // GetDefaultAudioEndpoint
+        if (all != null) ((delegate* unmanaged<void*, int, int, void**, int>)table(all)[4])(all, 0, 1, &d);        // GetDefaultAudioEndpoint
         return d;
+    }
+    static void* client(void* d)
+    {
+        void* c = null;
+        if (d != null) ((delegate* unmanaged<void*, byte*, uint, void*, void**, int>)table(d)[3])(d, Text(iids) + IAudioClient * 16, 23, null, &c);     // Activate
+        return c;
+    }
+
+    static void card_ask()                                                  // at which rate does it run? With objects of its own: the sound may be playing
+    {
+        CoInitializeEx(null, 0);
+        void* all = cards(), d = usual_card(all), c = client(d);
+        WaveFormat* mix = null;
+        if (c != null && call(c, 8, &mix) >= 0) { card_rate = mix->rate; CoTaskMemFree(mix); }                      // GetMixFormat
+        drop(ref c); drop(ref d); drop(ref all);
     }
 
     static void sound_close() { drop(ref writer); drop(ref heard); drop(ref volume); drop(ref card); CoTaskMemFree(card_id); card_id = null; }
@@ -171,14 +239,13 @@ static unsafe partial class Demo
     static bool sound_open()
     {
         if (want_mute != 0) return false;
-        if (devices == null) { void* o = null; CoCreateInstance(Text(iids), null, 23, Text(iids) + 16, &o); devices = o; }
-        void* d = devices != null ? usual_card() : null;
+        if (devices == null) devices = cards();
+        void* d = usual_card(devices);
         if (d == null) return false;
-        char* id; void* c = null;
+        char* id = null;
         call(d, 5, &id);                                                    // GetId
         card_id = id;
-        ((delegate* unmanaged<void*, byte*, uint, void*, void**, int>)table(d)[3])(d, Text(iids) + IAudioClient * 16, 23, null, &c);    // Activate
-        card = c;
+        card = client(d);
         drop(ref d);
         WaveFormat f;
         f.kind = 3; f.channels = 2; f.rate = song_rate; f.bytes = song_rate * 8; f.block = 8; f.bits = 32; f.extra = 0;     // floats
@@ -205,16 +272,16 @@ static unsafe partial class Demo
         }
     }
 
-    // Plays until something is wrong with the card: it was pulled out, another one became the usual one.
+    // Plays until something is wrong with the card: it was pulled out, another one became the usual one, the song has another rate.
     static void play()
     {
-        int seen = Volatile.Read(ref sound_order) - 1;
+        int seen = Volatile.Read(ref sound_order) - 1, rate = Volatile.Read(ref song_rate);
         bool playing = false;
         long first = 0, written = 0;
         double look = now() + 1;
         ulong unit = 1, at, when;
         call(heard, 3, &unit);
-        while (Volatile.Read(ref quit) == 0)
+        while (Volatile.Read(ref quit) == 0 && rate == Volatile.Read(ref song_rate))
         {
             if (seen != Volatile.Read(ref sound_order))
             {
@@ -223,7 +290,7 @@ static unsafe partial class Demo
                 call(card, 12);                                             // Reset: its clock is at 0 again
                 seen = Volatile.Read(ref sound_order);
                 double t = clock_at(now());
-                first = (long)(t * song_rate);
+                first = (long)(t * rate);
                 written = 0;
                 playing = false;
                 if (Volatile.Read(ref paused) != 0) { clock_set(t, 0); continue; }
@@ -231,7 +298,8 @@ static unsafe partial class Demo
             if (Volatile.Read(ref paused) != 0) { Sleep(10); continue; }
             uint waiting;
             if (call(card, 6, &waiting) < 0) return;                        // GetCurrentPadding
-            for (int i = 0; i < 10 && card_frames - waiting >= 480; i++, waiting += 480, written += 480)
+            // before the start all that fits: loud() takes a moment, and the card must not run dry meanwhile
+            for (int i = 0; (i < 10 || !playing) && card_frames - waiting >= 480; i++, waiting += 480, written += 480)
             {
                 float* p;
                 if (((delegate* unmanaged<void*, uint, float**, int>)table(writer)[3])(writer, 480, &p) < 0) return;
@@ -246,11 +314,11 @@ static unsafe partial class Demo
                 loud(0, 1);
                 playing = true;
             }
-            if (call(heard, 4, &at, &when) >= 0 && at != 0) clock_heard((double)first / song_rate + (double)at / unit, when * 1e-7);
+            if (call(heard, 4, &at, &when) >= 0 && at != 0) clock_heard((double)first / rate + (double)at / unit, when * 1e-7);
             if (now() > look)
             {
                 char* id = null, a, b = card_id;
-                void* d = usual_card();
+                void* d = usual_card(devices);
                 if (d != null) call(d, 5, &id);
                 drop(ref d);
                 a = id;
@@ -345,7 +413,7 @@ static unsafe partial class Demo
 
     static bool screen_size(int w, int h)
     {
-        if (device == null) { part = 1; plain = (uint*)mem((nint)w * h * 4); part = 0; return true; }
+        if (device == null) { sets_up = GetCurrentThreadId(); plain = (uint*)mem((nint)w * h * 4); sets_up = 0; return true; }
         drop(ref texture);
         if (((delegate* unmanaged<void*, uint, int, int, int, uint, int>)table(chain)[13])(chain, 0, w, h, 0, WAITABLE) < 0) return false;
         Texture t = default;
@@ -403,6 +471,8 @@ static unsafe partial class Demo
         nint screen = 0;
         int* r = stackalloc int[4];
         fast_floats();
+        show_init();
+        while (Volatile.Read(ref loading) != 0 && Volatile.Read(ref quit) == 0) Sleep(10);         // started with a song: begin with it
         sys_thread(&sound, null);
         while (Volatile.Read(ref quit) == 0)
         {
@@ -455,6 +525,8 @@ static unsafe partial class Demo
     [DllImport(U), Direct] static extern int SetForegroundWindow(nint w);
     [DllImport(U), Direct] static extern int GetMessageA(nint* m, nint w, uint from, uint to);
     [DllImport(U), Direct] static extern nint DispatchMessageA(nint* m);
+    [DllImport(K), Direct] static extern void* GlobalLock(nint piece);
+    [DllImport(K), Direct] static extern nint GlobalFree(nint piece);
     const int WM_CLOSE = 0x10, WM_APP = 0x8000;
 
     struct WindowClass { public uint style; public delegate* unmanaged<nint, uint, nint, nint, nint> proc; public int extra, extra2; public nint module, icon, cursor, brush; public byte* menu, name; }
@@ -507,6 +579,14 @@ static unsafe partial class Demo
             case 0x2e0:                                                     // moved to a screen with another scale
                 if (full == 0) { int* r = (int*)more; SetWindowPos(w, 0, r[0], r[1], r[2] - r[0], r[3] - r[1], 0x14); }
                 return 0;
+            case 0x233:                                                     // a file was dropped on the window
+                byte* files = (byte*)GlobalLock(key), path = (byte*)mem(3 * PATH);      // DROPFILES: five numbers, then the paths
+                if (files == null) return 0;
+                char* first = (char*)(files + *(uint*)files), wide = stackalloc char[PATH];
+                if (((int*)files)[4] == 0) { MultiByteToWideChar(0, 0, (byte*)first, -1, wide, PATH); first = wide; }     // from a very old program
+                if (WideCharToMultiByte(65001, 0, first, -1, path, 3 * PATH, null, null) != 0) load_soon(path);
+                GlobalFree(key);
+                return 0;
             case WM_CLOSE:                                                  // the drawing thread says when it is done
                 Volatile.Write(ref quit, 1);
                 SetTimer(w, 1, 2000, null);                                 // should it hang: end all the same
@@ -526,12 +606,13 @@ static unsafe partial class Demo
         c.proc = &on_message; c.cursor = LoadCursorA(0, 32512); c.name = Text("artscii"u8);
         RegisterClassA(&c);
         GetCursorPos(p);                                                    // the screen with the mouse is the one people look at
-        window = CreateWindowExA(0, c.name, c.name, 0x80000000, p[0], p[1], 1, 1, 0, 0, 0, null);
+        window = CreateWindowExA(0x10, c.name, c.name, 0x80000000, p[0], p[1], 1, 1, 0, 0, 0, null);         // 0x10: files may be dropped on it
         if (window == 0) ExitProcess(1);
         full_screen(want_window ^ 1);
         ShowWindow(window, 5);
         SetForegroundWindow(window);
         SetThreadExecutionState(0x80000002);                                // the screen stays on
+        if (own_song != null) load_soon(own_song);
         sys_thread(&draw_thread, null);
         while (GetMessageA(m, 0, 0, 0) > 0) DispatchMessageA(m);
         ExitProcess(0);

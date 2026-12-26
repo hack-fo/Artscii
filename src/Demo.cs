@@ -6,7 +6,9 @@
 //   Main.cs      the show: which scene when, the clock, the test switches
 //   Engine.cs    from light to letters                      Vec.cs    maths, eight numbers at a time
 //   Scenes.cs    what there is to see                       Pool.cs   all cores at once
-//   Music.cs     what there is to hear                      Windows.cs / Linux.cs   window, sound, files, threads
+//   Music.cs     what there is to hear: the own track       Song.cs   ... or your song: beat, bars, drop
+//   Decode.cs, Flac.cs, Mp3.cs   music files into samples   Tone.cs   the arithmetic of the music
+//   Windows.cs / Linux.cs   window, sound, files, threads
 // A call into the system normally tells the garbage collector first. The small build has none, so its calls go out [Direct].
 #if FULL
 global using Direct = System.Security.SuppressUnmanagedCodeSecurityAttribute;              // no effect, just a name
@@ -44,4 +46,5 @@ static unsafe partial class Demo
 
     // "..."u8 is part of the program file and never moves, so its address may be kept
     public static byte* Text(System.ReadOnlySpan<byte> s) { fixed (byte* p = s) return p; }
+    public static T* Table<T>(System.ReadOnlySpan<T> s) where T : unmanaged { fixed (T* p = s) return p; }
 }

@@ -1,5 +1,6 @@
 <!-- dotnet publish                 the small build: no .NET library inside, only src/Mini.cs    (needs a linker: README)
-     dotnet publish -p:Full=true    the same source with the real .NET library, about ten times larger -->
+     dotnet publish -p:Full=true    the same source with the real .NET library, about seven times larger
+     dotnet publish -p:Test=true    with test/Test.cs inside: the switch - -test (Linux)                         -->
 <Project>
   <Import Project="Sdk.props" Sdk="Microsoft.NET.Sdk" />
 
@@ -13,6 +14,7 @@
     <OutputType>Exe</OutputType>
     <OutputType Condition="'$(Windows)' == 'true'">WinExe</OutputType>             <!-- no black console window -->
     <DefineConstants Condition="'$(Windows)' == 'true'">$(DefineConstants);WINDOWS</DefineConstants>
+    <DefineConstants Condition="'$(Test)' == 'true'">$(DefineConstants);TEST</DefineConstants>
     <PublishDir Condition="'$(PublishDir)' == ''">out/</PublishDir>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <NoWarn>$(NoWarn);CS8981</NoWarn>                                              <!-- type names in small letters, as in vec.h -->
@@ -52,13 +54,15 @@
     <StackTraceSupport>false</StackTraceSupport>
     <DebuggerSupport>false</DebuggerSupport>
     <EntryPointSymbol>__managed__Main</EntryPointSymbol>
+    <IlcGenerateWin32Resources>false</IlcGenerateWin32Resources>                   <!-- no version block that calls the program artscii.dll 0.0.0.0 -->
   </PropertyGroup>
 
   <ItemGroup>
     <Compile Remove="tools/**;out/**" />
+    <Compile Remove="test/**" Condition="'$(Test)' != 'true'" />
     <!-- call these directly instead of looking them up at run time -->
     <DirectPInvoke Include="kernel32;user32;gdi32;ole32;dwmapi;d3d11;api-ms-win-core-synch-l1-2-0;libc;libX11;libXext" />
-    <LinkerArg Include="-l:libX11.so.6 -l:libXext.so.6" Condition="'$(Windows)' != 'true'" />
+    <LinkerArg Include="-l:libX11.so.6 -l:libXext.so.6 -ldl" Condition="'$(Windows)' != 'true'" />
     <LinkerArg Include="gdi32.lib dwmapi.lib d3d11.lib synchronization.lib" Condition="'$(Windows)' == 'true' and '$(OS)' == 'Windows_NT'" />
   </ItemGroup>
 
@@ -99,12 +103,23 @@
       <IlcArg Include="--reflectiondata:none;--noinlinetls" />
     </ItemGroup>
   </Target>
+  <!-- ... not even RUNTIME_IDENTIFIER=win-x64: the build script always writes it into the compiler's list of arguments,
+       and the compiler puts it into the program as text, for a library that would read it. So the line leaves the list. -->
+  <Target Name="NoLeftovers" AfterTargets="WriteIlcRspFileForCompilation" Condition="'$(Full)' != 'true'">
+    <ReadLinesFromFile File="%(ManagedBinary.IlcRspFile)">
+      <Output TaskParameter="Lines" ItemName="IlcLine" />
+    </ReadLinesFromFile>
+    <ItemGroup>
+      <IlcLine Remove="--runtimeknob:RUNTIME_IDENTIFIER=$(RuntimeIdentifier)" />
+    </ItemGroup>
+    <WriteLinesToFile File="%(ManagedBinary.IlcRspFile)" Lines="@(IlcLine)" Overwrite="true" />
+  </Target>
   <!-- ... and nothing for the linker but our own code and the names of the system's functions. -->
   <Target Name="OnlyOurs" AfterTargets="SetupOSSpecificProps" Condition="'$(Full)' != 'true'">
     <ItemGroup>
       <NativeLibrary Remove="@(NativeLibrary)" />
       <LinkerArg Remove="@(LinkerArg)" />
-      <LinkerArg Include="-l:libX11.so.6 -l:libXext.so.6 -Wl,--defsym=main=__managed__Main -Wl,--build-id=none -Wl,-z,norelro -Wl,-z,noseparate-code" Condition="'$(Windows)' != 'true'" />
+      <LinkerArg Include="-l:libX11.so.6 -l:libXext.so.6 -ldl -Wl,--defsym=main=__managed__Main -Wl,--build-id=none -Wl,-z,norelro -Wl,-z,noseparate-code" Condition="'$(Windows)' != 'true'" />
     </ItemGroup>
     <ItemGroup Condition="'$(Windows)' == 'true'">
       <SystemLibrary Include="kernel32;user32;gdi32;ole32;dwmapi;d3d11;synchronization" />

@@ -89,6 +89,11 @@ namespace System
     static class Buffer { static void BulkMoveWithWriteBarrier() { } }      // must exist, never called
 }
 
+namespace System.Buffers.Binary
+{
+    public static class BinaryPrimitives { [Intrinsic] public static ulong ReverseEndianness(ulong x) => ReverseEndianness(x); }
+}
+
 namespace System.Reflection { public sealed class DefaultMemberAttribute : Attribute { public DefaultMemberAttribute(string s) { } } }
 
 namespace System.Runtime.CompilerServices
@@ -101,6 +106,7 @@ namespace System.Runtime.CompilerServices
     public sealed class ObsoleteAttribute : Attribute { public ObsoleteAttribute(string s, bool b) { } }
     public sealed class CompilerFeatureRequiredAttribute : Attribute { public CompilerFeatureRequiredAttribute(string s) { } }
     public sealed class UnsafeValueTypeAttribute : Attribute { }
+    public sealed class SkipLocalsInitAttribute : Attribute { }             // room from stackalloc is not cleared first
     public sealed class FixedBufferAttribute : Attribute { public FixedBufferAttribute(Type t, int n) { } }
     public static class IsVolatile { }
     public enum MethodImplOptions { NoInlining = 8, AggressiveInlining = 256, AggressiveOptimization = 512 }
@@ -120,6 +126,7 @@ namespace System.Runtime.InteropServices
 {
     public enum LayoutKind { Sequential = 0, Explicit = 2, Auto = 3 }
     public enum CharSet { None = 1, Ansi, Unicode, Auto }
+    public enum UnmanagedType { }                                           // the compiler marks "where T : unmanaged" with it
     public sealed class StructLayoutAttribute : Attribute { public StructLayoutAttribute(LayoutKind k) { } public int Pack, Size; public CharSet CharSet; }
     public sealed class FieldOffsetAttribute : Attribute { public FieldOffsetAttribute(int n) { } }
     public sealed class InAttribute : Attribute { }
@@ -203,6 +210,30 @@ namespace Internal.Runtime.CompilerHelpers
 
 namespace System.Runtime.Intrinsics
 {
+    [Intrinsic, StructLayout(LayoutKind.Sequential, Size = 16)]
+    public readonly struct Vector128<T>
+    {
+        readonly ulong a, b;
+        public static Vector128<T> Zero { [Intrinsic] get => Zero; }
+        [Intrinsic] public static Vector128<T> operator +(Vector128<T> x, Vector128<T> y) => x + y;
+        [Intrinsic] public static Vector128<T> operator ^(Vector128<T> x, Vector128<T> y) => x ^ y;
+        [Intrinsic] public static Vector128<T> operator <<(Vector128<T> x, int n) => x << n;
+        [Intrinsic] public static Vector128<T> operator >>(Vector128<T> x, int n) => x >> n;
+        [Intrinsic] public static Vector128<T> operator >>>(Vector128<T> x, int n) => x >>> n;
+    }
+
+    public static class Vector128
+    {
+        [Intrinsic] public static Vector256<T> ToVector256Unsafe<T>(this Vector128<T> x) => ToVector256Unsafe(x);
+        [Intrinsic] public static Vector128<float> CreateScalarUnsafe(float x) => CreateScalarUnsafe(x);
+        [Intrinsic] public static Vector128<double> CreateScalarUnsafe(double x) => CreateScalarUnsafe(x);
+        [Intrinsic] public static Vector128<int> AsInt32<T>(this Vector128<T> x) => AsInt32(x);
+        [Intrinsic] public static Vector128<uint> AsUInt32<T>(this Vector128<T> x) => AsUInt32(x);
+        [Intrinsic] public static Vector128<long> AsInt64<T>(this Vector128<T> x) => AsInt64(x);
+        [Intrinsic] public static Vector128<ulong> AsUInt64<T>(this Vector128<T> x) => AsUInt64(x);
+        [Intrinsic] public static Vector128<float> AsSingle<T>(this Vector128<T> x) => AsSingle(x);
+    }
+
     // Eight floats (or 32 bytes of anything) in one register. Names and meaning as in the real library.
     [Intrinsic, StructLayout(LayoutKind.Sequential, Size = 32)]
     public readonly struct Vector256<T>
@@ -230,6 +261,9 @@ namespace System.Runtime.Intrinsics
         [Intrinsic] public static Vector256<float> Create(float x) => Create(x);
         [Intrinsic] public static Vector256<int> Create(int x) => Create(x);
         [Intrinsic] public static Vector256<short> Create(short x) => Create(x);
+        public static Vector256<long> Create(Vector128<long> low, Vector128<long> high) => Avx.InsertVector128(low.ToVector256Unsafe(), high, 1);
+        [Intrinsic] public static Vector128<T> GetLower<T>(this Vector256<T> x) => GetLower(x);
+        [Intrinsic] public static Vector128<T> GetUpper<T>(this Vector256<T> x) => GetUpper(x);
         [Intrinsic] public static Vector256<float> Create(float a, float b, float c, float d, float e, float f, float g, float h) => Create(a, b, c, d, e, f, g, h);
         [Intrinsic] public static Vector256<int> Create(int a, int b, int c, int d, int e, int f, int g, int h) => Create(a, b, c, d, e, f, g, h);
         [Intrinsic] public static Vector256<sbyte> Create(sbyte a, sbyte b, sbyte c, sbyte d, sbyte e, sbyte f, sbyte g, sbyte h, sbyte i, sbyte j, sbyte k, sbyte l, sbyte m, sbyte n, sbyte o, sbyte p,
@@ -253,6 +287,7 @@ namespace System.Runtime.Intrinsics
         [Intrinsic] public static Vector256<float> ConvertToSingle(Vector256<int> x) => ConvertToSingle(x);
         [Intrinsic] public static Vector256<int> ConvertToInt32Native(Vector256<float> x) => ConvertToInt32Native(x);
         [Intrinsic] public static Vector256<int> AsInt32<T>(this Vector256<T> x) => AsInt32(x);
+        [Intrinsic] public static Vector256<uint> AsUInt32<T>(this Vector256<T> x) => AsUInt32(x);
         [Intrinsic] public static Vector256<long> AsInt64<T>(this Vector256<T> x) => AsInt64(x);
         [Intrinsic] public static Vector256<short> AsInt16<T>(this Vector256<T> x) => AsInt16(x);
         [Intrinsic] public static Vector256<float> AsSingle<T>(this Vector256<T> x) => AsSingle(x);
@@ -272,9 +307,35 @@ namespace System.Runtime.Intrinsics.X86
     {
         public static void Prefetch0(void* p) => Prefetch0(p);
         public static void StoreFence() => StoreFence();
+        public static int ConvertToInt32WithTruncation(Vector128<float> x) => ConvertToInt32WithTruncation(x);
+        public static int ConvertToInt32(Vector128<float> x) => ConvertToInt32(x);
+        public static Vector128<float> Shuffle(Vector128<float> x, Vector128<float> y, byte order) => Shuffle(x, y, order);
+        public static Vector128<float> MoveHighToLow(Vector128<float> x, Vector128<float> y) => MoveHighToLow(x, y);
+        public static void StoreLow(float* p, Vector128<float> v) => StoreLow(p, v);
     }
-    [Intrinsic] public abstract unsafe class Avx : Sse
+    [Intrinsic] public abstract unsafe class Sse2 : Sse
     {
+        public static Vector128<int> LoadVector128(int* p) => LoadVector128(p);
+        public static Vector128<long> LoadVector128(long* p) => LoadVector128(p);
+        public static void Store(int* p, Vector128<int> v) => Store(p, v);
+        public static int ConvertToInt32WithTruncation(Vector128<double> x) => ConvertToInt32WithTruncation(x);
+        public static Vector128<int> UnpackHigh(Vector128<int> x, Vector128<int> y) => UnpackHigh(x, y);
+    }
+    [Intrinsic] public abstract unsafe class Sse41 : Sse2
+    {
+        public static Vector128<long> ConvertToVector128Int64(Vector128<uint> x) => ConvertToVector128Int64(x);
+        public static Vector128<long> Multiply(Vector128<int> x, Vector128<int> y) => Multiply(x, y);
+    }
+    [Intrinsic] public abstract class Lzcnt : X86Base
+    {
+        public static uint LeadingZeroCount(uint x) => LeadingZeroCount(x);
+        [Intrinsic] public new abstract class X64 : X86Base.X64 { public static ulong LeadingZeroCount(ulong x) => LeadingZeroCount(x); }
+    }
+    [Intrinsic] public abstract unsafe class Avx : Sse41
+    {
+        public static Vector256<long> InsertVector128(Vector256<long> x, Vector128<long> y, byte half) => InsertVector128(x, y, half);
+        public static Vector256<float> UnpackLow(Vector256<float> x, Vector256<float> y) => UnpackLow(x, y);
+        public static Vector256<float> UnpackHigh(Vector256<float> x, Vector256<float> y) => UnpackHigh(x, y);
         public static Vector256<float> LoadVector256(float* p) => LoadVector256(p);
         public static Vector256<int> LoadVector256(int* p) => LoadVector256(p);
         public static Vector256<short> LoadVector256(short* p) => LoadVector256(p);
@@ -297,6 +358,11 @@ namespace System.Runtime.Intrinsics.X86
         public static Vector256<short> MultiplyHighRoundScale(Vector256<short> x, Vector256<short> y) => MultiplyHighRoundScale(x, y);
         public static Vector256<byte> PackUnsignedSaturate(Vector256<short> x, Vector256<short> y) => PackUnsignedSaturate(x, y);
         public static Vector256<short> PackSignedSaturate(Vector256<int> x, Vector256<int> y) => PackSignedSaturate(x, y);
+        public static Vector256<int> Shuffle(Vector256<int> x, byte order) => Shuffle(x, order);
+        public static Vector256<int> Blend(Vector256<int> x, Vector256<int> y, byte which) => Blend(x, y, which);
+        public static Vector256<long> Multiply(Vector256<int> x, Vector256<int> y) => Multiply(x, y);
+        public static Vector256<int> ShiftLeftLogicalVariable(Vector256<int> x, Vector256<uint> n) => ShiftLeftLogicalVariable(x, n);
+        public static Vector128<long> ShiftRightLogicalVariable(Vector128<long> x, Vector128<ulong> n) => ShiftRightLogicalVariable(x, n);
         public static Vector256<int> UnpackLow(Vector256<int> x, Vector256<int> y) => UnpackLow(x, y);
         public static Vector256<int> UnpackHigh(Vector256<int> x, Vector256<int> y) => UnpackHigh(x, y);
         public static Vector256<long> UnpackLow(Vector256<long> x, Vector256<long> y) => UnpackLow(x, y);

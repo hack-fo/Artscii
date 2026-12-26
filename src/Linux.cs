@@ -1,6 +1,7 @@
 #if !WINDOWS
-// Linux.cs - threads, memory, files, and a plain X11 window without sound. Enough to test on; Windows.cs is the real one.
+// Linux.cs - threads, memory, files, a plain X11 window, sound through ALSA. Enough to test on; Windows.cs is the real one.
 using System.Runtime.InteropServices;
+using System.Threading;
 
 #pragma warning disable CS0649              // structs that others fill in
 
@@ -12,6 +13,11 @@ static unsafe partial class Demo
     [DllImport(C), Direct] static extern int open(byte* path, int flags, int mode);
     [DllImport(C), Direct] static extern int close(int fd);
     [DllImport(C), Direct] static extern void* mmap(void* at, nint n, int prot, int flags, int fd, nint offset);
+    [DllImport(C), Direct] static extern int munmap(void* at, nint n);
+    [DllImport(C), Direct] static extern nint lseek(int fd, nint offset, int from);
+    [DllImport(C), Direct] static extern void* dlopen(byte* file, int how);
+    [DllImport(C), Direct] static extern void* dlsym(void* lib, byte* name);
+    [DllImport(C), Direct] static extern void _exit(int code);
     [DllImport(C), Direct] static extern int madvise(void* at, nint n, int advice);
     [DllImport(C), Direct] static extern int clock_gettime(int clock, long* t);
     [DllImport(C), Direct] static extern nint syscall(nint n, int* p, nint op, nint v, void* timeout, void* p2, nint v3);
@@ -24,12 +30,12 @@ static unsafe partial class Demo
     [DllImport(C), Direct] static extern int shmctl(int id, int command, void* buffer);
 
     // ---- memory: two big stretches of addresses, real memory comes when it is touched ----------------------------
-    const nint STRETCH = 0x3fff0000;
+    static nint STRETCH => (nint)4 << 30;
     static byte* part0, part1;
     static nint used0, used1;
     static int part;
 
-    static void* mem(nint bytes)
+    public static void* mem(nint bytes)                                     // zeroed, 64-byte aligned, never freed
     {
         if (part0 == null)
         {
@@ -45,6 +51,25 @@ static unsafe partial class Demo
     {
         part = p;
         if (p == 1 && used1 > 0) { madvise(part1, used1, 4); used1 = 0; }   // "don't need": reads as zeros again
+    }
+
+    // Large pieces that go back to the system. The length stands in front.
+    public static void* take(nint bytes)
+    {
+#if TEST
+        if (guard != 0) return take_guarded(bytes);
+#endif
+        byte* p = (byte*)mmap(null, bytes + 64, 3, 0x22, -1, 0);
+        if ((nint)p == -1) return null;
+        *(nint*)p = bytes + 64;
+        return p + 64;
+    }
+    public static void give(void* p)
+    {
+#if TEST
+        if (guard != 0) { give_guarded(p); return; }
+#endif
+        if (p != null) munmap((byte*)p - 64, *(nint*)((byte*)p - 64));
     }
 
     static double now() { long* t = stackalloc long[2]; clock_gettime(1, t); return t[0] + t[1] * 1e-9; }
@@ -71,6 +96,76 @@ static unsafe partial class Demo
         for (nint k; bytes > 0 && (k = write(f, data, bytes)) > 0;) { data = (byte*)data + k; bytes -= k; }
         close(f);
         return bytes == 0 ? 0 : 1;
+    }
+
+    static byte* file_load(byte* path, nint* bytes)                         // give() it back; some 0 follow the file; null = there is none
+    {
+        int f = open(path, 0, 0);
+        nint size = f < 0 ? -1 : lseek(f, 0, 2), at = 0, n;
+        byte* all = size < 0 ? null : (byte*)take(size + Decode.PAD);
+        lseek(f, 0, 0);
+        for (; all != null && at < size; at += n) if ((n = read(f, all + at, size - at)) <= 0) { give(all); all = null; }
+        close(f);
+        *bytes = size;
+        return all;
+    }
+
+    // ---- sound ---------------------------------------------------------------------------------------------------
+    // ALSA, looked for only when it is needed: without it the show runs silently.
+    static void** alsa;                                                     // its functions, in the order of the names below
+    [UnmanagedCallersOnly] static void quiet(byte* file, int line, byte* where, int no, byte* text) { }      // no card is no error
+
+    static void* sound_open()
+    {
+        void* card = null;
+        if (want_mute != 0) return null;
+        if (alsa == null)
+        {
+            void* lib = dlopen(Text("libasound.so.2"u8), 2);
+            if (lib == null) { want_mute = 1; return null; }
+            alsa = (void**)mem(9 * 8);
+            byte* name = Text("snd_pcm_open\0snd_pcm_close\0snd_pcm_drop\0snd_pcm_prepare\0snd_pcm_set_params\0snd_pcm_delay\0snd_pcm_recover\0snd_pcm_writei\0snd_lib_error_set_handler\0"u8);
+            for (int i = 0; i < 9; i++) { alsa[i] = dlsym(lib, name); while (*name++ != 0) ; }
+            ((delegate* unmanaged<delegate* unmanaged<byte*, int, byte*, int, byte*, void>, int>)alsa[8])(&quiet);
+        }
+        if (((delegate* unmanaged<void**, byte*, int, int, int>)alsa[0])(&card, Text("default"u8), 0, 0) < 0) return null;
+        // 14 = 32-bit float, 3 = left right left right; a quarter of a second ahead
+        if (((delegate* unmanaged<void*, int, int, uint, uint, int, uint, int>)alsa[4])(card, 14, 3, 2, (uint)song_rate, 1, 250000) >= 0) return card;
+        ((delegate* unmanaged<void*, int>)alsa[1])(card);
+        return null;
+    }
+
+    [UnmanagedCallersOnly]
+    static uint sound(void* _)
+    {
+        float* block = stackalloc float[480 * 2];
+        while (Volatile.Read(ref quit) == 0)
+        {
+            void* card = sound_open();
+            int seen = Volatile.Read(ref sound_order) - 1;
+            long at = 0, late;
+            double until = now() + 2;
+            while (Volatile.Read(ref quit) == 0)
+            {
+                if (seen != Volatile.Read(ref sound_order))
+                {
+                    seen = Volatile.Read(ref sound_order);
+                    double t = clock_at(now());
+                    at = (long)(t * song_rate);
+                    if (card != null) { ((delegate* unmanaged<void*, int>)alsa[2])(card); ((delegate* unmanaged<void*, int>)alsa[3])(card); }
+                    clock_set(t, paused ^ 1);
+                }
+                if (card == null && now() > until) break;                   // no sound card: look again every two seconds
+                if (card == null || Volatile.Read(ref paused) != 0) { usleep(10000); continue; }
+                music_render(block, at, 480);
+                nint n = ((delegate* unmanaged<void*, float*, nint, nint>)alsa[7])(card, block, 480);          // waits until there is room
+                if (n < 0) { if (((delegate* unmanaged<void*, int, int, int>)alsa[6])(card, (int)n, 1) < 0) break; continue; }
+                at += n;
+                if (((delegate* unmanaged<void*, long*, int>)alsa[5])(card, &late) >= 0) clock_heard((double)(at - late) / song_rate, now());
+            }
+            if (card != null) { ((delegate* unmanaged<void*, int>)alsa[2])(card); ((delegate* unmanaged<void*, int>)alsa[1])(card); }
+        }
+        return 0;
     }
 
     // ---- window --------------------------------------------------------------------------------------------------
@@ -142,9 +237,11 @@ static unsafe partial class Demo
     {
         x_display = XOpenDisplay(null);
         if (x_display == 0) { say(Text("No display. Try --shot or --bench.\n"u8)); return 1; }
-        int full = want_window == 0 ? 1 : 0, order = 0;
+        int full = want_window == 0 ? 1 : 0;
+        show_init();
+        if (own_song != null) { int r = song_load(own_song); if (r != 0) song_rate = r; else say(no_song); }
         x_open(full);
-        clock_set(0, 1);
+        sys_thread(&sound, null);
         int* e = stackalloc int[48];                                        // XEvent, 192 bytes
         double next = now();
         const double period = 1 / 60.0;                                     // X11 does not tell the rate of the screen
@@ -166,7 +263,6 @@ static unsafe partial class Demo
                 else if (e[0] == 22 && (e[14] != width || e[15] != height)) x_size(e[14], e[15]);
                 else if (e[0] == 33 && *(nint*)(e + 14) == x_gone) quit = 1;
             }
-            if (order != sound_order) { order = sound_order; clock_set(clock_at(now()), paused ^ 1); }
             double woke = now();
             if (woke < next) { usleep((uint)((next - woke) * 1e6)); woke = now(); }
             next = woke > next + period ? woke + period : next + period;
@@ -185,8 +281,11 @@ static unsafe partial class Demo
         nint n = read(f, text, 65535);
         close(f);
         for (nint i = 0; i < n && argc < 1000; i++) if (i == 0 || text[i - 1] == 0) argv[argc++] = text + i;
+        card_rate = 48000;                                                  // what nearly every sound card under Linux runs at
         int end = app_main(argc, argv);
-        return end >= 0 ? end : run();
+        if (end < 0) { end = run(); usleep(50000); }                        // let the sound card fall silent
+        _exit(end);                                                         // the threads end with the program
+        return 0;
     }
 }
 #endif

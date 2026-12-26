@@ -1,5 +1,7 @@
 // Main.cs - the show: which scene when, the clock of the music, the picture rate in the corner, the test switches.
 // Knows nothing about Windows or Linux; those are Windows.cs and Linux.cs. Follows main.c of the C version.
+using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 using System.Threading;
 
 #pragma warning disable CS0414              // a few switches only mean something on Windows
@@ -8,6 +10,7 @@ static unsafe partial class Demo
 {
     static int hud, want_window, want_gdi, want_mute, threads, song_rate, width, height;
     static int quit, paused, sound_order;
+    static byte* own_song;                          // a file given on the command line
     static Scene* scene_list;
     static int scene_count;
     static float* step_ms;                          // engine: milliseconds of the last picture: scene, choosing, setting
@@ -108,6 +111,32 @@ static unsafe partial class Demo
         if (key == '>') t = jump(t, 1);
         clock_set(t, 0);                                                // the sound thread lets it run again
         Interlocked.Add(ref sound_order, 1);
+    }
+
+    // ---- a song from a file -------------------------------------------------------------------------------------
+    static int card_rate;                           // what the sound card runs at, 0 = not known yet
+    static float* song, song_before;                // the samples of this one and the one before
+    static byte* no_song => Text("This file is no song for me. FLAC, MP3 or WAV, please.\n"u8);
+
+    static int song_load(byte* path)                // decodes, looks for the beat; returns the rate, 0 = cannot read it
+    {
+        float* s = null;
+        long frames = 0;
+        nint bytes;
+        int rate = 0;
+        byte* file = file_load(path, &bytes);
+        bool ok = file != null && Decode.decode(file, bytes, &s, &frames, &rate) && frames > rate;      // shorter than a second is no song
+        give(file);
+        if (ok && card_rate != 0 && card_rate != rate)              // then the system has nothing left to convert
+        {
+            float* same = Decode.resample(s, &frames, rate, card_rate);
+            if (same != null) { give(s); s = same; rate = card_rate; }
+        }
+        if (!ok) { give(s); return 0; }
+        Song.analyse(s, frames, rate);
+        song_before = song;
+        song = s;
+        return rate;
     }
 
     // ---- pace ---------------------------------------------------------------------------------------------------
@@ -328,7 +357,7 @@ static unsafe partial class Demo
         {
             long n = frames - at < step ? frames - at : step;
             music_render(f, at, n);
-            for (long i = 0; i < n * 2; i++) *s++ = (short)(max1(-1, min1(1, f[i])) * 32767);
+            for (long i = 0; i < n * 2; i++) *s++ = (short)Sse.ConvertToInt32(Vector128.CreateScalarUnsafe(max1(-32767, min1(32767, f[i] * 32767))));
         }
         return file_save(file, h, (nint)bytes + 44);
     }
@@ -341,6 +370,9 @@ static unsafe partial class Demo
         int w = 1080, h = 1920;
         for (int i = 1; i < argc; i++)
         {
+#if TEST
+            if (same(argv[i], "--test"u8)) break;
+#endif
             byte* a = argv[i], v = i + 1 < argc ? argv[i + 1] : Text(""u8);
             if (same(a, "--shot"u8) && i + 2 < argc) { shot_t = number(&v); shot_file = argv[i + 2]; i += 2; }
             else if (same(a, "--bench"u8)) { bench_s = number(&v); if (bench_s > 0) i++; else bench_s = 10; }
@@ -351,10 +383,11 @@ static unsafe partial class Demo
             else if (same(a, "--gdi"u8)) want_gdi = 1;
             else if (same(a, "--mute"u8)) want_mute = 1;
             else if (same(a, "--rate"u8)) hud = 1;
+            else if (a[0] != '-' || a[1] != '-') own_song = a;
             else
             {
                 say(Text("""
-                    artscii                   the show, full screen, with sound
+                    artscii [song]            the show, full screen, with the song you give it (FLAC, MP3, WAV) or its own
                       --window                in a window
                       --rate                  with the picture rate (key F)
                       --mute                  without sound
@@ -376,9 +409,13 @@ static unsafe partial class Demo
         fast_floats();
         song_rate = 48000;
         music_init(song_rate);
+#if TEST
+        if (argc > 2 && same(argv[1], "--test"u8)) return Test.run(argc - 2, argv + 2);
+#endif
+        if (wav_file == null && shot_file == null && bench_s == 0) return -1;
+        if (own_song != null && (song_rate = song_load(own_song)) == 0) { say(no_song); return 1; }
         if (wav_file != null) return wav(wav_file);
         show_init();
-        if (shot_file == null && bench_s == 0) return -1;
         show_size(w, h);
         return shot_file != null ? shot(shot_t, shot_file) : bench(bench_s);
     }
