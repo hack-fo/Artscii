@@ -12,20 +12,26 @@ default rel
 %define BASE    400000h                 ; fixed address below 2 GB: every pointer fits into 32 bits, which makes shorter code
 %define CODE    1000h
 %ifdef TEST
-%define BSS     4000h
+%define BSS     5000h
 %else
-%define BSS     2000h
+%define BSS     3000h
 %endif
 
 N       equ 125                         ; blocks (5 x 5 x 5)
 BOX     equ 128                         ; bytes of one record
 MAXC    equ 65536                       ; room for so many letters
 
+; Short addresses: rbx always points into the variables, rbp into the constants.
+%define V(x)    rbx-RB+x
+%define C(x)    rbp-RP+x
+%define Y(k)    rbp-YP+YK+(k-kList)*8   ; while the picture is computed rbp points to constants that exist eight times
+%define YF(k)   YK+(k-kList)*8          ; the same, from anywhere
+
 %include "pe.inc"                       ; the file header
 
 ; ------------------------------------------------------------------------------------------------ memory that starts as zeros
-absolute BASE+BSS
-        alignb 64
+section .bss nobits vstart=BASE+BSS
+sectalign off
 vars:   resb 128                        ; rbx points to the middle, so that short addresses reach all of it
 vX0:    resd 8                          ; -128 .. is vars, here the rays of the leftmost eight samples
 vNow:   resq 1                          ; the clock
@@ -79,6 +85,7 @@ WAV:    resb 44
 PCM:    resb CHUNK*CHUNKS*4
         resb 44
         alignb 64
+        resd    2*CHUNK                 ; silence before the first sample
 DRY:    resd 2*CHUNK*(CHUNKS+1)         ; two floats a sample: straight, and what goes to the echo
 %ifdef TEST
 %include "testvars.inc"
@@ -90,23 +97,23 @@ section code
 %include "data.inc"
 
 ; Hands `eax` pieces of work to everybody: edx is called with the number of a piece in eax.
-par:    mov     [rbx-RB+vFunc],edx
-        mov     [rbx-RB+vDone],eax
-        mov     [rbx-RB+vNext],eax      ; from here on it can be taken
+par:    sub     rsp,40
+        mov     [V(vFunc)],edx
+        mov     [V(vDone)],eax
+        mov     [V(vNext)],eax      ; from here on it can be taken
         push    15
         pop     rsi
 .ask:   xor     r8d,r8d
         xor     edx,edx
         mov     ecx,worker
-        call    [rbp-RP+QueueUserWorkItem]
+        call    [C(QueueUserWorkItem)]
         dec     esi
         jnz     .ask
-        push    rax                     ; keeps the stack at 16
         call    worker                  ; this thread helps
-        pop     rax
 .wait:  pause
-        cmp     [rbx-RB+vDone],esi
+        cmp     [V(vDone)],esi
         jne     .wait
+        add     rsp,40
         ret
 
 ; What a thread of the system's pool does. Windows wants its registers back: fxsave keeps the 16 xmm in four bytes of code.
@@ -124,11 +131,11 @@ worker: push    rbx
 .next:  mov     ebx,RB
         mov     ebp,RP
         or      eax,-1
-        lock xadd [rbx-RB+vNext],eax
+        lock xadd [V(vNext)],eax
         dec     eax
         js      .out
-        call    [rbx-RB+vFunc]
-        lock dec dword [rbx-RB+vDone]
+        call    [V(vFunc)]
+        lock dec dword [V(vDone)]
         jmp     .next
 .out:   vzeroupper
         fxrstor [rsp]
@@ -154,7 +161,7 @@ start:  mov     ebp,RP
         xor     edi,edi
         push    rdi
         sub     rsp,32
-        call    [rbp-RP+SetProcessDPIAware]
+        call    [C(SetProcessDPIAware)]
 %ifdef TEST
         call    test_args
 %endif
@@ -165,23 +172,23 @@ start:  mov     ebp,RP
         mov     r9d,91000000h           ; popup, visible, as large as the screen
         xor     r8d,r8d
         mov     edx,sStatic
-        call    [rbp-RP+CreateWindowExA]
+        call    [C(CreateWindowExA)]
         xchg    esi,eax
-        lea     edx,[rbx-RB+vRect]
+        lea     edx,[V(vRect)]
         mov     ecx,esi
-        call    [rbp-RP+GetClientRect]
+        call    [C(GetClientRect)]
         mov     ecx,esi
-        call    [rbp-RP+GetDC]
+        call    [C(GetDC)]
         xchg    esi,eax                 ; esi: the screen
         xor     ecx,ecx
-        call    [rbp-RP+ShowCursor]
+        call    [C(ShowCursor)]
 %ifdef TEST
         call    test_size
 %endif
 
         ; how large a letter is: 90 of them on the short side, a multiple of four dots wide
-        mov     eax,[rbx-RB+vRect+8]
-        mov     ecx,[rbx-RB+vRect+12]
+        mov     eax,[V(vRect+8)]
+        mov     ecx,[V(vRect+12)]
         cmp     eax,ecx
         cmova   eax,ecx
         cdq
@@ -189,55 +196,53 @@ start:  mov     ebp,RP
         pop     rcx
         div     ecx
         and     al,0FCh
-        mov     [rbx-RB+vCW],eax
+        mov     [V(vCW)],eax
         lea     ecx,[rax+rax]
         imul    eax,eax,27
         shr     eax,4
-        mov     [rbx-RB+vCH],eax
+        mov     [V(vCH)],eax
         xchg    edi,eax                 ; edi: height of a letter
-        mov     eax,[rbx-RB+vRect+8]    ; columns: always an even number
+        mov     eax,[V(vRect+8)]    ; columns: always an even number
         lea     eax,[rax+rcx-1]
         cdq
         div     ecx
         imul    ecx,eax
         add     eax,eax
-        mov     [rbx-RB+vCols],eax
-        mov     [rbx-RB+vBmi+4],ecx     ; dots in a line
+        mov     [V(vCols)],eax
+        mov     [V(vBmi+4)],ecx     ; dots in a line
         shl     ecx,2
-        mov     [rbx-RB+vPitch],ecx
-        mov     eax,[rbx-RB+vRect+12]
+        mov     [V(vPitch)],ecx
+        mov     eax,[V(vRect+12)]
         lea     eax,[rax+rdi-1]
         cdq
         div     edi
-        mov     [rbx-RB+vRows],eax
-        mov     ecx,[rbx-RB+vCols]
+        mov     [V(vRows)],eax
+        mov     ecx,[V(vCols)]
         imul    ecx,eax
-        mov     [rbx-RB+vCells],ecx
+        mov     [V(vCells)],ecx
         add     eax,128                 ; below the picture there is room for the 128 letters: the bitmap is its own font
         imul    eax,edi
         neg     eax
-        mov     [rbx-RB+vBmi+8],eax
-        mov     dword [rbx-RB+vBmi+12],200001h
-        mov     byte [rbx-RB+vBmi],40
+        mov     [V(vBmi+8)],eax
+        mov     dword [V(vBmi+12)],200001h
+        mov     byte [V(vBmi)],40
 
         ; the picture is a bitmap whose dots we can write ourselves
-        push    rax
-        push    rax
         push    0
         push    0
         sub     rsp,32
-        lea     r9d,[rbx-RB+vBits]
+        lea     r9d,[V(vBits)]
         xor     r8d,r8d
-        lea     edx,[rbx-RB+vBmi]
+        lea     edx,[V(vBmi)]
         mov     ecx,esi
-        call    [rbp-RP+CreateDIBSection]
+        call    [C(CreateDIBSection)]
         xchg    r12d,eax
         mov     ecx,esi
-        call    [rbp-RP+CreateCompatibleDC]
-        mov     [rbx-RB+vMem],eax
+        call    [C(CreateCompatibleDC)]
+        mov     [V(vMem)],eax
         mov     edx,r12d
         xchg    ecx,eax
-        call    [rbp-RP+SelectObject]
+        call    [C(SelectObject)]
         ; the letters: any fixed font of the system, bold
         push    sFont
         push    31h                     ; fixed pitch, modern
@@ -252,64 +257,64 @@ start:  mov     ebp,RP
         sub     rsp,32
         xor     r9d,r9d
         xor     r8d,r8d
-        mov     edx,[rbx-RB+vCW]
+        mov     edx,[V(vCW)]
         mov     ecx,edi
-        call    [rbp-RP+CreateFontA]
+        call    [C(CreateFontA)]
         xchg    edx,eax
-        mov     ecx,[rbx-RB+vMem]
-        call    [rbp-RP+SelectObject]
+        mov     ecx,[V(vMem)]
+        call    [C(SelectObject)]
         push    32
         pop     r13
-.type:  mov     [rbx-RB+vTmp],r13d
+.type:  mov     [V(vTmp)],r13d
         push    rax
         push    1
         sub     rsp,32
-        lea     r9d,[rbx-RB+vTmp]
-        mov     r8d,[rbx-RB+vRows]
+        lea     r9d,[V(vTmp)]
+        mov     r8d,[V(vRows)]
         add     r8d,r13d
         imul    r8d,edi
         xor     edx,edx
-        mov     ecx,[rbx-RB+vMem]
-        call    [rbp-RP+TextOutA]
+        mov     ecx,[V(vMem)]
+        call    [C(TextOutA)]
         add     rsp,48
         inc     r13d
         test    r13b,r13b
         jns     .type
         mov     edx,r12d                ; a call that gives back a handle makes Windows finish all drawing first
-        mov     ecx,[rbx-RB+vMem]
-        call    [rbp-RP+SelectObject]
+        mov     ecx,[V(vMem)]
+        call    [C(SelectObject)]
 
         ; how much ink is in each of the 4 x 4 fields of every letter
-        mov     edi,[rbx-RB+vRows]
-        imul    edi,[rbx-RB+vCH]
-        imul    edi,[rbx-RB+vPitch]
-        add     edi,[rbx-RB+vBits]
+        mov     edi,[V(vRows)]
+        imul    edi,[V(vCH)]
+        imul    edi,[V(vPitch)]
+        add     edi,[V(vBits)]
         xor     r8d,r8d                 ; line of dots
 .line:  lea     eax,[r8*4]
         cdq
-        div     dword [rbx-RB+vCH]
+        div     dword [V(vCH)]
         lea     r9d,[COV+rax*4]
         xor     ecx,ecx
 .dot:   lea     eax,[rcx*4]
         cdq
-        div     dword [rbx-RB+vCW]
+        div     dword [V(vCW)]
         lea     r10d,[r9+rax]
         movzx   eax,byte [rdi+rcx*4]
         xor     al,255                  ; black letters on white
         imul    eax,eax,24
         cdq
-        div     dword [rbx-RB+vCH]
+        div     dword [V(vCH)]
         cdq
-        div     dword [rbx-RB+vCW]
+        div     dword [V(vCW)]
         add     [r10],al
         jnc     .ok
         or      byte [r10],-1
 .ok:    inc     ecx
-        cmp     ecx,[rbx-RB+vCW]
+        cmp     ecx,[V(vCW)]
         jb      .dot
-        add     edi,[rbx-RB+vPitch]
+        add     edi,[V(vPitch)]
         inc     r8d
-        mov     eax,[rbx-RB+vCH]
+        mov     eax,[V(vCH)]
         shl     eax,7
         cmp     r8d,eax
         jb      .line
@@ -318,7 +323,7 @@ start:  mov     ebp,RP
         xor     ecx,ecx
 .form:  movzx   eax,byte [bForm+rcx]
         cvtsi2ss xmm0,eax
-        mulss   xmm0,[rbp-RP+cQuarter]
+        mulss   xmm0,[C(cQuarter)]
         movss   [FORM+rcx*4],xmm0
         inc     cl
         jnz     .form
@@ -330,14 +335,15 @@ start:  mov     ebp,RP
         vmovaps [YK+rax],ymm0
         dec     ecx
         jns     .wide
-        mov     cl,8
+        push    8
+        pop     rcx
 .ray:   lea     eax,[rcx-1]
-        sub     eax,[rbx-RB+vCols]
-        sub     eax,[rbx-RB+vCols]
-        mov     [rbx-RB+vTmp],eax
-        fild    dword [rbx-RB+vTmp]
-        fmul    dword [rbp-RP+cKX]
-        fstp    dword [rbx-RB+vX0-4+rcx*4]
+        sub     eax,[V(vCols)]
+        sub     eax,[V(vCols)]
+        mov     [V(vTmp)],eax
+        fild    dword [V(vTmp)]
+        fmul    dword [C(cKX)]
+        fstp    dword [V(vX0-4+rcx*4)]
         loop    .ray
 
 %ifdef TEST
@@ -351,42 +357,36 @@ start:  mov     ebp,RP
         mov     r8d,2005h               ; from memory, on its own, from now on; no beep if there is no sound
         xor     edx,edx
         mov     ecx,WAV
-        call    [rbp-RP+PlaySoundA]
-        lea     ecx,[rbx-RB+vT0]
-        call    [rbp-RP+GetSystemTimePreciseAsFileTime]
+        call    [C(PlaySoundA)]
+        lea     ecx,[V(vT0)]
+        call    [C(GetSystemTimePreciseAsFileTime)]
 
-frame:  lea     ecx,[rbx-RB+vNow]
-        call    [rbp-RP+GetSystemTimePreciseAsFileTime]
-        fild    qword [rbx-RB+vNow]
-        fild    qword [rbx-RB+vT0]
+frame:  lea     ecx,[V(vNow)]
+        call    [C(GetSystemTimePreciseAsFileTime)]
+        fild    qword [V(vNow)]
+        fild    qword [V(vT0)]
         fsubp
-        fmul    dword [rbp-RP+cBar]
-        fstp    dword [rbx-RB+vBar]
+        fmul    dword [C(cBar)]
+        fstp    dword [V(vBar)]
 %ifdef TEST
         call    test_time
 %endif
-        cmp     dword [rbx-RB+vBar],__float32__(64.0)
+        cmp     dword [V(vBar)],__float32__(64.0)
         jae     quit
         call    picture
 
-        push    0CC0020h                ; SRCCOPY
+        push    rax
+        push    0CC0020h                ; copy the dots as they are
         push    0
         push    0
-        push    qword [rbx-RB+vMem]
-        push    qword [rbx-RB+vRows]    ; overwritten in the next line
-        mov     eax,[rbx-RB+vRect+12]
-        mov     [rsp],rax
-        sub     rsp,40
-        mov     eax,[rsp+40]
-        mov     [rsp+32],rax
-        mov     eax,[rsp+48]
-        mov     [rsp+40],rax
-        and     qword [rsp+48],0
-        mov     r9d,[rbx-RB+vRect+8]
+        push    qword [V(vMem)]
+        push    qword [V(vRect+12)]
+        sub     rsp,32
+        mov     r9d,[V(vRect+8)]
         xor     r8d,r8d
         xor     edx,edx
         mov     ecx,esi
-        call    [rbp-RP+BitBlt]
+        call    [C(BitBlt)]
         add     rsp,80
         push    0
         push    1                       ; take the message away
@@ -395,25 +395,26 @@ frame:  lea     ecx,[rbx-RB+vNow]
         xor     r8d,r8d
         xor     edx,edx
         mov     ecx,MSG
-        call    [rbp-RP+PeekMessageA]
+        call    [C(PeekMessageA)]
         add     rsp,48
         cmp     byte [MSG+16],27
         je      quit
-        call    [rbp-RP+DwmFlush]       ; sleeps until the screen has shown the last picture
+        call    [C(DwmFlush)]       ; sleeps until the screen has shown the last picture
         jmp     frame
 
 quit:   xor     ecx,ecx
-        call    [rbp-RP+ExitProcess]
+        call    [C(ExitProcess)]
 
 ; One picture.
 picture:
         push    rsi
         call    build
-        mov     eax,[rbx-RB+vRows]
+        mov     eax,[V(vRows)]
         mov     edx,strip
         call    par
         call    blur
-        mov     eax,[rbx-RB+vRows]
+        call    sign
+        mov     eax,[V(vRows)]
         mov     edx,press
         call    par
         pop     rsi
@@ -422,6 +423,7 @@ picture:
 %ifdef TEST
 %include "test.inc"
 %endif
+%include "imports.inc"
 CODEEND:
 %ifdef TEST
         times   (BSS-CODE)-($-$$) db 0
