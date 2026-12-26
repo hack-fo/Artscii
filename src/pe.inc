@@ -40,9 +40,11 @@ OPT:    dw      20Bh
         dw      8100h                   ; data can not be run as code
         dq      100000h,1000h,100000h,1000h
         dd      0
-        dd      2                       ; two entries follow:
+        dd      13                      ; so many entries follow:
         dq      0                       ; no exports,
-        dd      IMPORTS-BASE,IMPEND-IMPORTS     ; but imports
+        dd      IMPORTS-BASE,IMPEND-IMPORTS     ; imports,
+        times   10 dq 0                 ; ten things we do not have,
+        dd      CODE,IATEND-CODESTART   ; and the table of functions, so that Windows knows where it has to write
 SECTS:  db      ".text",0,0,0
         dd      BSS-CODE,CODE,ENDCODE-CODESTART,200h,0,0,0
         dd      60000020h
@@ -74,3 +76,4 @@ WP      equ     CODESTART+128           ; in the main program rbp points here
 %else
         DLL     kernel32,QueueUserWorkItem,ExitProcess,GetSystemTimePreciseAsFileTime
 %endif
+IATEND:

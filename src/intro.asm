@@ -1,8 +1,8 @@
 ; artscii, the small one: a demo in assembler. By hack.fo.
 ; 125 blocks that are a cloud, a cube, a knot, a tunnel, a flower. Everything is drawn by the processor, as letters.
 ;
-;   nasm -f bin -o artscii4k.exe intro.asm              the intro
-;   nasm -f bin -DTEST -o artscii4k-test.exe intro.asm  the same code with test switches around it (see test.inc)
+;   nasm -f bin -o artscii.exe intro.asm              the intro
+;   nasm -f bin -DTEST -o artscii-test.exe intro.asm  the same code with test switches around it (see test.inc)
 ;
 ; Windows 10/11, 64 bit, a processor with AVX2 and FMA. README.md explains every trick used here.
 
@@ -171,6 +171,7 @@ start:  mov     ebp,WP
         mov     r9d,91000000h           ; popup, visible, as large as the screen
         xor     r8d,r8d
         mov     edx,sStatic
+        TESTCALL test_window
         call    [W(CreateWindowExA)]
         xchg    esi,eax
         lea     edx,[V(vRect)]
@@ -207,7 +208,7 @@ start:  mov     ebp,WP
         cdq
         div     dword [V(vCH)]
         imul    ecx,eax
-        add     ecx,GLOW-16*(SIGNLEN+2)
+        add     ecx,GLOW-16*SIGNLEN
         mov     [V(vSign)],ecx
         inc     eax
         mov     [V(vRows)],eax
@@ -384,7 +385,10 @@ frame:  lea     ecx,[V(vNow)]
         lea     ecx,[V(vMsg)]
         call    [W(PeekMessageA)]
         mov     esp,edi
-        cmp     byte [V(vMsg)+16],27  
+        mov     al,[V(vMsg)+16]         ; the key, if it was one
+        cmp     al,27                   ; Esc
+        je      quit
+        cmp     al,73h                  ; F4, with or without Alt
         je      quit
         call    [W(DwmFlush)]           ; sleeps until the screen has shown the last picture
         jmp     frame

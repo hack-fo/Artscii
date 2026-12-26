@@ -15,3 +15,7 @@ tPic:   resd 2
 tBest:  resq 4*640
 tFile:  resq 1
 tBmp:   resb 64
+tNow:   resq 1
+tBegin: resq 1
+tLimit: resq 1
+tRounds: resd 1

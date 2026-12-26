@@ -1,5 +1,6 @@
 ; The switches of the test program. None of this is in the intro.
-;   --shot <seconds> <file.bmp>  (as often as you like)   --size <W>x<H>   --bench [seconds]   --wav <file>   --window
+;   --shot <seconds> <file.bmp>  (as often as you like)   --size <W>x<H>   --wav <file>   --window
+;   --bench [seconds]   how long a picture takes: the whole film in 640 pictures, six times, or as often as begins in that time
 ; It uses msvcrt.dll, which is part of every Windows.
         DLL     msvcrt,strtok,atof,sscanf,printf,fopen,fwrite,fclose
 tSpace  db      " ",0
@@ -20,7 +21,7 @@ test_args:
         mov     rcx,rax
 .next:  mov     edx,tSpace
         call    [strtok]
-        test    rax,rax
+.this:  test    rax,rax
         jz      .done
         mov     rcx,rax
         mov     eax,[rax]
@@ -52,6 +53,18 @@ test_args:
         call    [sscanf]
         jmp     .more
 .bench: inc     dword [tBench]
+        mov     dword [tRounds],6
+        call    .word                   ; is there a number after it?
+        test    rax,rax
+        jz      .done
+        cmp     byte [rax],'9'
+        ja      .this
+        cmp     byte [rax],'0'
+        jb      .this
+        mov     rcx,rax
+        call    [atof]
+        movsd   [tLimit],xmm0
+        mov     dword [tRounds],1000000
         jmp     .more
 .wav:   call    .word
         mov     [tWav],rax
@@ -74,6 +87,15 @@ test_args:
         call    [strtok]
         add     rsp,40
         ret
+
+; just before the window is made: a normal one with a frame?
+test_window:
+        cmp     dword [tWindow],0
+        je      .no
+        mov     r9d,10CF0000h
+        mov     dword [rsp+8+48],1312   ; width and height, fifth argument and on (8 for the way back)
+        mov     dword [rsp+8+56],776
+.no:    ret
 
 ; after the window is there: another size?
 test_size:
@@ -133,9 +155,28 @@ test_time:
         mov     eax,[tN]                ; the whole film in 640 pictures, again and again: the smallest time of each counts
         cdq
         div     dword [cPics]
-        cmp     eax,ROUNDS
+        cmp     eax,[tRounds]
         jae     .say
         mov     [tPic],edx
+        test    edx,edx                 ; a new round: is there time for it?
+        jnz     .go
+        cmp     dword [tRounds],6
+        je      .go
+        lea     ecx,[tNow]
+        call    [QueryPerformanceCounter]
+        mov     rax,[tNow]
+        cmp     qword [tBegin],0
+        jne     .late
+        mov     [tBegin],rax
+.late:  sub     rax,[tBegin]
+        cvtsi2sd xmm0,rax
+        cvtsi2sd xmm1,qword [tFreq]
+        divsd   xmm0,xmm1
+        cmp     dword [tN],0
+        je      .go
+        comisd  xmm0,[tLimit]
+        jae     .say
+.go:    mov     edx,[tPic]
         cvtsi2ss xmm0,edx
         mulss   xmm0,[tStep]
 .set:   movss   [V(vBar)],xmm0
@@ -180,7 +221,6 @@ test_time:
         jb      .line
 .quit:  jmp     quit
 PICS    equ     640
-ROUNDS  equ     6
 cPics   dd      PICS
 
 clock:  sub     rsp,40

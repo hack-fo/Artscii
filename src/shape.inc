@@ -166,7 +166,7 @@ place:  imul    esi,eax,12
         fld     dword [V(vBar)]
         fsub    dword [C(c35)]
         fabs
-        fsubr   dword [C(c25)]
+        fsubr   dword [c25]
         fadd    st0,st0
         fadd    st0,st0
         xor     esi,esi                 ; number of the turn
@@ -214,7 +214,7 @@ emit:   push    rsi
         pop     rax
         fld     dword [V(vBar)]         ; the camera goes round, and stands still in the tunnel
         fsub    dword [C(c35)]
-        fmul    dword [C(cYaw)]
+        fmul    dword [cYaw]
         fld     st0
         fsin
         fsubp
@@ -230,7 +230,7 @@ emit:   push    rsi
         sub     ecx,16
         jns     .flip
         fld     dword [rdi+52]
-        fsub    dword [C(cFloor)]
+        fsub    dword [cFloor]
         fstp    dword [rdi+52]
         vmulss  xmm5,xmm5,[C(c04)]
 .real:  add     edi,4
@@ -254,7 +254,7 @@ emit:   push    rsi
         vshufps xmm3,xmm2,xmm2,0AAh     ; distance
         vdivps  xmm4,xmm2,xmm3
         movaps  [rsi+96],xmm4
-        movss   xmm0,[C(c60)]
+        movss   xmm0,[c60]
         divss   xmm0,xmm3
         divss   xmm0,xmm3
         movss   [rsi+104],xmm0

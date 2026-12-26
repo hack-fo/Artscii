@@ -47,7 +47,8 @@ strip:  mov     ebp,YP
         ja      .no
         push    rsi
 .no:    sub     esi,-BOX
-        loop    .cull
+        dec     ecx                     ; (the short `loop` is slow, and this runs a million times a picture)
+        jnz     .cull
 
         vxorps  ymm8,ymm7,ymm7
         vmovaps ymm12,ymm15

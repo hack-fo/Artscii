@@ -1,3 +1,25 @@
+; ------------------------------------------------------------------------------------------------ numbers that are used only once
+        align   16
+vLight  dd      F(-0.8),F(1.1),F(0.0)   ; where the light comes from, as seen from the camera (on a multiple of 16)
+c25     dd      F(25.5)
+cYaw    dd      F(0.19634954)
+c60     dd      F(60.0)
+cFloor  dd      F(25.6)
+cLoud   dd      F(32000.0)
+cBar    dd      F(7.25e-8)              ; bars in 100 nanoseconds, at 174 beats a minute
+cStepX  dd      F(0.0022222)            ; how far two rays are apart
+cLeft   dd      F(-0.0044444)
+sStatic db      "static",0
+; the small line, counted from the space, because the first letter we have is the space
+%define SIGN    " artscii by hack.fo  "
+%strlen SIGNLEN SIGN
+sSign:
+%assign i 1
+%rep SIGNLEN
+%substr c SIGN i
+        db      c-32
+%assign i i+1
+%endrep
 ; ------------------------------------------------------------------------------------------------ small tables
 bRoot   db      48,38,57,43                                     ; F, D flat, A flat, E flat: two bars each
 bMelody db      10,15,20,24,30,24,20,12
@@ -26,7 +48,9 @@ fK      equ     vForm-RB+16
         db      %2,%3,%4,%5,%6,%7,%8,%9
 %endmacro
 VOICES: VOICE   49244925h,11111111b, 13, 64, 1,  0, 6, 0, 7     ; bells
+        VOICE   92492492h,11000001b, 11,128, 1,  0, 5, 0, 7     ; they are answered from above
         VOICE   00000001h,11111111b,  1, 16, 2,  0, 4, 0, 0     ; a carpet
+        VOICE   00000001h,11101100b,  4,  8, 0,255, 6, 0, 0     ; a cymbal
         VOICE   55D55555h,11101110b, 32,  8, 0,255, 5, 0, 0     ; hats
         VOICE   04490401h,11101100b,  5,  8, 2,  0,14, 0, 0     ; bass
 vSnare: VOICE   10101010h,11101100b, 11, 48, 0, 26,16,10, 0

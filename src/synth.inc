@@ -1,6 +1,6 @@
 ; ------------------------------------------------------------------------------------------------ the music
 ; Every sample is computed from its number alone, so all threads can work on different parts of the song at once.
-; Six voices, one formula: a sine, bent by a second sine and by noise, that gets softer:
+; Eight voices, one formula: a sine, bent by a second sine and by noise, that gets softer:
 ;       bump(short * t) * loud * sin(phase + bend * sin(3.01 * phase) + noise)
 ; The phase of a drum is not t but its root: it falls, that is what makes a drum.
 
