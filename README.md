@@ -211,7 +211,7 @@ Hearing it before it plays: 0.4 s on 4 threads ([docs/LISTEN.md](docs/LISTEN.md)
 | 22,502 broken FLAC, MP3 and WAV files | no crash, no access outside the memory of the file |
 | `./build.sh full`: .NET library inside | same picture, 1 moment |
 | `build.bat`, steps and messages, in Wine with stand-ins for `dotnet`, `gcc`, `lld-link` | yes |
-| `build.bat` and the programs on Windows Server 2025: every push, [`build-csharp.yml`](.github/workflows/build-csharp.yml) | **not run yet** |
+| Windows Server 2025: `build.bat` with Microsoft's linker, pictures and music like Linux, window, full screen, own song, end; every push, [`build-csharp.yml`](.github/workflows/build-csharp.yml) | yes |
 | Real graphics card, real sound card | **no** |
 
 ## Files
