@@ -71,9 +71,14 @@ WP      equ     CODESTART+128           ; in the main program rbp points here
         DLL     gdi32,CreateDIBSection,CreateCompatibleDC,SelectObject,CreateFontA,TextOutA,BitBlt
         DLL     winmm,PlaySoundA
         DLL     dwmapi,DwmFlush
-%ifdef TEST
-        DLL     kernel32,QueueUserWorkItem,ExitProcess,GetSystemTimePreciseAsFileTime,GetCommandLineA,QueryPerformanceCounter,QueryPerformanceFrequency
-%else
-        DLL     kernel32,QueueUserWorkItem,ExitProcess,GetSystemTimePreciseAsFileTime
+%define KERNEL  QueueUserWorkItem,ExitProcess,GetSystemTimePreciseAsFileTime
+%ifdef SONG
+%xdefine KERNEL KERNEL,GetCommandLineA,_lopen,_lread,FatalAppExitA
+%elifdef TEST
+%xdefine KERNEL KERNEL,GetCommandLineA
 %endif
+%ifdef TEST
+%xdefine KERNEL KERNEL,QueryPerformanceCounter,QueryPerformanceFrequency
+%endif
+        DLL     kernel32,KERNEL
 IATEND:

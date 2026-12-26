@@ -2,7 +2,15 @@
 %define F(x) __float32__(x)
 RP      equ     $+128                   ; rbp points here while blocks and sound are computed: all of them with short addresses
 c125    dd      F(0.008)                ; 1 / 125
+%ifdef SONG
+%assign i (9*BARS-1)/2                  ; the same numbers for shapes that stay longer
+%defstr s i
+%strcat s s,".5"
+%deftok s s
+c35     dd      F(s)
+%else
 c35     dd      F(35.5)
+%endif
 c04     dd      F(0.4)
 cHalfPi dd      F(1.5707963)
 c64     dd      F(64.0)

@@ -19,3 +19,11 @@ tNow:   resq 1
 tBegin: resq 1
 tLimit: resq 1
 tRounds: resd 1
+%ifdef SONG
+tSay:   resd 1
+tStep2: resd 1
+tPcm:   resq 1
+tSteps: resq 5
+tArgs:  resb 2048
+tFrame: resb 65536*8+64
+%endif

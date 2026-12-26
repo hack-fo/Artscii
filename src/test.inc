@@ -19,6 +19,15 @@ test_args:
         sub     rsp,40
         call    [GetCommandLineA]
         mov     rcx,rax
+%ifdef SONG
+        mov     rsi,rax                 ; strtok cuts it into pieces, and it is still needed in one piece
+        mov     edi,tArgs
+        mov     rcx,rdi
+.copy:  lodsb
+        stosb
+        test    al,al
+        jnz     .copy
+%endif
 .next:  mov     edx,tSpace
         call    [strtok]
 .this:  test    rax,rax
@@ -33,6 +42,14 @@ test_args:
         je      .bench
         cmp     eax,'--wa'
         je      .wav
+%ifdef SONG
+        cmp     eax,'--pc'
+        je      .pcm
+        cmp     eax,'--sa'
+        jne     .notsay
+        inc     dword [tSay]
+.notsay:
+%endif
         cmp     eax,'--wi'
         jne     .more
         inc     dword [tWindow]
@@ -69,6 +86,14 @@ test_args:
 .wav:   call    .word
         mov     [tWav],rax
         jmp     .more
+%ifdef SONG
+.pcm:   call    .word
+        mov     rcx,rax
+        mov     edx,tWB
+        call    [fopen]
+        mov     [tPcm],rax
+        jmp     .more
+%endif
 .done:  add     rsp,40
         pop     rsi
         pop     rdi
@@ -78,7 +103,9 @@ test_args:
         call    .word
         mov     rcx,rax
         call    [atof]
+%ifndef SONG                            ; (how long a bar is, we only know later)
         divsd   xmm0,[tSec]
+%endif
         add     rsp,40
         ret
 .word:  sub     rsp,40
@@ -128,8 +155,14 @@ test_music:
         mov     edx,tWB
         call    [fopen]
         mov     rsi,rax
+%ifdef SONG
+        lea     ecx,[r14-44]
+        mov     edx,r15d
+        sub     edx,ecx
+%else
         mov     ecx,WAV
         mov     edx,PCMSIZE+44
+%endif
         mov     r8d,1
         mov     r9,rsi
         call    [fwrite]
@@ -149,6 +182,10 @@ test_time:
         cmp     eax,[tShots]
         jae     .quit
         cvtsd2ss xmm0,[tTime+rax*8]
+%ifdef SONG
+        mulss   xmm0,[V(vClock)]
+        mulss   xmm0,[tTicks]
+%endif
         jmp     .set
 .bench: cmp     dword [tBench],0
         je      .no
@@ -179,7 +216,11 @@ test_time:
 .go:    mov     edx,[tPic]
         cvtsi2ss xmm0,edx
         mulss   xmm0,[tStep]
+%ifdef SONG
+.set:   movss   [V(vSong)],xmm0
+%else
 .set:   movss   [V(vBar)],xmm0
+%endif
         call    clock
 .no:    add     rsp,40
         ret
@@ -313,3 +354,104 @@ test_save:
         pop     rdi
         pop     rsi
         ret
+
+%ifdef SONG
+tTicks  dd      F(1.0e7)
+tSaid   db      "%d Hz, %d bit, %d samples; read %.0f ms, notes %.0f ms, tempo %.0f ms, beat %.0f ms",10
+        db      "%.3f beats a minute, first change of shape at %.3f s, %.2f bars from the start on",10,0
+
+; inside the decoder: eight samples left and right as they came out, in all their bits. Everything stays as it is but ymm4, 5
+test_lr:
+        vpunpckldq ymm4,ymm0,ymm1
+        vpunpckhdq ymm5,ymm0,ymm1
+        vmovdqu [tFrame+rcx*8],xmm4
+        vmovdqu [tFrame+rcx*8+16],xmm5
+        vextracti128 [tFrame+rcx*8+32],ymm4,1
+        vextracti128 [tFrame+rcx*8+48],ymm5,1
+        ret
+
+; ebx samples are there: into the file with them (--pcm)
+test_frame:
+        cmp     qword [tPcm],0
+        je      .no
+        push    rbp
+        mov     ebp,esp
+        and     rsp,-16
+        sub     rsp,48
+        vmovdqa [rsp+32],xmm3
+        mov     ecx,tFrame
+        mov     edx,8
+        mov     r8d,ebx
+        mov     r9,[tPcm]
+        call    [fwrite]
+        vmovdqa xmm3,[rsp+32]
+        mov     esp,ebp
+        pop     rbp
+.no:    ret
+
+; the clock before and after each step; after the last one what was found out (--say)
+test_song:
+        push    r8
+        push    r9
+        push    r10
+        push    r11
+        sub     rsp,40
+        mov     eax,[tStep2]
+        inc     dword [tStep2]
+        lea     ecx,[tSteps+rax*8]
+        call    [QueryPerformanceCounter]
+        cmp     dword [tStep2],5
+        jne     .on
+        cmp     dword [tSay],0
+        je      .end
+        sub     rsp,128
+        mov     ecx,tFreq
+        call    [QueryPerformanceFrequency]
+        xor     ecx,ecx
+.ms:    mov     rax,[tSteps+rcx*8+8]
+        sub     rax,[tSteps+rcx*8]
+        cvtsi2sd xmm0,rax
+        mulsd   xmm0,[tMs]
+        cvtsi2sd xmm1,qword [tFreq]
+        divsd   xmm0,xmm1
+        movsd   [rsp+32+rcx*8],xmm0
+        inc     ecx
+        cmp     ecx,4
+        jb      .ms
+        fld     dword [V(vPace)]        ; bars in a note -> beats a minute
+        fmul    dword [.k240]
+        fimul   dword [V(vRate)]
+        fidiv   dword [V(vHop)]
+        fstp    qword [rsp+64]
+        fild    dword [cBars]           ; in seconds
+        fsub    dword [V(vBias)]
+        fdiv    dword [V(vPace)]
+        fadd    dword [V(vStart)]
+        fimul   dword [V(vHop)]
+        fidiv   dword [V(vRate)]
+        fstp    qword [rsp+72]
+        fld     dword [V(vTotal)]
+        fstp    qword [rsp+80]
+        mov     ecx,tSaid
+        mov     edx,[V(vRate)]
+        mov     r8d,[V(vBits)]
+        mov     r9d,r15d
+        sub     r9d,PCM
+        shr     r9d,2
+        call    [printf]
+        add     rsp,128
+.end:   mov     rcx,[tPcm]
+        test    rcx,rcx
+        jz      .on
+        call    [fclose]
+        and     rsp,-16
+        mov     ebp,WP
+        jmp     quit
+.on:    add     rsp,40
+        pop     r11
+        pop     r10
+        pop     r9
+        pop     r8
+        ret
+.k240   dd      F(240.0)
+%endif

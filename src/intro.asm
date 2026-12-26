@@ -3,6 +3,7 @@
 ;
 ;   nasm -f bin -o artscii.exe intro.asm              the intro
 ;   nasm -f bin -DTEST -o artscii-test.exe intro.asm  the same code with test switches around it (see test.inc)
+;   nasm -f bin -DSONG -o artscii-song.exe intro.asm  the same show to a FLAC file (see song.inc)
 ;
 ; Windows 10/11, 64 bit, a processor with AVX2 and FMA. README.md explains every trick used here.
 
@@ -34,6 +35,9 @@ MAXC    equ 65536                       ; room for so many letters
 %define YF(k)   YK+(k-kList)*8          ; the same, from anywhere
 
 RATE    equ 44100
+%ifdef SONG
+%include "songvars.inc"
+%endif
 CHUNK   equ 65536                       ; samples computed in one go
 CHUNKS  equ 119
 NOTES   equ 2048
@@ -95,10 +99,14 @@ GLOW:   resb 16*MAXC                    ; the light round every letter
         resb 65536
 LIGHT:  resb 16*MAXC                    ; and of the letter itself
         resb 65536
+%ifdef SONG
+        SONGMEM
+%else
 WAV:    resb 44
 PCM:    resb PCMSIZE
         resb 4*CHUNK                    ; silence before the first sample
 DRY:    resd CHUNK*CHUNKS
+%endif
 %ifdef TEST
 %include "testvars.inc"
 %endif
@@ -154,7 +162,11 @@ worker: push    rbx
 
 %include "shape.inc"                    ; where the blocks are
 %include "trace.inc"                    ; what each sample sees, which letter that is, and its dots
+%ifdef SONG
+%include "song.inc"                     ; your music
+%else
 %include "synth.inc"                    ; the music
+%endif
 
 ; ------------------------------------------------------------------------------------------------ and here it starts
 ; This code never returns, so nobody has to clean up its stack.
@@ -163,6 +175,9 @@ start:  mov     ebp,WP
         push    rax
         call    [W(SetProcessDPIAware)]
         TESTCALL test_args
+%ifdef SONG
+        SONG_OPEN
+%endif
         xor     edi,edi
         push    12
         pop     rcx
@@ -330,6 +345,13 @@ start:  mov     ebp,WP
         fstp    st0
 
         ; the music, all of it, then off it goes
+%ifdef SONG
+        SONG_PLAY
+        push    7                       ; from memory, on its own, from now on; no beep if there is no sound
+        pop     r8
+        xor     edx,edx
+        lea     ecx,[r14-44]
+%else
         TESTCALL test_begin
         push    CHUNKS
         pop     rax
@@ -341,6 +363,7 @@ start:  mov     ebp,WP
         pop     r8
         xor     edx,edx
         mov     ecx,WAV
+%endif
         call    [W(PlaySoundA)]
         lea     ecx,[V(vT0)]
         call    [W(GetSystemTimePreciseAsFileTime)]
@@ -350,11 +373,18 @@ frame:  lea     ecx,[V(vNow)]
         fild    qword [V(vNow)]
         fild    qword [V(vT0)]
         fsubp
+%ifdef SONG
+        fmul    dword [V(vClock)]
+        fstp    dword [V(vSong)]
+        TESTCALL test_time
+        SONG_TIME
+%else
         fmul    dword [cBar]
         fstp    dword [V(vBar)]
         TESTCALL test_time
         cmp     word [V(vBar)+2],4280h  ; the upper half of 64.0
         jae     quit
+%endif
         mov     ebp,RP
         call    build
         TESTCALL test_tick

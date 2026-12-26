@@ -12,8 +12,13 @@ n_%1    equ     $-2
         NAMES   SetProcessDPIAware,CreateWindowExA,GetClientRect,GetDC,ShowCursor,PeekMessageA
         NAMES   CreateDIBSection,CreateCompatibleDC,SelectObject,CreateFontA,TextOutA,BitBlt
         NAMES   QueueUserWorkItem,ExitProcess,GetSystemTimePreciseAsFileTime,PlaySoundA,DwmFlush
+%ifdef SONG
+        NAMES   GetCommandLineA,_lopen,_lread,FatalAppExitA
+%elifdef TEST
+        NAMES   GetCommandLineA
+%endif
 %ifdef TEST
-        NAMES   GetCommandLineA,QueryPerformanceCounter,QueryPerformanceFrequency
+        NAMES   QueryPerformanceCounter,QueryPerformanceFrequency
         NAMES   strtok,atof,sscanf,printf,fopen,fwrite,fclose
 d_msvcrt db     "msvcrt.dll",0
 %endif

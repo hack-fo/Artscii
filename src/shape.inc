@@ -10,6 +10,7 @@ bump:   fmul    st0,st0
         fdivrp  st1,st0
         ret
 
+%ifndef SONG
 ; st0 = time in sixteenths, rsi: a voice of the band (its steps, its parts), r9d: the part we are in
 ; ->  st0 = time since it last played
 since:  fld     st0
@@ -28,6 +29,7 @@ since:  fld     st0
         dec     ecx
         jmp     .back
 .hit:   ret
+%endif
 
 ; Turns four pairs of numbers by the angle st0: [rdi] with [rdi+rax], then rdx bytes on.
 rot16:  push    16
@@ -214,7 +216,12 @@ emit:   push    rsi
         pop     rax
         fld     dword [V(vBar)]         ; the camera goes round, and stands still in the tunnel
         fsub    dword [C(c35)]
+%ifdef SONG
+        fmul    dword [C(cHalfPi)]
+        fidiv   dword [cBars]
+%else
         fmul    dword [cYaw]
+%endif
         fld     st0
         fsin
         fsubp
@@ -237,7 +244,11 @@ emit:   push    rsi
         push    4
         pop     rax
         fld     dword [V(vBar)]
+%ifdef SONG
+        fmul    dword [cTilt]
+%else
         fmul    dword [C(kGlow)]
+%endif
         fsin
         fadd    st0,st0
         fadd    dword [rsi+28]          ; tilt
@@ -300,14 +311,39 @@ emit:   push    rsi
 
 ; All blocks for one picture.
 build:  vcvttss2si eax,[V(vBar)]
+%ifdef SONG
+        push    BARS
+        pop     rcx
+        cdq
+        div     ecx
+        and     al,7
+        mov     r9d,eax                 ; the part we are in
+        mul     ecx
+        mov     [V(vK8)],eax
+        fld     dword [V(vSong)]
+%else
         and     al,0F8h
         mov     [V(vK8)],eax
         shr     eax,3
         xchg    r9d,eax                 ; the part we are in
         fld     dword [V(vBar)]
+%endif
         call    fade
         fmul    dword [C(cQuarter)]
         fstp    dword [V(vGain)]
+%ifdef SONG
+        fld1                            ; the ring starts on the second and the fourth beat
+        fld     dword [V(vBar)]
+        fadd    st0,st0
+        fadd    dword [C(kHalf)]
+        fprem
+        fstp    st1
+        fmul    dword [C(c8)]
+        fmul    dword [C(c016)]
+        fadd    dword [C(c09)]
+        fstp    dword [V(vRing)]
+        fld     dword [V(vLoud)]        ; the bass of the song pushes the blocks apart
+%else
         fld     dword [V(vBar)]
         fmul    dword [C(c16)]
         fld     st0
@@ -319,8 +355,9 @@ build:  vcvttss2si eax,[V(vBar)]
         add     esi,vKick-vSnare
         call    since
         fmul    dword [C(kHalf)]
-        call    bump
-        fmul    dword [C(c016)]         ; the kick pushes them apart
+        call    bump                    ; the kick pushes them apart
+%endif
+        fmul    dword [C(c016)]
         fadd    dword [C(kOne)]
         fstp    dword [V(vPush)]
 
@@ -392,10 +429,18 @@ build:  vcvttss2si eax,[V(vBar)]
         jmp     emit
 
 ; st0 = bars -> st0 = how loud and how bright: 0 at both ends of the film
-fade:   fld     dword [C(c64)]
+fade:
+%ifdef SONG
+        fld     dword [V(vTotal)]
+        fsub    st0,st1
+        fmulp
+        fdiv    dword [V(vTotal)]
+%else
+        fld     dword [C(c64)]
         fsub    st0,st1
         fmulp
         fmul    dword [C(cFade)]
+%endif
         call    bump
         fld1
         fsubrp

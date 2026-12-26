@@ -1,7 +1,15 @@
 ; ------------------------------------------------------------------------------------------------ numbers that are used only once
         align   16
 vLight  dd      F(-0.8),F(1.1),F(0.0)   ; where the light comes from, as seen from the camera (on a multiple of 16)
+%ifdef SONG
+%assign i (7*BARS-5)/2
+%defstr s i
+%strcat s s,".5"
+%deftok s s
+c25     dd      F(s)
+%else
 c25     dd      F(25.5)
+%endif
 cYaw    dd      F(0.19634954)
 c60     dd      F(60.0)
 cFloor  dd      F(25.6)
@@ -29,8 +37,12 @@ sSign:
 %endrep
 %endif
 ; ------------------------------------------------------------------------------------------------ small tables
+%ifdef SONG
+        db      0,   0, 0, 0,  0, 0, 0,44,     29,29,29, 8      ; before the first shape comes the last
+%else
 bRoot   db      48,38,57,43                                     ; F, D flat, A flat, E flat: two bars each
 bMelody db      10,15,20,24,30,24,20,12
+%endif
 ; the shapes, twelve bytes each, in quarters
 bForm:
 ;               p   q  R  r    k tw flow dist  size x y z tilt (16ths)
@@ -48,6 +60,7 @@ fQ      equ     vForm-RB+4
 fR      equ     vForm-RB+8
 fRR     equ     vForm-RB+12
 fK      equ     vForm-RB+16
+%ifndef SONG
 ; the band: in which of 32 steps it plays (two bars, the first step is the lowest bit), in which of the 8 parts of the film,
 ;               then: how short (16ths), how high, how much it bends itself, noise, loudness (16ths), how much the others give way;
 ;               and which notes of the melody (7: all, 0: only the first)
@@ -64,3 +77,4 @@ VOICES: VOICE   49244925h,11111111b, 13, 64, 1,  0, 6, 0, 7     ; bells
 vSnare: VOICE   10101010h,11101100b, 11, 48, 0, 26,16,10, 0
 vKick:  VOICE   04010401h,11101110b,  6, 20, 0,  0,18,16, 0
 VOICEEND:
+%endif
