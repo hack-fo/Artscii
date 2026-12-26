@@ -184,7 +184,7 @@ Four threads, Windows Server 2025 on GitHub's machine, 1080x1920: average 1.9, w
 | `build.bat` with GCC 16.2 for Windows, in Wine | yes |
 | Flashes of the whole picture in one second at 1080x1920, own track and 121 s of 3 songs | at most 3 |
 | Song dropped on the window, with Wine | yes |
-| Windows Server 2025: `build.bat`, start, window, full screen, own song, end; every push, [`windows.yml`](.github/workflows/windows.yml) | yes |
+| Windows Server 2025: `build.bat`, start, window, full screen, own song, end; every push, [`build-asm-c.yml`](.github/workflows/build-asm-c.yml) | yes |
 | Real graphics card, real sound card | **no** |
 
 ## Files
