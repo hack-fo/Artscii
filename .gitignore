@@ -1,0 +1,22 @@
+# songs, finished films and everything that is made again on every computer
+venv/
+.venv/
+__pycache__/
+*.pyc
+*.flac
+*.mp3
+*.wav
+*.m4a
+*.ogg
+*.mp4
+*.mkv
+*.pkl
+*.npy
+cache/
+work/
+films/
+world/
+*.so
+*.dll
+*.exe
+*.o
