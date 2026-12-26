@@ -73,19 +73,19 @@ Or drop the file on the window or on `artscii.exe`. The show starts eight bars b
 
 | | |
 |---|---|
-| FLAC | 4 to 32 bits, all rates |
+| FLAC | up to 24 bits, all rates |
 | MP3 | MPEG 1, 2, 2.5 Layer III, fixed or variable bit rate |
 | WAV | 8 to 32 bits, 32-bit float |
 | Channels | the first two |
 | Length | up to 100 minutes |
-| Not | M4A, AAC, OGG, free-format MP3 |
+| Not | 32-bit FLAC, M4A, AAC, OGG, free-format MP3 |
 
 ## Size
 
 | `artscii.exe`, bytes | |
 |---|---:|
-| Not packed | 127,488 |
-| Packed with `tools/press.c` of the assembler + C version | 47,616 |
+| Not packed | 126,464 |
+| Packed with `tools/press.c` of the assembler + C version | 46,592 |
 | Limit ([docs/64K.md](docs/64K.md)) | 65,536 |
 
 The packer is not part of this branch yet.

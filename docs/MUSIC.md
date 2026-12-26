@@ -260,8 +260,6 @@ Measured against the sound: hits sit on the right sixteenth everywhere; snare an
 6. **Kick or snare.** What sounds on the one, on two and four, and on the odd sixteenths teaches the program what kick, snare
    and the rest sound like *in this song*; then each hit is sorted.
 
-Three songs that the films were made for are known by length, tempo and beat, and then get their exact grid.
-
 Tested with eleven finished songs (none of them is in this project), this track, copies of the songs played faster and slower
 with silence in front, and six simple made-up tracks with known drops. The tests ran with the assembler + C version; seven of
 the songs went through this one, too, with the same bits as result:

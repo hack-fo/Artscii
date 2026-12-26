@@ -31,9 +31,6 @@ unsafe struct Song
     public double bpm, raw_bpm; public int bars, phrase, drop;
 #endif
 
-    // The three songs the films were made for are known exactly: length, tempo, second of bar 0, bar of the main drop.
-    static System.ReadOnlySpan<double> known => [197.972, 137, .0013, 64, 236.426, 134, .2258, 32, 309.497, 175, .0020, 64];
-
     static float larger(float a, float b) => a > b ? a : b;
     static float smaller(float a, float b) => a < b ? a : b;
     static float root(float x) => Vector256.Sqrt(F(x)).ToScalar();
@@ -311,17 +308,6 @@ unsafe struct Song
         {
             if (jump[b] < .72f * best_jump) continue;
             for (drop = b, k = b + 1; k < b + 8 && k < bars - 8; k++) if (jump[k] > jump[drop]) drop = k;     // the best one near
-        }
-        // One of the three songs? Then length, tempo and beat fit (another file of it may begin up to 60 ms earlier or later).
-        for (k = 0; k < known.Length; k += 4)
-        {
-            double beat_s = 60 / known[k + 1], late = (s->bar0 - known[k + 2]) / beat_s;
-            late = (late - down(late + .5)) * beat_s;
-            float longer = n / (float)steps - (float)known[k];
-            if (longer > .4f || longer < -.4f || bpm - known[k + 1] > .05 || known[k + 1] - bpm > .05 || late > .06 || late < -.06) continue;
-            s->bar = 240 / known[k + 1];
-            s->bar0 = known[k + 2] + (late > .008 || late < -.008 ? late : 0);
-            drop = (int)known[k + 3];
         }
         s->bars_to_start = drop > 8 ? drop - 8 : 0;
         s->start = (long)((s->bar0 + s->bars_to_start * s->bar) * rate);

@@ -116,7 +116,7 @@ static unsafe partial class Demo
     // ---- a song from a file -------------------------------------------------------------------------------------
     static int card_rate;                           // what the sound card runs at, 0 = not known yet
     static float* song, song_before;                // the samples of this one and the one before
-    static byte* no_song => Text("This file is no song for me. FLAC, MP3 or WAV, please.\n"u8);
+    static byte* no_song => Text("Cannot play this file. FLAC up to 24 bits, MP3 or WAV.\n"u8);
 
     static int song_load(byte* path)                // decodes, looks for the beat; returns the rate, 0 = cannot read it
     {
