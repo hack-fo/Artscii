@@ -1,0 +1,8 @@
+{
+  "title": "BLVCK CROWZ - Last Christmas",
+  "films": [
+    {"name": "lastchristmas_solo", "about": "the tree alone in the dark", "song": "lastchristmas", "bars": [22.75, 57.5], "code": "lastchristmas:lastchristmas_solo", "look": "lastchristmas", "version": "solo", "pure": false, "even_out": false},
+    {"name": "lastchristmas_rave", "about": "the same tree at a rave", "song": "lastchristmas", "bars": [22.75, 57.5], "code": "lastchristmas:lastchristmas_rave", "look": "lastchristmas", "version": "rave", "pure": false, "even_out": false},
+    {"name": "lastchristmas_trip", "about": "the tree comes apart and becomes other things", "song": "lastchristmas", "bars": [22.75, 57.5], "code": "lastchristmas:lastchristmas_trip", "look": "lastchristmas", "version": "trip", "pure": false, "even_out": false}
+  ]
+}

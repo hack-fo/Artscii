@@ -1,0 +1,6 @@
+{
+  "title": "JÓLABASS short 3: snow and violet light (on If you come down)",
+  "films": [
+    {"name": "jolabass_short3_snow_violet_v1", "about": "one quiet glide over the harbour in the snow", "song": "comedown", "bars": [46.0, 57.0], "cut": [46.9, 56.0], "code": "snow:comedown_snow", "look": "violet", "version": "snow", "engine": "plain", "env": {"XMAS_SAY": "snow"}, "fade": [0.2, 1.0]}
+  ]
+}

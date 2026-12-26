@@ -1,0 +1,6 @@
+{
+  "title": "JÓLABASS short 6: mirror sea (on And You Thought)",
+  "films": [
+    {"name": "jolabass_short6_mirror_sea_v1", "about": "the names ride along a wave, the sea shows them a second time", "song": "bareup", "pictures": 448, "code": "mirror_sea", "engine": "plain", "sound": "soft", "fade": [0.35, 1.3], "tail": 0.05}
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "title": "Shere Kahnn - Guv Lang Syne",
+  "films": [
+    {"name": "guvlangsyne_solo", "about": "the tree alone in the dark", "song": "guvlangsyne", "bars": [4, 48], "code": "guvlangsyne:guvlangsyne_solo", "look": "guvlangsyne", "version": "solo", "pure": false, "even_out": false},
+    {"name": "guvlangsyne_rave", "about": "the same tree at a rave", "song": "guvlangsyne", "bars": [38.75, 78], "code": "guvlangsyne:guvlangsyne_rave", "look": "guvlangsyne", "version": "rave", "pure": false, "even_out": false},
+    {"name": "guvlangsyne_trip", "about": "the tree comes apart and becomes other things", "song": "guvlangsyne", "bars": [38.75, 78], "code": "guvlangsyne:guvlangsyne_trip", "look": "guvlangsyne", "version": "trip", "pure": false, "even_out": false}
+  ]
+}

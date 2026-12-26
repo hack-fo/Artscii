@@ -1,0 +1,15 @@
+# The same line ends on every system: compiled code and caches are recognised by what is in the files.
+* text=auto eol=lf
+*.py text eol=lf
+*.h text eol=lf
+*.cpp text eol=lf
+*.json text eol=lf
+*.md text eol=lf
+*.txt text eol=lf
+
+*.ttf binary
+*.npz binary
+*.jpg binary
+*.png binary
+data/world.tar.xz.part* binary
+data/world.sha256 text eol=lf

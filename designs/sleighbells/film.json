@@ -1,0 +1,8 @@
+{
+  "title": "Outline & Accolade - Sleigh Bells",
+  "films": [
+    {"name": "sleighbells_solo", "about": "the tree alone in the dark", "song": "sleighbells", "bars": [29.75, 72.7], "code": "sleighbells:sleighbells_solo", "look": "sleighbells", "version": "solo", "pure": false, "even_out": false},
+    {"name": "sleighbells_rave", "about": "the same tree at a rave", "song": "sleighbells", "bars": [29.75, 72.7], "code": "sleighbells:sleighbells_rave", "look": "sleighbells", "version": "rave", "pure": false, "even_out": false},
+    {"name": "sleighbells_trip", "about": "the tree comes apart and becomes other things", "song": "sleighbells", "bars": [29.75, 72.7], "code": "sleighbells:sleighbells_trip", "look": "sleighbells", "version": "trip", "pure": false, "even_out": false}
+  ]
+}

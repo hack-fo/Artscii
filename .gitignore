@@ -1,22 +1,29 @@
-# songs, finished films and everything that is made again on every computer
-venv/
+# Python
 .venv/
+venv/
 __pycache__/
 *.pyc
-*.flac
-*.mp3
-*.wav
-*.m4a
-*.ogg
-*.mp4
-*.mkv
-*.pkl
-*.npy
-cache/
-work/
+
+# your songs, and everything that is made here
+songs/*
+!songs/README.md
 films/
-world/
-*.so
-*.dll
-*.exe
-*.o
+pictures/
+work/
+cache/
+error.txt
+
+# made by setup_engine.py
+engine/drone/world/
+engine/drone/*.so
+engine/drone/*.dll
+engine/drone/*.dylib
+engine/drone/*.stamp
+engine/drone/tmp*/
+
+# the computer's own
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/

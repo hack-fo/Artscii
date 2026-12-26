@@ -1,0 +1,7 @@
+{
+  "title": "JÓLABASS short 1: arcade red (on Fuck My Computer)",
+  "borrows": ["jolabass_short2_nfo_purple"],
+  "films": [
+    {"name": "jolabass_short1_arcade_red_v1", "about": "the town in red blocks behind the bulbs of an arcade machine", "song": "computer", "pictures": 526, "code": "arcade_red", "engine": "plain", "fade": [0.35, 1.0], "rate": "320k", "tail": 0.05}
+  ]
+}

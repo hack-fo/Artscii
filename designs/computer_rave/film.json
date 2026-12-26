@@ -1,0 +1,6 @@
+{
+  "title": "Ninajirachi - Fuck My Computer (Frost Children Remix): the rave",
+  "films": [
+    {"name": "computer_rave_v1_tinganes", "about": "the old houses on Tinganes as a wall of loudspeakers", "song": "computer", "bars": [54.95, 89.1], "code": "tinganes_rave:computer_rave", "look": "warehouse", "version": "rave", "engine": "plain", "fade": [0.35, 1.4]}
+  ]
+}

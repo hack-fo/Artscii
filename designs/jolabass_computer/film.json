@@ -1,0 +1,11 @@
+{
+  "title": "JÓLABASS promo on Ninajirachi - Fuck My Computer (Frost Children Remix)",
+  "borrows": ["computer_trip"],
+  "films": [
+    {"name": "jolabass_computer", "about": "Get / Ready / For / JÓLABASS", "bars": [54.95, 89.1], "code": "jolabass_computer:jolabass_computer", "version": "trip", "env": {"XMAS_SAY": "a"}, "song": "computer", "look": "machine", "engine": "plain", "fade": [0.35, 1.4]},
+    {"name": "jolabass_computer_lineup", "about": "the same with the line-up at the end", "bars": [54.95, 89.1], "code": "jolabass_computer:jolabass_computer", "version": "trip", "env": {"XMAS_SAY": "b"}, "song": "computer", "look": "machine", "engine": "plain", "fade": [0.35, 1.4]},
+    {"name": "jolabass_computer_loop_for_post", "about": "a loop without a seam", "bars": [61.0, 79.0], "code": "jolabass_computer:jolabass_computer_loop", "version": "loop", "env": {"XMAS_SAY": "loop"}, "sound": "round", "song": "computer", "look": "machine", "engine": "plain"},
+    {"name": "jolabass_computer_first_version", "about": "the first words, over computer_trip as it is", "older": true, "folder": "older/jolabass_computer_first_version", "bars": [54.95, 89.1], "code": "computer_trip:computer_trip", "version": "trip", "env": {"XMAS_SAY": "a"}, "song": "computer", "look": "machine", "engine": "plain"},
+    {"name": "jolabass_computer_lineup_first_version", "about": "the first words with the line-up", "older": true, "folder": "older/jolabass_computer_first_version", "bars": [54.95, 89.1], "code": "computer_trip:computer_trip", "version": "trip", "env": {"XMAS_SAY": "b"}, "song": "computer", "look": "machine", "engine": "plain"}
+  ]
+}

@@ -1,0 +1,6 @@
+{
+  "title": "Ilya Gadaev, It Alone, safetypleace - If you come down: the rave",
+  "films": [
+    {"name": "comedown_rave_v1_mothership", "about": "a mothership over the harbour", "song": "comedown", "bars": [31.0, 64.45], "code": "mothership_rave:comedown_rave", "look": "night_", "version": "rave", "engine": "plain", "fade": [0.35, 1.4]}
+  ]
+}

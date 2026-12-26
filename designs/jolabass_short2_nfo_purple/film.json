@@ -1,0 +1,8 @@
+{
+  "title": "JÓLABASS short 2: NFO purple (on And You Thought)",
+  "films": [
+    {"name": "jolabass_short2_nfo_purple_v2_23s", "about": "the words like the head of an NFO file, the town in blocks", "song": "bareup", "pictures": 695, "code": "purple", "engine": "plain", "fade": [0.35, 1.7], "tail": 0.05},
+    {"name": "jolabass_short2_nfo_purple_v2_loop", "about": "a loop without a seam", "song": "bareup", "pictures": 658, "code": "purple", "engine": "plain", "env": {"LOOP": "1"}, "sound": "ring", "tail": 0.05},
+    {"name": "jolabass_short2_nfo_purple_v1", "about": "the first, shorter cut", "song": "bareup", "pictures": 442, "code": "purple_v1", "engine": "plain", "fade": [0.35, 1.3], "tail": 0.05}
+  ]
+}

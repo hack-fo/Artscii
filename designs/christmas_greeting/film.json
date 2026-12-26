@@ -1,0 +1,73 @@
+{
+  "title": "Christmas greeting with a name",
+  "films": [
+    {
+      "name": "christmas_greeting_lastchristmas",
+      "about": "a spark writes the words; heartbeat, fireworks",
+      "song": "lastchristmas",
+      "bars": [
+        22.75,
+        60.6
+      ],
+      "code": "christmas_greeting:lastchristmas",
+      "look": "lastchristmas",
+      "version": "trip",
+      "fps": 60,
+      "letters": 9,
+      "pure": false,
+      "even_out": false,
+      "name_option": true
+    },
+    {
+      "name": "christmas_greeting_rocking",
+      "about": "a 1950s show; the name is a neon sign",
+      "song": "rocking",
+      "bars": [
+        85.75,
+        124.5
+      ],
+      "code": "christmas_greeting:rocking",
+      "look": "diner",
+      "version": "rave",
+      "fps": 60,
+      "letters": 9,
+      "pure": false,
+      "even_out": false,
+      "name_option": true
+    },
+    {
+      "name": "christmas_greeting_sleighbells",
+      "about": "northern lights; the name is a constellation",
+      "song": "sleighbells",
+      "bars": [
+        30.0,
+        73.7
+      ],
+      "code": "christmas_greeting:sleighbells",
+      "look": "nordlys",
+      "version": "trip",
+      "fps": 60,
+      "letters": 9,
+      "pure": false,
+      "even_out": false,
+      "name_option": true
+    },
+    {
+      "name": "christmas_greeting_guvlangsyne",
+      "about": "a diva and the press; the letters drop in",
+      "song": "guvlangsyne",
+      "bars": [
+        38.75,
+        78.8
+      ],
+      "code": "christmas_greeting:guvlangsyne",
+      "look": "tubes",
+      "version": "rave",
+      "fps": 60,
+      "letters": 9,
+      "pure": false,
+      "even_out": false,
+      "name_option": true
+    }
+  ]
+}

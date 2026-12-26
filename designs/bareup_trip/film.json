@@ -1,0 +1,9 @@
+{
+  "title": "Bare Up - And You Thought: the trip",
+  "films": [
+    {"name": "bareup_trip", "about": "solid shapes that swirl, a room with depth", "song": "bareup", "bars": [53.75, 97.45], "code": "bareup_trip:bareup_trip", "look": "spectrum", "version": "trip", "engine": "plain"},
+    {"name": "bareup_trip_third_version", "about": "the version before: figures of light", "older": true, "folder": "older/bareup_trip_third_version", "song": "bareup", "bars": [53.75, 97.45], "code": "bareup_trip_third:bareup_trip", "look": "spectrum", "version": "trip", "engine": "plain"},
+    {"name": "bareup_trip_second_version", "about": "the second version", "older": true, "folder": "older/bareup_trip_second_version", "song": "bareup", "bars": [53.75, 97.45], "code": "bareup_trip_second:bareup_trip", "look": "spectrum", "version": "trip", "engine": "plain"},
+    {"name": "bareup_trip_first_version", "about": "the first version: black and white until midnight", "older": true, "folder": "older/bareup_trip_first_version", "song": "bareup", "bars": [53.75, 97.45], "code": "bareup_trip_first:bareup_trip", "look": "prism", "version": "trip", "pure": false, "even_out": false}
+  ]
+}

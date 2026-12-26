@@ -1,0 +1,7 @@
+{
+  "title": "Ninajirachi - Fuck My Computer (Frost Children Remix): the flight",
+  "films": [
+    {"name": "computer_flight_v2_steady", "about": "one long flight with a calm camera, the town folds up", "song": "computer", "bars": [54.95, 89.1], "code": "flight_steady:computer_flight", "look": "machine", "version": "flight", "engine": "fold", "run_up": 100, "fade": [0.35, 1.4]},
+    {"name": "computer_flight", "about": "the first cut: a spark flies ahead, and the camera swings after it", "song": "computer", "bars": [54.95, 89.1], "code": "flight:computer_flight", "look": "machine", "version": "flight", "engine": "fold", "run_up": 100, "fade": [0.35, 1.4]}
+  ]
+}

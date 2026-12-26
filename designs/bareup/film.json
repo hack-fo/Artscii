@@ -1,0 +1,7 @@
+{
+  "title": "Bare Up - And You Thought",
+  "films": [
+    {"name": "bareup_solo", "about": "a rocket on the highest roof, a very long fuse", "song": "bareup", "bars": [53.75, 97.45], "code": "bareup:bareup_solo", "look": "rose", "version": "solo", "pure": false, "even_out": false},
+    {"name": "bareup_rave", "about": "the party on the roofs", "song": "bareup", "bars": [53.75, 97.45], "code": "bareup:bareup_rave", "look": "neon", "version": "rave", "pure": false, "even_out": false}
+  ]
+}

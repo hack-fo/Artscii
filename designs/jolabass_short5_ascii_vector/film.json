@@ -1,0 +1,6 @@
+{
+  "title": "JÓLABASS short 5: ASCII vector (on If you come down)",
+  "films": [
+    {"name": "jolabass_short5_ascii_vector_v1", "about": "the words as solid plates that turn in the wind", "song": "comedown", "pictures": 548, "code": "vector", "engine": "plain", "fade": [0.4, 1.7], "tail": 0.05}
+  ]
+}

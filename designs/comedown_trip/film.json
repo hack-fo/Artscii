@@ -1,0 +1,7 @@
+{
+  "title": "Ilya Gadaev, It Alone, safetypleace - If you come down: the trip",
+  "films": [
+    {"name": "comedown_trip_v2_record_ride", "about": "one ride without a stop through the groove of a giant record", "song": "comedown", "bars": [31.0, 64.45], "code": "record_ride:comedown_trip", "look": "night_", "version": "trip", "engine": "plain", "fade": [0.35, 1.4]},
+    {"name": "comedown_trip_v1", "about": "the version before: the town falls asleep and dreams", "older": true, "folder": "older/comedown_trip_v1", "song": "comedown", "bars": [31.0, 64.45], "code": "dreaming_town:comedown_trip", "look": "dream", "version": "trip", "engine": "plain", "fade": [0.35, 1.4]}
+  ]
+}

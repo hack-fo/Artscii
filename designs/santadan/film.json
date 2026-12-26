@@ -1,0 +1,8 @@
+{
+  "title": "Dream Scheme - Santadan",
+  "films": [
+    {"name": "santadan_solo", "about": "the tree alone in the dark", "song": "santadan", "bars": [46.75, 83.5], "code": "santadan:santadan_solo", "look": "santadan", "version": "solo", "pure": false, "even_out": false},
+    {"name": "santadan_rave", "about": "the same tree at a rave", "song": "santadan", "bars": [126.75, 162], "code": "santadan:santadan_rave", "look": "santadan", "version": "rave", "pure": false, "even_out": false},
+    {"name": "santadan_trip", "about": "the tree comes apart and becomes other things", "song": "santadan", "bars": [46.75, 83.5], "code": "santadan:santadan_trip", "look": "santadan", "version": "trip", "pure": false, "even_out": false}
+  ]
+}

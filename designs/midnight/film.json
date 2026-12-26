@@ -1,0 +1,9 @@
+{
+  "title": "Midnight: New Year's Eve over the city (Shere Kahnn - Guv Lang Syne)",
+  "films": [
+    {"name": "midnight_solo", "about": "the ball over the water, a town on the other side, midnight comes", "song": "guvlangsyne", "bars": [38.75, 78], "code": "midnight_solo_rave:midnight_solo", "look": "midnight", "version": "solo", "env": {"XMAS_FIRST": "1"}, "pure": false, "even_out": false},
+    {"name": "midnight_rave", "about": "the same midnight in the middle of the crowd", "song": "guvlangsyne", "bars": [38.75, 78], "code": "midnight_solo_rave:midnight_rave", "look": "midnight", "version": "rave", "env": {"XMAS_FIRST": "1"}, "pure": false, "even_out": false},
+    {"name": "midnight_trip", "about": "figures of light, mirrors, the town folded round itself", "song": "guvlangsyne", "bars": [38.75, 78], "code": "midnight_trip:midnight_trip", "look": "midnight", "version": "trip", "engine": "plain"},
+    {"name": "midnight_trip_first_version", "about": "the trip as it was at first", "older": true, "folder": "older/midnight_trip_first_version", "song": "guvlangsyne", "bars": [38.75, 78], "code": "midnight_trip_first:midnight_trip", "look": "midnight", "version": "trip", "env": {"XMAS_FIRST": "1"}, "pure": false, "even_out": false}
+  ]
+}
