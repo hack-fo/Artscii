@@ -12,44 +12,72 @@ jobs:
       - uses: actions/checkout@v7
       - name: NASM
         run: choco install nasm --no-progress -y
-      - name: Build
+      - name: Build, twice
         shell: cmd
         run: |
           set "PATH=%PATH%;%ProgramFiles%\NASM"
-          mkdir result
-          nasm -f bin -I src/ -o result\artscii.exe src/intro.asm || exit /b 1
-          nasm -f bin -DSONG -I src/ -o result\artscii-song.exe src/intro.asm || exit /b 1
-          nasm -f bin -DTEST -I src/ -o result\artscii-test.exe src/intro.asm || exit /b 1
+          mkdir result again
+          for %%d in (result again) do (
+            nasm -f bin -I src/ -o %%d\artscii.exe src/intro.asm || exit /b 1
+            nasm -f bin -DSONG -I src/ -o %%d\artscii-song.exe src/intro.asm || exit /b 1
+            nasm -f bin -DTEST -I src/ -o %%d\artscii-test.exe src/intro.asm || exit /b 1
+            nasm -f bin -DSONG -DTEST -I src/ -o %%d\artscii-song-test.exe src/intro.asm || exit /b 1
+          )
+          for %%f in (result\*.exe) do fc /b %%f again\%%~nxf || exit /b 1
+          dir result
 
-      - name: Pictures, music, times
+      # The own track is the song: as WAV, as FLAC (tools/flac.py), as MP3 if the machine has a program for that
+      - name: Songs
         shell: pwsh
         run: |
-          foreach ($run in @(
-              @('shots', '--size 1080x1920 --shot 12 result\cube.bmp --shot 60 result\tunnel.bmp'),
-              @('track', '--wav result\track.wav'),
-              @('bench', '--bench 10'))) {
-            $p = Start-Process result\artscii-test.exe $run[1] -Wait -PassThru -RedirectStandardOutput "result\$($run[0]).txt"
-            Write-Host "$($run[0]): exit code $($p.ExitCode)"
-            Get-Content "result\$($run[0]).txt"
-            if ($p.ExitCode -ne 0) { exit 1 }
-          }
-          Get-FileHash result\track.wav, result\*.bmp | Format-Table Hash, Path
+          mkdir songs | Out-Null
+          $p = Start-Process result\artscii-test.exe '--wav songs\track.wav' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { exit 1 }
+          python tools/flac.py songs\track.wav songs\track.flac
+          if (Get-Command ffmpeg -ErrorAction SilentlyContinue) { ffmpeg -v error -i songs\track.wav -b:a 192k songs\track.mp3 }
+          else { Write-Host 'no ffmpeg here: MP3 is not tested' }
+          Get-FileHash songs\* | Format-Table Hash, Path
 
-      # Does it open, does it stay alive, what does it look like, does it close?
+      - name: Pictures, plans, times
+        shell: pwsh
+        run: |
+          $runs = @(@('artscii-test', 'shots', '--size 1080x1920 --shot 12 result\cube.bmp --shot 60 result\tunnel.bmp'),
+                    @('artscii-test', 'bench', '--bench 10'))
+          foreach ($song in Get-ChildItem songs\track.*) {
+            $runs += , @('artscii-song-test', $song.Extension.Substring(1), "songs\$($song.Name) --say --size 1080x1920 --shot 60 result\$($song.Extension.Substring(1)).bmp")
+          }
+          foreach ($run in $runs) {
+            $p = Start-Process "result\$($run[0]).exe" $run[2] -Wait -PassThru -RedirectStandardOutput "result\$($run[1]).txt"
+            Write-Host "$($run[1]): exit code $($p.ExitCode)"
+            Get-Content "result\$($run[1]).txt"
+            if ($p.ExitCode -ne 0) { exit 1 }
+            if ($run[0] -like '*song*' -and (Select-String ' shape ' "result\$($run[1]).txt").Count -lt 2) { Write-Host 'no plan'; exit 1 }
+          }
+          Get-FileHash result\*.bmp | Format-Table Hash, Path
+
+      # Does it open, does it stay alive, what does it look like, does it close: by a request to the window, by the task bar?
       - name: On the screen
         shell: pwsh
         run: |
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-          $p = Start-Process result\artscii.exe -PassThru
-          Start-Sleep 25
-          $all = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-          $picture = New-Object System.Drawing.Bitmap $all.Width, $all.Height
-          [System.Drawing.Graphics]::FromImage($picture).CopyFromScreen($all.Location, [System.Drawing.Point]::Empty, $all.Size)
-          $picture.Save("$pwd\result\screen.png")
-          if ($p.HasExited) { Write-Host "ended by itself, exit code $($p.ExitCode)"; exit 1 }
-          $p.CloseMainWindow() | Out-Null
-          if (-not $p.WaitForExit(5000)) { Write-Host 'does not close'; $p.Kill(); exit 1 }
-          Write-Host 'was running after 25 seconds and closed'
+          Add-Type -Namespace Win -Name Api -MemberDefinition '[DllImport("user32.dll")] public static extern bool PostMessageA(IntPtr window, uint message, IntPtr w, IntPtr l);'
+          $runs = @(, @('artscii', '', 25, 'request'))
+          foreach ($song in Get-ChildItem songs\track.*) { $runs += , @('artscii-song', "songs\$($song.Name)", 15, 'task bar') }
+          foreach ($run in $runs) {
+            $name = "$($run[0])$($run[1].Replace('songs\track.', '-'))"
+            $p = if ($run[1]) { Start-Process "result\$($run[0]).exe" $run[1] -PassThru } else { Start-Process "result\$($run[0]).exe" -PassThru }
+            Start-Sleep $run[2]
+            $all = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $picture = New-Object System.Drawing.Bitmap $all.Width, $all.Height
+            [System.Drawing.Graphics]::FromImage($picture).CopyFromScreen($all.Location, [System.Drawing.Point]::Empty, $all.Size)
+            $picture.Save("$pwd\result\$name.png")
+            if ($p.HasExited) { Write-Host "$name ended by itself, exit code $($p.ExitCode)"; exit 1 }
+            $p.Refresh()
+            if ($run[3] -eq 'request') { $p.CloseMainWindow() | Out-Null }
+            else { [Win.Api]::PostMessageA($p.MainWindowHandle, 0x112, [IntPtr]0xF060, [IntPtr]0) | Out-Null }      # WM_SYSCOMMAND, SC_CLOSE
+            if (-not $p.WaitForExit(5000)) { Write-Host "$name does not close"; $p.Kill(); exit 1 }
+            Write-Host "$name was running after $($run[2]) seconds and closed: $($run[3])"
+          }
 
       - uses: actions/upload-artifact@v7
         if: always()

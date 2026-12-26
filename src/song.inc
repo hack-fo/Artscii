@@ -1,41 +1,35 @@
 ; ------------------------------------------------------------------------------------------------ your own song (nasm -DSONG)
-; In place of the synth: a FLAC file is read, unpacked (RFC 9639, up to 24 bits a sample), listened to, and played.
+; In place of the synth: a music file is read, unpacked (RFC 9639, up to 24 bits a sample), listened to, and played.
 ; Checksums are not looked at: a broken file is heard up to the break.
 
-SLOWEST equ     64424509                ; 90 beats a minute, in beats a note, where 2^32 is one beat
-FASTEST equ     SLOWEST*2               ; 180
-FINER   equ     23861                   ; 1/30 of a beat a minute
 
 sSong   db      "song.flac",0
-sHelp   db      "No FLAC: artscii-song FILE [START [BPM [BEAT]]]",0
+sHelp   db      "artscii-song FLAC/MP3/WAV [START [BPM [BEAT]]]",0
         align   4
-c8L     dd      8*BARS                  ; bars of the whole show
-cBars   dd      BARS
-c1e7    dd      F(1.0e-7)
-c60hop  dd      F(715827.88)            ; 2^32 / 60 / HOP
-cBeats  dd      F(5.8207661e-11)        ; 2^-34: four beats are a bar
-cBack   dd      512*BARS                ; far enough back
-cLow    dd      F(0.02)                 ; only the bass gets through
-cHush   dd      F(10000.0)              ; what is softer than this counts as silence
-cTilt   dd      F(0.7853982)
-cQuart  dd      0,40000000h             ; a quarter of a turn
-bTimes  db      0,0,1,1,2,2,3,3         ; the beat, its half, quarter, eighth: each twice
 ; The simple guesses (order 1 to 4), written the way FLAC writes weights: 4 bits (how many bits each has, less one),
 ; 5 bits (shift), then the weights: 1 / 2 -1 / 3 -3 1 / 4 -6 4 -1. So one reader does for both.
 bRows   db      30h,08h,0, 30h,17h,80h, 30h,1Eh,88h, 30h,25h,27h,80h
 
-; ---- reading bits. esi: the place, in bits from the start of this program on. As it wraps at 512 MB, and there is that much
-; memory of ours from there on, no file, however broken, can make it read where nothing is.
+; ---- reading bits. esi: the address, in bits: the file ends below 512 MB. A broken file can be read past its end, but never
+; far (see rice), and there is memory of ours behind it
 ; rax = the bits from here on, the first one on top; at least 57 are good
 look:   mov     eax,esi
         shr     eax,3
-        movbe   rax,[rax+BASE]
+        movbe   rax,[rax]
         mov     edx,esi
         and     edx,7
         shlx    rax,rax,rdx
         ret
 
-; eax = the next ecx bits, 0 to 32
+; eax = the next bits; how many (0 to 32) stands in ecx, or, as a byte, behind the call
+%macro  GET 1
+        call    getn
+        db      %1
+%endmacro
+getn:   pop     rdx
+        movzx   ecx,byte [rdx]
+        inc     edx
+        push    rdx
 get:    call    look
         add     esi,ecx
         shr     rax,1
@@ -58,6 +52,8 @@ rice:   xor     r8d,r8d
         lzcnt   rdx,rdx
         add     esi,edx
         add     r8d,edx
+        cmp     esi,[vEnd]              ; (a broken file: nothing but zeros from here on)
+        ja      .ret
         cmp     dl,24
         je      .more
         lea     esi,[rsi+rcx+1]
@@ -70,23 +66,19 @@ rice:   xor     r8d,r8d
         shr     eax,1
         sbb     edx,edx
         xor     eax,edx
-        ret
+.ret:   ret
 
 ; ---- the whole file: rsi = the four letters fLaC, r15 = where the sound goes. r15 = its end
-flac:   push    rbx
-        push    rbp
-        movbe   eax,[rsi+18]            ; 20 bits rate, 3 channels, 5 bits a sample (less one), ..
+flac:   movbe   eax,[rsi+18]            ; 20 bits rate, 3 channels, 5 bits a sample (less one), ..
         mov     edx,eax
         shr     edx,12
         mov     [V(vRate)],edx
         shr     eax,4
         and     eax,31
-        inc     eax
         cmp     al,24                   ; more than that: not for us
-        ja      .over
+        jae     rice.ret
         mov     [V(vBits)],eax
-        neg     eax
-        add     eax,32
+        xor     al,31
         vmovd   xmm3,eax                ; to the top of 32 bits
         add     esi,4
 .meta:  movbe   eax,[rsi]               ; 1 bit: this is the last one; 7 bits: what it is; 24: how long
@@ -95,19 +87,15 @@ flac:   push    rbx
         lea     esi,[rsi+rdx+4]
         test    eax,eax                 ; (0: a broken file, we are behind its end)
         jg      .meta
-        lea     esi,[rsi*8-BASE*8]
+        shl     esi,3
 
         ; a frame: some thousand samples of every channel
-.frame: push    32
-        pop     rcx
-        call    get
+.frame: GET     32
         mov     ebp,eax
         shr     eax,17
         cmp     eax,7FFCh               ; every frame starts like this
-        jne     .over
-        push    8                       ; its number, written like a letter in UTF-8: nobody needs it
-        pop     rcx
-        call    get
+        jne     rice.ret
+        GET     8                       ; its number, written like a letter in UTF-8: nobody needs it
 .utf:   add     al,al
         jnc     .size
         jns     .size
@@ -153,27 +141,23 @@ flac:   push    rbx
 .channel:
         push    rcx
         push    rbp                     ; + 16 x number of the channel
-        mov     r11d,[vBits]            ; r11d = bits a sample; a difference of two channels needs one more
+        mov     r11d,[vBits]            ; r11d = bits a sample (vBits is one less); a difference of two channels needs one more
         mov     eax,1<<(8+16) | 1<<9 | 1<<(10+16)
         bt      eax,ebp
-        adc     r11d,0
+        adc     r11d,1
         mov     edi,ebp
         and     edi,-16
         shl     edi,15
         add     edi,SAMPLES
-        push    8
-        pop     rcx
-        call    get
+        GET     8
         xor     r8d,r8d
         shr     eax,1
         xchg    r14d,eax                ; r14d = kind: 0 always the same, 1 written out, 8.. simple guess, 32.. own weights
         jnc     .full
-.low:   inc     r8d                     ; the lowest bits are all 0 and left out: a 0 for each but one, then a 1
-        push    1
-        pop     rcx
-        call    get
-        dec     eax
-        jnz     .low
+        xor     ecx,ecx                 ; the lowest bits are all 0 and left out: a 0 for each but one, then a 1
+        call    rice                    ; (r8d = zeros less one)
+        inc     r8d
+        inc     r8d
 .full:  mov     [rdi],r8
         sub     r11d,r8d
         jns     .some
@@ -204,15 +188,11 @@ flac:   push    rbx
         cmp     r14b,32
         jae     .own
         imul    esi,r9d,-24
-        add     esi,(bRows-3-CODESTART+CODE)*8
-.own:   push    4
-        pop     rcx
-        call    get
+        add     esi,(bRows-3-CODESTART+CODE+BASE)*8
+.own:   GET     4
         inc     eax
         xchg    r12d,eax                ; bits of a weight
-        push    5
-        pop     rcx
-        call    get
+        GET     5
         xchg    r10d,eax                ; r10 = shift
         push    -1
         pop     r8
@@ -235,13 +215,9 @@ flac:   push    rbx
         mov     r14d,ebx
         push    1
         jmp     .raw
-.coded: push    2
-        pop     rcx
-        call    get
+.coded: GET     2
         lea     ebp,[rax+4]             ; ebp = bits of that number
-        push    4
-        pop     rcx
-        call    get
+        GET     4
         xchg    ecx,eax
         shrx    r14d,ebx,ecx            ; r14d = samples in a part
         push    1
@@ -253,9 +229,7 @@ flac:   push    rbx
         inc     eax
         bt      eax,ebp
         jnc     .go
-        push    5                       ; all ones: not packed, and so many bits each
-        pop     rcx
-        call    get
+        GET     5                       ; all ones: not packed, and so many bits each
         xchg    r11d,eax
 .raw:   mov     r12d,gets
 .go:    lea     r13d,[r13+r14*4]
@@ -323,14 +297,10 @@ flac:   push    rbx
         lea     r15,[r15+rbx*4]
         cmp     r15d,PCM+PCMMAX
         jb      .frame
-.over:  pop     rbp
-        pop     rbx
-        ret
+.over:  ret
 FLACEND:
-
-nosong: mov     edx,sHelp
-        xor     ecx,ecx
-        call    [FatalAppExitA]
+%include "mp3.inc"
+MP3END:
 
 ; ---- the start: which file, which numbers
 %macro  SONG_OPEN 0
@@ -364,18 +334,16 @@ nosong: mov     edx,sHelp
         mov     edi,sSong
 %%file: push    rdi
 
-        lea     edi,[V(vStart)]         ; three numbers, 0 if they are not there
-        push    3
-        pop     rbp
+        mov     edi,vStart              ; three numbers, 0 if they are not there
 %%blank: lodsb
         cmp     al,' '
         je      %%blank
         dec     esi
-        xor     edx,edx                 ; edx = all digits, ecx = by what to divide them
+        xor     eax,eax                 ; edx = all digits, ecx = by what to divide them
+        cdq
         push    1
         pop     rcx
         mov     r8d,ecx
-        xor     eax,eax
 %%digit: lodsb
         cmp     al,'.'
         jne     %%sign
@@ -391,15 +359,14 @@ nosong: mov     edx,sHelp
 %%end:  cmp     al,100h-'0'
         jne     %%more
         dec     esi
-%%more: cvtsi2ss xmm0,edx
-        cvtsi2ss xmm1,ecx
-        divss   xmm0,xmm1
-        movd    eax,xmm0
-        stosd
-        dec     ebp
-        jnz     %%blank
-
-        mov     ebp,WP
+%%more: mov     [rdi],edx
+        fild    dword [rdi]
+        mov     [rdi],ecx
+        fidiv   dword [rdi]
+        fstp    dword [rdi]
+        scasd
+        cmp     dil,(vStart-vars+12) & 255
+        jne     %%blank
         pop     rcx
         xor     edx,edx
         call    [W(_lopen)]
@@ -414,226 +381,45 @@ nosong: mov     edx,sHelp
         jae     %%all
         cmp     eax,1<<20
         je      %%read
-%%all:  lea     eax,[rdi*8-BASE*8]
-        mov     [V(vEnd)],eax
-        mov     esi,FILE-1
-        mov     ecx,1<<24               ; some put a label with a picture before it
-%%find: inc     esi
-        cmp     dword [rsi],'fLaC'
-        loopne  %%find
-        jne     nosong
-        mov     [V(vFile)],esi
+%%all:  shl     edi,3
+        mov     [V(vEnd)],edi
 %endmacro
 
-; ---- unpack, listen, find the beat, play
+; ---- unpack, listen, plan the show, play
 %macro  SONG_PLAY 0
         TESTCALL test_song
-        mov     esi,[V(vFile)]
-        mov     r15d,PCM
-        call    flac
+        call    decode
         cmp     r15d,PCM
-        je      nosong
-        TESTCALL test_song
+        ja      %%good
+%%bad:  mov     edx,sHelp               ; (this call does not return)
+        xor     ecx,ecx
+        call    [FatalAppExitA]
+%%good: TESTCALL test_song
+        HEAR    %%bad                            ; hear.inc
+        LEAD                            ; lead.inc
+        mov     ebp,WP
 
-        ; 100 notes a second, 16 bytes each: how much louder it became; all bass before; the bass, falling slowly
-        mov     eax,[V(vRate)]
-        push    HOP
-        pop     rcx
-        cdq
-        div     ecx
-        mov     [V(vHop)],eax
-        test    eax,eax
-        jz      nosong
-        mov     esi,PCM
-        mov     edi,NOTE
-        mov     r8d,7FFFFFFFh
-        xor     r9d,r9d
-        vxorps  xmm1,xmm1,xmm1          ; the bass itself
-        vxorps  xmm4,xmm4,xmm4          ; how strong it was a moment ago,
-        vmovss  xmm5,[cHush]            ; and at most
-%%hop:  vxorps  xmm2,xmm2,xmm2          ; sums of everything and of the bass
-        mov     ecx,[V(vHop)]
-%%wave: lodsd
-        movsx   edx,ax
-        sar     eax,16
-        add     eax,edx
-        vcvtsi2ss xmm0,xmm0,eax
-        vsubss  xmm3,xmm0,xmm1
-        vfmadd231ss xmm1,xmm3,[cLow]
-        vunpcklps xmm3,xmm0,xmm1
-        vandps  xmm3,xmm3,[YF(kAbs)]
-        vaddps  xmm2,xmm2,xmm3
-        loop    %%wave
-        vaddss  xmm0,xmm2,[cHush]
-        vmovd   eax,xmm0                ; the bits of a float are nearly its logarithm
-        mov     ecx,eax
-        sub     eax,r8d
-        mov     r8d,ecx
-        cdq
-        not     edx
-        and     eax,edx                 ; only what gets louder is an attack
-        sar     eax,16
-        stosd
-        mov     eax,r9d
-        stosd
-        vmovshdup xmm2,xmm2
-        vcvttss2si eax,xmm2
-        shr     eax,12
-        add     r9d,eax
-        vmulss  xmm4,xmm4,[c09]
-        vmaxss  xmm4,xmm4,xmm2
-        vmaxss  xmm5,xmm5,xmm4
-        vmovss  [rdi],xmm4
-        add     edi,8
-        cmp     esi,r15d
-        jb      %%hop
-        mov     r13d,edi                ; r13d = end of the notes
-        vmovss  [V(vMost)],xmm5
-        TESTCALL test_song
-
-        ; The tempo: for each from 90 to 180 a hand goes round, once a beat, and others two, four and eight times as fast.
-        ; Where the attacks always meet the hands at the same places, the sums grow.
-        fld     dword [V(vTempo)]
-        fmul    dword [c60hop]
-        fistp   dword [V(vTmp)]
-        xor     r10d,r10d
-        mov     r8d,[V(vTmp)]
-        test    r8d,r8d
-        jnz     %%given
-        mov     r8d,SLOWEST
-        mov     r10d,FASTEST
-%%given: mov    r9d,r8d                 ; r9d = the best one
-        vpmovzxbd ymm6,[bTimes]
-        vpbroadcastq ymm7,[cQuart]      ; every second hand is a quarter of a turn ahead
-        vpbroadcastd ymm5,[cQuart+4]
-        vxorps  xmm4,xmm4,xmm4
-%%tempo: vmovd  xmm2,r8d
-        vpbroadcastd ymm2,xmm2
-        vpsllvd ymm2,ymm2,ymm6
-        vmovdqa ymm1,ymm7
-        vxorps  ymm0,ymm0,ymm0
-        mov     edi,NOTE
-%%hand: vpabsd  ymm3,ymm1               ; a triangle does instead of a sine
-        vpsubd  ymm3,ymm3,ymm5
-        vcvtdq2ps ymm3,ymm3
-        vpbroadcastd ymm8,[rdi]
-        vcvtdq2ps ymm8,ymm8
-        vfmadd231ps ymm0,ymm3,ymm8
-        vpaddd  ymm1,ymm1,ymm2
-        add     edi,16
-        cmp     edi,r13d
-        jb      %%hand
-        vdpps   ymm0,ymm0,ymm0,0FFh
-        vextractf128 xmm1,ymm0,1
-        vaddss  xmm0,xmm0,xmm1
-        vucomiss xmm0,xmm4
-        jbe     %%worse
-        vmovaps xmm4,xmm0
-        mov     r9d,r8d
-%%worse: add    r8d,FINER
-        cmp     r8d,r10d
-        jb      %%tempo
-        vzeroupper
-        TESTCALL test_song
-
-        ; Where in a half beat the attacks fall: 32 places.
-        lea     r8d,[r9+r9]
-        xor     edx,edx
-        mov     edi,NOTE
-%%fold: mov     eax,edx
-        shr     eax,27
-        mov     ecx,[rdi]
-        add     [PLACES+rax*4],ecx
-        inc     eax
-        and     al,31
-        add     [PLACES+rax*4],ecx
-        add     edx,r8d
-        add     edi,16
-        cmp     edi,r13d
-        jb      %%fold
-        push    31
-        pop     rcx
-        cdq
-%%peak: cmp     [PLACES+rcx*4],edx
-        jb      %%lower
-        mov     edx,[PLACES+rcx*4]
-        mov     esi,ecx
-%%lower: dec    ecx
-        jns     %%peak
-        dec     esi
-        shl     esi,27
-        ; Of all these half beats: the one where the bass comes in most strongly, three seconds against the three before.
-        ; That is a first beat, and the shapes change so many bars before and after it.
-        xor     edx,edx
-        xor     r11d,r11d
-        mov     edi,NOTE
-        mov     r10d,edi
-%%step: mov     eax,edx
-        sub     eax,esi
-        shr     eax,28
-        jnz     %%less
-        mov     eax,[rdi+4+16*WIDE]
-        sub     eax,[rdi+4]
-        sub     eax,[rdi+4]
-        add     eax,[rdi+4-16*WIDE]
-        cmp     eax,r11d
-        jle     %%less
-        mov     r11d,eax
-        mov     r10d,edi
-%%less: add     edx,r8d
-        add     edi,16
-        cmp     edi,r13d
-        jb      %%step
-
-        ; from notes to bars
-        sub     r10d,NOTE-8             ; the middle of that note
-        mov     [V(vTmp)],r9d
-        fild    dword [V(vTmp)]
-        fmul    dword [cBeats]
-        fst     dword [V(vPace)]        ; bars in a note
-        mov     [V(vTmp)],r10d
-        fild    dword [V(vTmp)]
-        fmul    dword [c16th]           ; first beat, in notes
-        fild    dword [V(vRate)]
-        fidiv   dword [V(vHop)]         ; notes in a second
-        fld     dword [V(vFirst)]
-        fldz
-        fcomip  st0,st1
-        je      %%found                 ; none given: ours
-        fmul    st0,st1
-        fst     st2
-%%found: fstp   st0
-        fld     dword [V(vStart)]
-        fmul    st0,st1
-        fst     dword [V(vStart)]       ; where we begin, in notes
-        fsubrp  st2,st0                 ; st0 = notes in a second, st1 = from the first beat to our start, st2 = bars in a note
-        fmul    st0,st2
-        fmul    dword [c1e7]
-        fstp    dword [V(vClock)]       ; bars in 100 nanoseconds
-        fmul    st0,st1                 ; The show begins with its first shape, and the shapes change whole shapes before and
-        fiadd   dword [cBack]           ; after the beat we found. Less than half a bar to such a change: then it is now.
-        fadd    dword [kHalf]
-        fild    dword [cBars]
-        fxch
-        fprem
-        fsub    dword [kHalf]
-        fstp    dword [V(vBias)]
-        fstp    st0
         ; a wave file, right before the first sample we want
-        fld     dword [V(vStart)]
-        fimul   dword [V(vHop)]
-        fistp   dword [V(vTmp)]
-        mov     r14d,[V(vTmp)]
-        lea     r14d,[PCM+r14*4]
-        mov     eax,r15d
-        sub     eax,r14d
+        fild    dword [S(vRate)]
+        fidiv   dword [S(vHop)]         ; notes in a second
+        fld     dword [S(vStart)]
+        fmul    st0,st1
+        fst     dword [S(vStart)]       ; where we begin, in notes
+        fimul   dword [S(vHop)]
+        fistp   dword [S(vWork)]
+        fmul    dword [cSmall]
+        fstp    dword [S(vClock)]
+        mov     edi,[S(vWork)]
+        lea     rdi,[PCM+rdi*4]
+        mov     rax,r15
+        sub     rax,rdi
         jbe     quit
-        mov     [V(vTmp)],eax
-        fimul   dword [V(vTmp)]
+        mov     [S(vWork)],eax
+        fild    dword [S(vWork)]
         fmul    dword [cQuarter]
-        fidiv   dword [V(vHop)]
-        fstp    dword [V(vTotal)]       ; bars to play
-        lea     edi,[r14-44]
+        fidiv   dword [S(vHop)]
+        fstp    dword [S(vTotal)]
+        sub     edi,44
         push    11
         pop     rcx
         mov     esi,wavHead
@@ -641,33 +427,12 @@ nosong: mov     edx,sHelp
         mov     [rdi-4],eax
         add     eax,36
         mov     [rdi-40],eax
-        mov     eax,[V(vRate)]
+        mov     eax,[S(vRate)]
         mov     [rdi-20],eax
         shl     eax,2
         mov     [rdi-16],eax
+        mov     ebx,RB
         TESTCALL test_song
         TESTCALL test_begin
         TESTCALL test_music
-%endmacro
-
-; ---- where we are: vSong bars since the start -> vBar, the bar of the show, which begins again and again; vLoud: the bass
-%macro  SONG_TIME 0
-        fild    dword [c8L]
-        fld     dword [V(vSong)]
-        fadd    dword [V(vBias)]
-        fprem
-        fstp    dword [V(vBar)]
-        fstp    st0
-        fld     dword [V(vSong)]
-        fdiv    dword [V(vPace)]
-        fadd    dword [V(vStart)]
-        fistp   dword [V(vTmp)]
-        mov     eax,[V(vTmp)]
-        shl     eax,4
-        fld     dword [NOTE+8+rax]
-        fdiv    dword [V(vMost)]
-        fstp    dword [V(vLoud)]
-        mov     eax,[V(vSong)]
-        cmp     eax,[V(vTotal)]
-        jge     quit
 %endmacro

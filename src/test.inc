@@ -1,5 +1,7 @@
 ; The switches of the test program. None of this is in the intro.
 ;   --shot <seconds> <file.bmp>  (as often as you like)   --size <W>x<H>   --wav <file>   --window
+;   --film <from> <pictures a second> <how many> <file>   raw pictures one after the other, 32 bits a dot
+;   --scene <0..7>      with --bench: only this scene, two rounds
 ;   --bench [seconds]   how long a picture takes: the whole film in 640 pictures, six times, or as often as begins in that time
 ; It uses msvcrt.dll, which is part of every Windows.
         DLL     msvcrt,strtok,atof,sscanf,printf,fopen,fwrite,fclose
@@ -40,6 +42,10 @@ test_args:
         je      .size
         cmp     eax,'--be'
         je      .bench
+        cmp     eax,'--fi'
+        je      .film
+        cmp     eax,'--sc'
+        je      .scene
         cmp     eax,'--wa'
         je      .wav
 %ifdef SONG
@@ -49,6 +55,8 @@ test_args:
         jne     .notsay
         inc     dword [tSay]
 .notsay:
+        cmp     eax,'--no'
+        je      .notes
 %endif
         cmp     eax,'--wi'
         jne     .more
@@ -61,6 +69,28 @@ test_args:
         movsd   [tTime+rsi*8],xmm0
         call    .word
         mov     [tName+rsi*8],rax
+        jmp     .more
+.film:  call    .number
+        movsd   [tFrom],xmm0
+        call    .number
+        movsd   [tFps],xmm0             ; (divided by the seconds in a bar, too)
+        call    .number
+%ifndef SONG
+        mulsd   xmm0,[tSec]
+%endif
+        cvtsd2si eax,xmm0
+        mov     [tFilm],eax
+        call    .word
+        mov     rcx,rax
+        mov     edx,tWB
+        call    [fopen]
+        mov     [tFile],rax
+        jmp     .more
+.scene: call    .word
+        movzx   eax,byte [rax]
+        sub     eax,'0'
+        mov     [tScene],eax
+        inc     dword [tOne]
         jmp     .more
 .size:  call    .word
         mov     rcx,rax
@@ -87,6 +117,9 @@ test_args:
         mov     [tWav],rax
         jmp     .more
 %ifdef SONG
+.notes: call    .word
+        mov     [tNotes],rax
+        jmp     .more
 .pcm:   call    .word
         mov     rcx,rax
         mov     edx,tWB
@@ -142,8 +175,10 @@ test_begin:
         add     rsp,40
         mov     eax,[tShots]
         add     eax,[tBench]
+        add     eax,[tFilm]
         jz      .music
         pop     rax                     ; go on somewhere else
+        mov     ebp,WP
         jmp     frame
 .music: ret
 
@@ -156,7 +191,7 @@ test_music:
         call    [fopen]
         mov     rsi,rax
 %ifdef SONG
-        lea     ecx,[r14-44]
+        lea     ecx,[rdi-44]
         mov     edx,r15d
         sub     edx,ecx
 %else
@@ -175,6 +210,25 @@ test_music:
 ; the time is not that of the clock but the one we want to look at
 test_time:
         sub     rsp,40
+        cmp     dword [tFilm],0
+        je      .nofilm
+        mov     eax,[tN]
+        cmp     eax,[tFilm]
+        jae     .quit
+        cvtsi2sd xmm0,eax
+        divsd   xmm0,[tFps]
+%ifndef SONG
+        divsd   xmm0,[tSec]
+        divsd   xmm0,[tSec]
+%endif
+        addsd   xmm0,[tFrom]
+        cvtsd2ss xmm0,xmm0
+%ifdef SONG
+        mulss   xmm0,[V(vClock)]
+        mulss   xmm0,[tTicks]
+%endif
+        jmp     .set
+.nofilm:
         cmp     dword [tShots],0
         je      .bench
         mov     eax,[tN]                ; two pictures each, because the glow comes one picture later
@@ -192,7 +246,11 @@ test_time:
         mov     eax,[tN]                ; the whole film in 640 pictures, again and again: the smallest time of each counts
         cdq
         div     dword [cPics]
-        cmp     eax,[tRounds]
+        cmp     dword [tOne],0
+        je      .rounds
+        cmp     eax,2
+        jae     .say
+.rounds: cmp    eax,[tRounds]
         jae     .say
         mov     [tPic],edx
         test    edx,edx                 ; a new round: is there time for it?
@@ -216,6 +274,12 @@ test_time:
 .go:    mov     edx,[tPic]
         cvtsi2ss xmm0,edx
         mulss   xmm0,[tStep]
+        cmp     dword [tOne],0
+        je      .set
+        mulss   xmm0,[tEighth]
+        cvtsi2ss xmm1,dword [tScene]
+        mulss   xmm1,[tEight]
+        addss   xmm0,xmm1
 %ifdef SONG
 .set:   movss   [V(vSong)],xmm0
 %else
@@ -263,6 +327,8 @@ test_time:
 .quit:  jmp     quit
 PICS    equ     640
 cPics   dd      PICS
+tEight  dd      F(8.0)
+tEighth dd      F(0.125)
 
 clock:  sub     rsp,40
         mov     eax,[tPart]
@@ -300,11 +366,35 @@ test_tick:
         cmp     ecx,4
         jb      .t
         inc     dword [tN]
+        cmp     dword [tFilm],0
+        jne     test_film
         cmp     dword [tShots],0
         je      .no
         test    byte [tN],1
         jz      test_save
 .no:    ret
+
+; the picture, dots only, behind the last one
+test_film:
+        push    rsi
+        push    rdi
+        sub     rsp,40
+        xor     edi,edi
+.row:   mov     ecx,edi
+        imul    ecx,[V(vPitch)]
+        add     ecx,[V(vPic)]
+        mov     edx,[V(vRect+8)]
+        shl     edx,2
+        mov     r8d,1
+        mov     r9,[tFile]
+        call    [fwrite]
+        inc     edi
+        cmp     edi,[V(vRect+12)]
+        jb      .row
+        add     rsp,40
+        pop     rdi
+        pop     rsi
+        ret
 
 ; the picture as a bmp of 32 bits a dot
 test_save:
@@ -357,8 +447,9 @@ test_save:
 
 %ifdef SONG
 tTicks  dd      F(1.0e7)
-tSaid   db      "%d Hz, %d bit, %d samples; read %.0f ms, notes %.0f ms, tempo %.0f ms, beat %.0f ms",10
-        db      "%.3f beats a minute, first change of shape at %.3f s, %.2f bars from the start on",10,0
+tSaid   db      "%d Hz, FLAC with %d bits, %d samples; read %.0f ms, notes %.0f ms, tempo %.0f ms, beat and plan %.0f ms",10,0
+tSaid2  db      "%.3f beats a minute, first bar line at %.4f s, %d hits, the cube is whole at %.2f s",10,0
+tSaid3  db      "%8.2f s  bar %4d  shape %d  colours %d",10,0
 
 ; inside the decoder: eight samples left and right as they came out, in all their bits. Everything stays as it is but ymm4, 5
 test_lr:
@@ -418,29 +509,101 @@ test_song:
         inc     ecx
         cmp     ecx,4
         jb      .ms
-        fld     dword [V(vPace)]        ; bars in a note -> beats a minute
-        fmul    dword [.k240]
-        fimul   dword [V(vRate)]
-        fidiv   dword [V(vHop)]
-        fstp    qword [rsp+64]
-        fild    dword [cBars]           ; in seconds
-        fsub    dword [V(vBias)]
-        fdiv    dword [V(vPace)]
-        fadd    dword [V(vStart)]
-        fimul   dword [V(vHop)]
-        fidiv   dword [V(vRate)]
-        fstp    qword [rsp+72]
-        fld     dword [V(vTotal)]
-        fstp    qword [rsp+80]
         mov     ecx,tSaid
         mov     edx,[V(vRate)]
-        mov     r8d,[V(vBits)]
+        mov     r8d,[V(vBits)]          ; FLAC only, one less; 0: another kind of file
+        cmp     r8d,1
+        sbb     r8d,-1
         mov     r9d,r15d
         sub     r9d,PCM
         shr     r9d,2
         call    [printf]
+        fild    dword [V(vPace)]        ; bars in a note -> beats a minute
+        fmul    dword [cTurn]
+        fmul    dword [.k240]
+        fimul   dword [V(vRate)]
+        fidiv   dword [V(vHop)]
+        fstp    qword [rsp+80]
+        movsd   xmm1,[rsp+80]
+        movq    rdx,xmm1
+        xor     ecx,ecx
+        cmp     ecx,[V(vPhase)]
+        setl    cl
+        call    .when
+        movsd   xmm2,[rsp+80]
+        movq    r8,xmm2
+        mov     r9d,[r13+36]
+        mov     ecx,[ACTS+4]            ; the last cube: from which hit on it is whole
+        mov     eax,ACTS
+.last:  cmp     byte [rax+2],CUBE
+        cmove   ecx,[rax+4]
+        add     eax,16
+        cmp     dword [rax+16],0
+        jne     .last
+        mov     r10d,NOTE
+.whole: cmp     [r10+36],ecx
+        jae     .thus
+        add     r10d,NS
+        jmp     .whole
+.thus:  sub     r10d,NOTE
+        shr     r10d,6
+        cvtsi2sd xmm0,r10d
+        mulsd   xmm0,[.hundred]
+        movsd   [rsp+32],xmm0
+        mov     ecx,tSaid2
+        call    [printf]
+        push    rsi
+        push    rdi
+        sub     rsp,96
+        mov     esi,ACTS
+.act:   movzx   ecx,word [rsi]
+        mov     edi,ecx
+        call    .when
+        movsd   xmm1,[rsp+80]
+        movq    rdx,xmm1
+        mov     r8d,edi
+        movzx   r9d,byte [rsi+2]
+        movzx   eax,byte [rsi+3]
+        mov     [rsp+32],eax
+        mov     ecx,tSaid3
+        call    [printf]
+        add     esi,16
+        cmp     dword [rsi+16],0        ; (after the last one stands how many bars there are)
+        jne     .act
+        add     rsp,96
+        pop     rdi
+        pop     rsi
         add     rsp,128
-.end:   mov     rcx,[tPcm]
+        jmp     .end
+.when:  mov     [tNow],ecx              ; bar ecx -> its second, to [rsp+80] of the caller
+        fild    dword [tNow]
+        fdiv    dword [cTurn]
+        fisub   dword [V(vPhase)]
+        fidiv   dword [V(vPace)]
+        fimul   dword [V(vHop)]
+        fidiv   dword [V(vRate)]
+        fstp    qword [rsp+88]
+        ret
+.end:   mov     rcx,[tNotes]            ; all notes into a file, see hear.inc
+        test    rcx,rcx
+        jz      .nonotes
+        mov     edx,tWB
+        call    [fopen]
+        push    rax
+        push    rax
+        sub     rsp,32
+        mov     ecx,NOTE
+        mov     edx,NS
+        mov     r8d,r13d
+        sub     r8d,ecx
+        shr     r8d,6
+        mov     r9,rax
+        call    [fwrite]
+        add     rsp,32
+        pop     rcx
+        pop     rax
+        call    [fclose]
+.nonotes: mov   rcx,[tPcm]
         test    rcx,rcx
         jz      .on
         call    [fclose]
@@ -454,4 +617,5 @@ test_song:
         pop     r8
         ret
 .k240   dd      F(240.0)
+.hundred dq     0.01
 %endif

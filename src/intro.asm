@@ -1,9 +1,9 @@
 ; artscii, the small one: a demo in assembler. By hack.fo.
-; 125 blocks that are a cloud, a cube, a knot, a tunnel, a flower. Everything is drawn by the processor, as letters.
+; 125 blocks that whirl, become a cube, a rope, a tower, a hall of columns, a tunnel, spikes. The processor draws them, as letters.
 ;
 ;   nasm -f bin -o artscii.exe intro.asm              the intro
 ;   nasm -f bin -DTEST -o artscii-test.exe intro.asm  the same code with test switches around it (see test.inc)
-;   nasm -f bin -DSONG -o artscii-song.exe intro.asm  the same show to a FLAC file (see song.inc)
+;   nasm -f bin -DSONG -o artscii-song.exe intro.asm  the same show to your own song: FLAC, MP3 or WAV (see song.inc)
 ;
 ; Windows 10/11, 64 bit, a processor with AVX2 and FMA. README.md explains every trick used here.
 
@@ -12,19 +12,26 @@ default rel
 
 %define BASE    400000h                 ; fixed address below 2 GB: every pointer fits into 32 bits, which makes shorter code
 %define CODE    1000h
-%ifdef TEST
+%ifdef SONG
+%define BSS     7000h
+%elifdef TEST
 %define BSS     5000h
+%else
+%define BSS     3000h
+%endif
+%ifdef TEST
 %macro  TESTCALL 1
         call    %1
 %endmacro
 %else
-%define BSS     3000h
 %macro  TESTCALL 1
 %endmacro
 %endif
 
+%define F(x)    __float32__(x)
+
 N       equ 125                         ; blocks (5 x 5 x 5)
-BOX     equ 128                         ; bytes of one record
+BOX     equ 256                         ; bytes of one record
 MAXC    equ 65536                       ; room for so many letters
 
 ; Short addresses: rbx always points into the variables; rbp into the functions of Windows, or into numbers.
@@ -71,27 +78,49 @@ vSign:  resd 1                          ; where the small line begins
 vBar:   resd 1                          ; time in bars
 vRing:  resd 1                          ; how far the ring on the floor has run
 vGain:  resd 1                          ; the picture's fade in and out
-vPush:  resd 1                          ; how far the blocks are pushed apart
+%ifdef SONG
+vAct:   resd 8                          ; what the song does right now, see lead.inc
+vPrev   equ     vAct+8
+vHue    equ     vAct+12                 ; (and that of vPart at +16)
+vPart   equ     vAct+24
+vCube:  resd 1
+vPush:  resd 1
+%else
+vPart:  resd 1                          ; the scene, and how old it is: in bars,
+%endif
+vAge:   resd 1
+%ifdef SONG
+vShow:  resd 1                          ; and in eighths of its length
+%else
+vShow   equ     vAge
+%endif
+vTurn:  resd 1                          ; hits until now; the last one moves in from 0 to 1
+vKick:  resd 1
+vWave:  resd 1                          ; how far the wave of the last kick has run
+vSnare: resd 1
+vNear:  resd 1                          ; from here on it gets dark
 vI:     resd 1                          ; which block
 vH:     resd 1                          ; how far along the rope
-vK8:    resd 1                          ; first bar of this part
+vHere:  resd 1
+vOff:   resd 1                          ; how far the rope has run under it
+vOld:   resd 1                          ; age of the shape
 vSwirl: resd 1
-vGlow:  resd 1                          ; own light of this block
-vTmp:   resd 2
-vForm:  resd 8                          ; the first numbers of the shape
-vX0:    resd 8                          ; the rays of the leftmost eight samples
+vForm:  resd 7                          ; the first numbers of the shape
+vTmp:   resd 1
 vBmi:                                   ; BITMAPINFOHEADER, only needed at the start; later the same place takes
 vMsg:   resb 48                         ; the messages of Windows
 RB      equ vars+128
 
         alignb 64
 YK:     resb 32*KN                      ; every number eight times
-bufA:   resb 96                         ; a block: three axes, place, (length twist flow distance), (size, tilt)
-bufB:   resb 96
-bufW:   resb 96
+vX0:    resd 8                          ; the rays of the leftmost eight samples
+        alignb 64
+bufA:   resb 192                        ; a block: three axes, place, (size, tilt), (distance, pitch, spin, sway), six colours
+bufB:   resb 192
+bufW:   resb 192
         alignb 64
 COV:    resb 16*128                     ; how much of its 4 x 4 fields every letter inks
-        alignb 256
+        alignb 512
 BOXES:  resb BOX*(2*N+1)                ; blocks, each with its mirror image, and the room
 ROOM    equ BOXES+BOX*2*N
         resb 65536
@@ -107,6 +136,11 @@ PCM:    resb PCMSIZE
         resb 4*CHUNK                    ; silence before the first sample
 DRY:    resd CHUNK*CHUNKS
 %endif
+%ifdef TITLE
+WORDS:  resb 16*MAXC
+vTitle: resd 1
+vBehind: resd 1
+%endif
 %ifdef TEST
 %include "testvars.inc"
 %endif
@@ -115,6 +149,7 @@ ENDMEM:
 ; ------------------------------------------------------------------------------------------------ code
 section code
 %include "tables.inc"
+%include "title.inc"                    ; large words, if you want some
 
 ; Hands `eax` pieces of work to everybody: edx is called with the number of a piece in eax.
 par:    pop     r12
@@ -160,6 +195,10 @@ worker: push    rbx
         pop     rbx
         ret
 
+%ifdef SONG
+%include "hear.inc"                     ; what is in your music,
+%include "lead.inc"                     ; and what the show makes of it
+%endif
 %include "shape.inc"                    ; where the blocks are
 %include "trace.inc"                    ; what each sample sees, which letter that is, and its dots
 %ifdef SONG
@@ -296,6 +335,7 @@ start:  mov     ebp,WP
         xchg    ecx,esi
         call    [W(GetDC)]
         mov     [V(vDC)],eax
+        TITLE_START
 
         ; how much ink is in each of the 4 x 4 fields of every letter
         imul    eax,[V(vLetter)],96
@@ -306,13 +346,9 @@ start:  mov     ebp,WP
 .line:  mov     eax,esi
         cdq
         div     dword [V(vCH)]
-        lea     r9d,[COV+rax*4]
+        lea     ebp,[COV+rax*4]
         imul    ecx,[V(vCW)],4          ; dot x 4, from the right
 .dot:   sub     ecx,4
-        mov     eax,ecx
-        cdq
-        div     dword [V(vCW)]
-        lea     r10d,[r9+rax]
         not     dword [rdi+rcx]         ; Windows draws black letters on white
         movzx   eax,byte [rdi+rcx]
         shl     eax,4
@@ -320,7 +356,13 @@ start:  mov     ebp,WP
         div     dword [V(vCH)]
         cdq
         div     dword [V(vCW)]
-        add     [r10],al
+        push    rax
+        mov     eax,ecx
+        cdq
+        div     dword [V(vCW)]
+        pop     rdx
+        add     [rbp+rax],dl
+        or      dword [rdi+rcx],48484848h ; the paper is not black but a dark tone of the ink
         test    ecx,ecx
         jnz     .dot
         add     edi,[V(vPitch)]
@@ -329,16 +371,16 @@ start:  mov     ebp,WP
         jb      .line
 
         ; numbers eight times, the rays of the first eight samples
-        push    KN-1
-        pop     rcx
-.wide:  mov     eax,ecx
-        shl     eax,5
-        vbroadcastss ymm0,[kList+rcx*4]
-        vmovaps [YK+rax],ymm0
-        dec     ecx
-        jns     .wide
-        lea     edi,[V(vX0)]
-        push    8
+        mov     esi,kList
+        mov     edi,YK
+        push    KN
+        pop     rdx
+.wide:  lodsd
+        mov     cl,8                    ; (the rest of ecx is 0)
+        rep     stosd
+        dec     edx
+        jnz     .wide
+        push    8                       ; (vX0 is next)
         pop     rcx
         fild    dword [V(vCols)]
         fmul    dword [cLeft]
@@ -354,7 +396,7 @@ start:  mov     ebp,WP
         push    7                       ; from memory, on its own, from now on; no beep if there is no sound
         pop     r8
         xor     edx,edx
-        lea     ecx,[r14-44]
+        lea     ecx,[rdi-44]
 %else
         TESTCALL test_begin
         push    CHUNKS
@@ -381,7 +423,9 @@ frame:  lea     ecx,[V(vNow)]
         fmul    dword [V(vClock)]
         fstp    dword [V(vSong)]
         TESTCALL test_time
-        SONG_TIME
+        mov     eax,[V(vSong)]
+        cmp     eax,[V(vTotal)]
+        jge     quit
 %else
         fmul    dword [cBar]
         fstp    dword [V(vBar)]
@@ -447,3 +491,8 @@ CODEEND:
         times   (-($-$$)) & 511 db 0
 %endif
 ENDCODE:
+absolute 0
+        resb    BSS-CODE-(ENDCODE-CODESTART)    ; an error here: the code reaches the variables, BSS must be larger
+%ifdef SONG
+        resb    1E000000h-(FILE-vars+BASE+BSS+FILEMAX)  ; an error here: the file does not end far enough below 512 MB, see look
+%endif

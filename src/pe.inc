@@ -51,8 +51,12 @@ SECTS:  db      ".text",0,0,0
         db      ".bss",0,0,0,0
         dd      ENDMEM-vars,BSS,0,0,0,0,0
         dd      0C0000080h
-; the header fills 512 bytes in any case, so the numbers live in the rest of it
-%include "data.inc"
+; the header fills 512 bytes in any case, so a table lives in the rest of it
+%ifdef SONG
+%include "ears.inc"
+%else
+%include "band.inc"
+%endif
         times   200h-($-$$) db 0
 
 section code start=200h vstart=BASE+CODE align=1
@@ -82,3 +86,4 @@ WP      equ     CODESTART+128           ; in the main program rbp points here
 %endif
         DLL     kernel32,KERNEL
 IATEND:
+%include "data.inc"

@@ -11,13 +11,15 @@ bump:   fmul    st0,st0
         ret
 
 %ifndef SONG
-; st0 = time in sixteenths, rsi: a voice of the band (its steps, its parts), r9d: the part we are in
+; st0 = time in sixteenths, rsi: a voice of the band (its steps, its parts)
 ; ->  st0 = time since it last played
 since:  fld     st0
         push    rcx
         fisttp  dword [rsp]
         pop     rcx
-        bt      [rsi+4],r9d
+        mov     eax,ecx
+        shr     eax,7                   ; the part we are in
+        bt      [rsi+4],eax
         jnc     .hit                    ; a voice that is silent had its last hit when the film began
         push    rcx
         fisub   dword [rsp]
@@ -31,11 +33,19 @@ since:  fld     st0
 .hit:   ret
 %endif
 
-; Turns four pairs of numbers by the angle st0: [rdi] with [rdi+rax], then rdx bytes on.
+; Turns four pairs of numbers by the angle st0: [rdi] with [rdi+rax], then rdx bytes on. nod: round x, st0 in 1/16
+nod:    fmul    dword [C(c16th)]
+        push    4
+        pop     rax
+        push    16
+        pop     rdx
+        push    rdi
+        add     edi,eax
+        jmp     rot.go
 rot16:  push    16
         pop     rdx
 rot:    push    rdi
-        fsincos
+.go:    fsincos
         push    4
         pop     rcx
 .pair:  fld     dword [rdi]
@@ -79,27 +89,28 @@ ortho:  movaps  xmm1,[rdi+16]
         pop     rdi
         ret
 
-; The rope: a circle that goes round another circle. st0 = u, how far along; place to [rdx]; u stays.
+; The rope: a circle that goes round another circle. st0 = u, how far along (-1/2 to 1/2); place to [rdx]; u stays.
 curve:  fld     st0
-        fmul    dword [C(cHalfPi)]      ; a full turn, in quarters
-        fld     st0
-        fimul   dword [rbx+fQ]
+        fmul    dword [rbx+fQ]
+        fmul    dword [C(cHalfPi)]      ; turns are counted in quarters
         fsincos
-        fimul   dword [rbx+fRR]
-        fiadd   dword [rbx+fR]
-        fxch    st2
-        fimul   dword [rbx+fP]
-        fsincos
-        fmul    st0,st3
-        fstp    dword [rdx]
-        fmul    st0,st2
-        fstp    dword [rdx+4]
-        fimul   dword [rbx+fRR]
-        fild    dword [rbx+fK]
-        fmul    st0,st3
+        fmul    dword [rbx+fRR]
+        fadd    dword [rbx+fR]          ; how far from the axis
+        fxch
+        fmul    dword [rbx+fRR]
+        fld     st2
+        fmul    dword [rbx+fK]
         faddp
+        fstp    dword [rdx+4]           ; how high
+        fld     st1
+        fadd    dword [V(vOff)]
+        fmul    dword [rbx+fP]
+        fmul    dword [C(cHalfPi)]
+        fsincos
+        fmul    st0,st2
+        fstp    dword [rdx]
+        fmulp
         fstp    dword [rdx+8]
-        fstp    st0
         ret
 
 ; Three axes along the coordinates.
@@ -115,318 +126,652 @@ unit:   xor     eax,eax
         fstp    dword [rdi+40]
         ret
 
-; The block in shape eax -> [rdi]: X, Y, Z, place, and the shape's own numbers
-place:  imul    esi,eax,12
+; xmm0 = colour number eax
+colour: vpmovzxbd xmm0,[rax+rax*2+bPal]
+        vcvtdq2ps xmm0,xmm0
+        ret
+
+; The block in shape eax -> [rdi]: X, Y, Z, place, (size, tilt), (distance, pitch, spin, sway), six colours.
+; st0 = how far this shape's scene is, 0 to 8 (above: it is on its way out); with your own song r11d = colours
+OWN     equ     60                      ; its own light, and
+EDGE    equ     96+12                   ; how wide the black edge of its sides is: where there is room for them
+place:  fstp    dword [V(vOld)]
+        imul    esi,eax,FORM
         add     esi,bForm
         vpmovzxbd ymm0,[rsi]
+        vcvtdq2ps ymm0,ymm0
         vmovups [V(vForm)],ymm0
-        vpmovzxbd ymm0,[rsi+4]
+        vpmovzxbd ymm0,[rsi+HOW+1]
         vcvtdq2ps ymm0,ymm0
         vmovaps [rdi+64],ymm0
         vzeroupper                      ; (without this the short old instructions that follow are six times slower)
-        fld     dword [V(vH)]
-        fild    dword [V(vForm)+24]     ; it runs along the rope
+        call    unit
+        mov     eax,[V(vI)]
+        cmp     al,N
+        jne     .block
+%ifdef SONG
+        mov     eax,r11d
+        shr     eax,4
+%else
+        movzx   eax,byte [rsi+17]       ; the room
+%endif
+        call    colour
+        vmovaps [rdi+96],xmm0
+        fld     dword [rdi+96+8]        ; more blue: night
+        fadd    dword [C(cNight)]
+        fstp    dword [rdi+96+8]
+        ret
+
+.block: fild    dword [V(vI)]
+        fmul    dword [C(c125)]
+        fst     dword [V(vH)]
+        test    byte [rsi+HOW],TUNNEL
+        jz      .rope
+        push    5                       ; the tunnel: four walls, and every fifth block is a cube
+        pop     rcx
+        cdq
+        div     ecx
+        dec     edx
+        lea     ecx,[rdx+rax*4]         ; (bit 0: which walls, bit 2: every second ring)
+        mov     [V(vTmp)],ecx
+        fstp    st0
+        fild    dword [V(vTmp)]
+        fmul    dword [C(c01)]
+        jns     .rope
+        sub     esi,TUBE*FORM           ; (as in the first shape)
+        vbroadcastss xmm0,[C(kRing)]
+        vmovaps [rdi+64],xmm0
+        jmp     .solid
+.rope:  mov     cl,[rsi+HOW]
+        test    cl,cl
+        js      .solid
+        fst     dword [V(vHere)]
+        fld     dword [rbx+fFLOW]       ; it runs along the rope
         fmul    dword [V(vBar)]
         fmul    dword [C(c125)]
-        faddp
+        fadd    st0,st1
         fld     st0
         frndint
         fsubp                           ; and starts again
-        cmp     byte [rsi],0
-        je      .cube
-        lea     edx,[rdi+48]
+        fsub    st1,st0
+        fxch
+        test    cl,STAY
+        jnz     .stays
+        fsub    st0,st0
+.stays: test    cl,TUNNEL
+        jz      .noroll
+        fld     dword [V(vBar)]
+        fmul    dword [C(cRoll)]
+        faddp
+.noroll: fstp    dword [V(vOff)]
+        ; the wave of the last kick runs from the middle to both ends
+        fld     st0
+        fabs
+        fadd    st0,st0
+        test    cl,FIELD
+        jz      .wave
+        fstp    st0
+        fld     dword [V(vHere)]
+        fsqrt
+        fld     dword [rbx+fR]
+        fmul    st0,st1
+        fstp    dword [rbx+fR]          ; as in a sunflower
+.wave:  fsub    dword [V(vWave)]
+        fmul    dword [C(c8)]
+        call    bump
+        fmul    dword [V(vKick)]
+        fmul    dword [C(kGlow)]
+        fst     dword [rdi+OWN]
+        test    cl,SPLIT
+        jz      .one
+        ; the tower: swellings that wander, and later three strands
+        fld     st1
+        fdiv    dword [C(c16th)]
+        fadd    dword [V(vBar)]
+        fsin
+        fld     st2
+        fmul    dword [C(c37)]
+        fsub    dword [V(vBar)]
+        fsub    dword [V(vBar)]
+        fsin
+        faddp
+        fmul    dword [C(c04)]
+        faddp
+        fld1
+        fld     dword [V(vOld)]
+        fmul    dword [C(cQuarter)]
+        call    bump
+        fsubp                           ; how far open
+        fld     dword [rbx+fR]
+        fmul    st0,st1
+        fstp    dword [rbx+fR]
+        fmul    dword [C(kSoft)]
+        fsubp
+.one:   fmul    dword [C(kHalf)]
+        fadd    dword [C(kOne)]
+        test    cl,FIELD|TUNNEL
+        jnz     .stiff
+        fld     dword [rdi+64]
+        fmul    st0,st1
+        fstp    dword [rdi+64]
+        lea     eax,[rdi+72]
+        test    cl,UP
+        jnz     .thick
+        sub     eax,4
+.thick: fld     dword [rax]
+        fmul    st0,st1
+        fstp    dword [rax]
+.stiff: fstp    st0
+        test    cl,BURST
+        jz      .calm
+        fild    dword [V(vI)]           ; long and short ones
+        fsin
+        fadd    dword [rdi+OWN]
+        fadd    dword [rdi+OWN]
+        fmul    dword [C(c016)]
+        fadd    dword [C(kOne)]
+        fmul    dword [rbx+fRR]
+        fstp    dword [rbx+fRR]
+.calm:  lea     edx,[rdi+48]
         call    curve
-        fadd    dword [C(c125)]         ; the next bit of the rope says where it leads
+        test    cl,SPLIT
+        jz      .floats
+        fld     dword [rbx+fK]          ; it stands on the floor
+        fmul    dword [C(kHalf)]
+        fsub    dword [C(c12)]
+        fadd    dword [rdi+52]
+        fstp    dword [rdi+52]
+.floats: push   32
+        pop     rax
+        test    cl,UP
+        jnz     .turned
+        fld     st0
+        fadd    dword [C(cStepU)]       ; the next bit of the rope says where it leads
         lea     edx,[rdi+32]
         call    curve
-        fmul    dword [C(cHalfPi)]
-        fimul   dword [V(vForm)+20]     ; how often it is twisted
+        fstp    st0
         movaps  xmm1,[rdi+48]
         movaps  xmm2,[rdi+32]
         subps   xmm2,xmm1
         call    ortho.go
+        push    16
+        pop     rax
+.turned:
+        fmul    dword [rbx+fTW]         ; how it is twisted
+        fmul    dword [C(cHalfPi)]
+        test    byte [rsi+HOW],TUNNEL
+        jnz     .walls
+        fld     dword [V(vTurn)]        ; every hit gives it a jerk
+        fmul    dword [C(kHalf)]
+        faddp
+.walls: push    4
+        pop     rdx
+        call    rot
+        ; colours: two, on neighbouring sides
+%ifdef SONG
+        mov     eax,r11d
+%else
+        movzx   eax,byte [rsi+16]
+%endif
+        push    rax
+        shr     eax,4
+        call    colour
+        vmovaps xmm2,xmm0
+        pop     rax
+        and     al,15
+        call    colour
+        test    byte [rsi+HOW],TUNNEL   ; or on neighbouring walls
+        jz      .field
+        test    byte [V(vTmp)],1
+        jz      .same
+        vmovaps xmm0,xmm2
+.same:  vbroadcastss xmm1,[C(kGlow)]
+        test    byte [V(vTmp)],4
+        jz      .light
+        vbroadcastss xmm1,[C(cQuarter)]
+.light: vmulps  xmm0,xmm0,xmm1
+        vmovaps xmm2,xmm0
+.field: test    byte [rsi+HOW],FIELD
+        jz      .paint
+        ; columns: three arms that turn
+        fld     dword [V(vHere)]
+        fmul    dword [rbx+fP]
+        fmul    dword [C(cHalfPi)]
+        fmul    dword [C(c3)]
+        fld     dword [rbx+fR]
+        fmul    dword [C(kHalf)]
+        faddp
+        fadd    dword [V(vBar)]
+        fadd    dword [V(vBar)]
+        fsin
+        fadd    dword [C(kOne)]
+        fmul    dword [C(kHalf)]
+        fmul    st0,st0
+        fst     dword [V(vTmp)]
+        fadd    dword [rdi+OWN]
+        fst     dword [rdi+OWN]
+        fmul    dword [C(c60)]
+        fadd    dword [rdi+68]
+        fst     dword [rdi+68]
+        fmul    dword [C(c16th)]
+        fsub    dword [C(c12)]
+        fstp    dword [rdi+52]
+        vbroadcastss xmm1,[V(vTmp)]
+        vsubps  xmm0,xmm0,xmm2
+        vfmadd231ps xmm2,xmm1,xmm0
+        vmovaps xmm0,xmm2
+.paint: lea     eax,[rdi+96]
+        push    3
+        pop     rcx
+.side:  vmovaps [rax],xmm0
+        vmovaps [rax+16],xmm0
+        vmovaps xmm1,xmm0
+        vmovaps xmm0,xmm2
+        test    byte [rsi+HOW],UP
+        jnz     .next
+        vmovaps xmm2,xmm1
+.next:  add     eax,32
+        loop    .side
+        mov     dword [rdi+EDGE],F(24.0) ; none;
+        test    byte [rsi+HOW],FIELD
+        jz      .plain
+        mov     byte [rdi+EDGE+3],3Fh   ; now it is 1.5
+.plain: ret
+
+        ; the cube: 27 blocks, the others hide in the one in the middle
+.solid: fstp    st0
+        cdq
+        push    27
+        pop     rcx
+        div     ecx
+        test    eax,eax
+        jz      .big
+        vbroadcastss xmm0,[C(kOne)]
+        vmovaps [rdi+64],xmm0
+.big:   xchg    eax,edx
+        push    3
+        pop     rcx
+        mov     r8d,ecx
+.axis:  cdq
+        div     r8d
+        dec     edx
+        cvtsi2ss xmm0,edx
+        movss   [rdi+rcx*4+44],xmm0
+        loop    .axis
+        ; its sides: coloured outside, black inside
+        mov     cl,5
+        vmovss  xmm3,[C(kMin)]
+        test    byte [rsi+HOW],LOOSE
+        jz      .face
+        vmovss  xmm3,[C(kSoft)]
+.face:  mov     eax,ecx
+        call    colour
+        mov     eax,ecx
+        shr     eax,1
+        fld     dword [rdi+rax*4+48]
+        jc      .plus
+        fchs
+.plus:  fstp    dword [V(vTmp)]
+        vmaxss  xmm1,xmm3,[V(vTmp)]
+        vbroadcastss xmm1,xmm1
+        vmulps  xmm0,xmm0,xmm1
+        mov     eax,ecx
+        shl     eax,4
+        vmovaps [rdi+rax+96],xmm0
+        dec     ecx
+        jns     .face
+        mov     dword [rdi+EDGE],F(1.35)
+        ; turn after turn, backwards from the last one: st0 = so many are still to come
+%ifdef SONG
+        fld     dword [V(vCube)]        ; (the lead says how many)
+%else
+        fld     dword [rbx+fTW]
+        fsub    dword [V(vTurn)]
+%endif
+        xor     r8d,r8d                 ; number of the turn
+.turn:  fldz
+        fcomip  st0,st1
+        jae     .done
+        imul    eax,r8d,4               ; which axis, which layer
+        push    9
+        pop     rcx
+        cdq
+        div     ecx
+        xchg    eax,edx
+        mov     cl,3
+        cdq
+        div     ecx
+        dec     edx
+        cvtss2si ecx,[rdi+rax*4+48]
+        cmp     ecx,edx
+        jne     .other
+        fld1
+        fsub    st0,st1
+        fstp    dword [rdi+OWN]         ; what is turning just now shines
+        fld1
+        fcomi   st0,st1
+        fcmovnb st0,st1
+        fmul    dword [C(cHalfPi)]
+        push    rdi
+        push    4                       ; round x: y and z; round y: x and z; round z: x and y
+        pop     rcx
+        dec     eax
+        jnz     .notmid
+        add     ecx,ecx
+.notmid: jns    .pair
+        add     edi,ecx
+.pair:  xchg    eax,ecx
+        call    rot16
+        pop     rdi
+.other: fsub    dword [C(kOne)]
+        inc     r8d
+        jmp     .turn
+.done:  fstp    st0
+        ; whirling: round their own axis, and all of them round the middle
+        fld     dword [V(vSnare)]
+        fmul    dword [C(cQuarter)]
+        fadd    dword [C(kOne)]
+        test    byte [rsi+HOW],LOOSE
+        jz      .shut
+        fadd    dword [C(c13)]
         push    4
         pop     rdx
         push    16
         pop     rax
-        jmp     rot                     ; twisted
-.cube:  fstp    st0
-        call    unit
-        mov     eax,[V(vI)]
-        mov     cl,3
-.axis:  cdq
-        push    5
-        pop     r8
-        div     r8d
-        shl     edx,2
-        sub     edx,8
-        mov     [rdi+rcx*4+44],edx
-        fild    dword [rdi+rcx*4+44]
-        fstp    dword [rdi+rcx*4+44]
-        loop    .axis
-        ; Turn after turn, one a beat: up to the middle of the film it gets mixed up, at the end all turns are taken back.
-        fld     dword [V(vBar)]
-        fsub    dword [C(c35)]
-        fabs
-        fsubr   dword [c25]
-        fadd    st0,st0
-        fadd    st0,st0
-        xor     esi,esi                 ; number of the turn
-.turn:  fldz
-        fcomip  st0,st1
-        jae     .done
-        fld     st0
-        fadd    st0,st0
-        call    bump
-        fld1
-        fsubrp
-        fmul    dword [C(cHalfPi)]
-        imul    ecx,esi,10              ; which layer
-        and     ecx,12
-        sub     ecx,8
-        mov     eax,esi                 ; round which axis
-        and     al,1
-        shl     eax,2
-        cvtss2si edx,[rdi+rax+48]
-        cmp     ecx,edx
-        jne     .other
-        push    rdi
-        sub     edi,eax
-        add     edi,4
-        add     eax,4
+        fild    dword [V(vI)]
+        fadd    dword [V(vBar)]
+        call    rot
+        fild    dword [V(vI)]
+        fsin
+        fmul    dword [C(kHalf)]
+        fadd    dword [rdi+52]
+        fstp    dword [rdi+52]
+        fld     dword [rdi+48]
+        fmul    st0,st0
+        fld     dword [rdi+56]
+        fmul    st0,st0
+        faddp
+        fmul    dword [C(cQuarter)]
+        fld     dword [rdi+52]
+        fmul    dword [C(c016)]
+        faddp
+        fsubr   dword [C(kOne)]
+        fmul    dword [V(vBar)]
+        push    8
+        pop     rax
         call    rot16
-        pop     rdi
-        fldz
-.other: fstp    st0
-        fsub    dword [C(kOne)]
-        inc     esi
-        jmp     .turn
-.done:  fstp    st0
+.shut:  fmul    dword [rdi+64]
+        fdiv    dword [C(c8)]
+        push    3
+        pop     rcx
+.wide:  fld     dword [rdi+rcx*4+44]
+        fmul    st0,st1
+        fstp    dword [rdi+rcx*4+44]
+        loop    .wide
+        fstp    st0
+        fld     dword [rdi+52]
+        fsub    dword [rbx+fR]          ; (only in the tunnel this is not 0)
+        fsub    dword [rbx+fR]
+        fstp    dword [rdi+52]
         ret
 
 ; From the block at bufA to a record at rsi: turned to the camera, lit, coloured. Every second one is what the floor mirrors.
+; record:   0, 32, 64: axis over half size, middle, -, number of its first side
+;           96 middle on the screen, 104 how far it reaches there (squared), 108 edge, 112 squares
+;           128, 160, 192: blue, green, red of its sides
 emit:   push    rsi
         mov     esi,bufA
         mov     edi,bufW
-        push    16
+        push    rdi
+        push    48
         pop     rcx
         rep     movsd
-        sub     edi,64
-        push    8
-        pop     rax
-        fld     dword [V(vBar)]         ; the camera goes round, and stands still in the tunnel
-        fsub    dword [c43]
-%ifdef SONG
-        fmul    dword [C(cHalfPi)]
-        fidiv   dword [cBars]
-%else
-        fmul    dword [cYaw]
-%endif
-        fld     st0
+        pop     rdi
+        fld     dword [rdi+76]          ; tilt
+        call    nod
+        add     eax,eax
+        fld     dword [V(vBar)]         ; the camera goes round
+        fmul    dword [C(cQuarter)]
+        fadd    dword [C(kGlow)]
+        fmul    dword [rdi+88]
+        fld     dword [V(vBar)]
         fsin
-        fsubp
-        fadd    st0,st0
+        fmul    dword [rdi+92]
+        faddp
+        fmul    dword [C(c16th)]
         fadd    dword [V(vSwirl)]
         call    rot16
-        vmovss  xmm5,[C(c09)]
-        test    byte [rsp],BOX          ; its address says if it is a mirror image
+        vxorps  xmm8,xmm7,xmm7
+        vbroadcastss xmm5,[rdi+OWN]
+        vmaxps  xmm5,xmm8,xmm5
+        vbroadcastss xmm3,[C(cAmb)]
+        vaddps  xmm5,xmm5,xmm3
+        vbroadcastss ymm7,[C(cInk)]
+        test    byte [rsp+1],BOX>>8     ; its address says if it is a mirror image
         jz      .real
         push    48
         pop     rcx
 .flip:  xor     byte [rdi+rcx+7],80h
         sub     ecx,16
         jns     .flip
+        vmovups xmm7,[C(cMirror)]
         fld     dword [rdi+52]
-        fsub    dword [cFloor]
-        fstp    dword [rdi+52]
-        vmulss  xmm5,xmm5,[C(c04)]
-.real:  add     edi,4
-        push    4
-        pop     rax
-        fld     dword [V(vBar)]
-%ifdef SONG
-        fmul    dword [cTilt]
-%else
-        fmul    dword [C(kGlow)]
-%endif
-        fsin
-        fadd    st0,st0
-        fadd    dword [rsi+28]          ; tilt
-        fmul    dword [C(c16th)]
-        call    rot16
-        fld     dword [rdi+52]          ; away from the camera
-        fadd    dword [rsi+12]
-        fstp    dword [rdi+52]
-        movaps  xmm2,[rdi+44]
+        fsub    dword [C(cFloor)]
+        cmp     byte [V(vPart)],TUBE    ; the tunnel: its walls hide the mirror
+        jne     .floor
+        fsub    dword [C(kBig)]         ; (far below the picture)
+.floor: fstp    dword [rdi+52]
+.real:  fld     dword [rdi+84]          ; pitch
+        fchs
+        call    nod
+        fld     dword [rdi+56]          ; away from the camera
+        fadd    dword [rdi+80]
+        fstp    dword [rdi+56]
+        movaps  xmm2,[rdi+48]
         vbroadcastss xmm6,[C(c16th)]
-        mulps   xmm6,[rsi+16]           ; half of its size
+        vmulps  xmm6,xmm6,[rdi+64]      ; half of its size
         pop     rsi
+        mov     eax,[rdi+EDGE]
+        mov     [rsi+108],eax
+        mov     dword [rsi+112],F(0.5)
         ; where it is on the screen, and how large at most: most samples need not look at it
         vshufps xmm3,xmm2,xmm2,0AAh     ; distance
         vdivps  xmm4,xmm2,xmm3
-        movaps  [rsi+96],xmm4
-        movss   xmm0,[c60]
-        divss   xmm0,xmm3
-        divss   xmm0,xmm3
-        movss   [rsi+104],xmm0
-        addps   xmm4,[vLight]           ; the light is a bit up and left of the camera
-        push    3
-        pop     rcx
-.axis:  movaps  xmm1,[rdi-4]
+        vmovlps [rsi+96],xmm4
+        vdpps   xmm0,xmm6,xmm6,71h
+        vsqrtss xmm0,xmm0,xmm0
+        vsubss  xmm3,xmm3,xmm0
+        vmaxss  xmm3,xmm3,[C(kMin)]
+        vmulss  xmm0,xmm0,[C(c13)]
+        vdivss  xmm0,xmm0,xmm3
+        vaddss  xmm0,xmm0,[C(kMin)]     ; half of what a packet of rays sees
+        vmulss  xmm0,xmm0,xmm0
+        vmovss  [rsi+104],xmm0
+        vmovq   xmm1,[C(kHalf)]         ; the light is up and left of the camera: 0.5, -0.7
+        vaddps  xmm4,xmm4,xmm1
+        lea     eax,[rdi+96]
+        lea     edx,[rsi+160]
+.axis:  mov     ecx,edx                 ; number of its first side: only the lowest three bits count
+        shr     ecx,2
+        mov     [rsi+20],ecx
+        vmovaps xmm1,[rdi]
         vdpps   xmm0,xmm1,xmm4,7Fh      ; how much light the side gets
-        mulss   xmm0,xmm0
-        addss   xmm0,[V(vGlow)]
-        mulss   xmm0,xmm5
-        movss   [rsi+16],xmm0
+        push    2
+        pop     rcx
+.side:  vmaxps  xmm3,xmm8,xmm0
+        vaddps  xmm3,xmm3,xmm5
+        vmulps  xmm3,xmm3,[rax]
+        vmulps  xmm3,xmm3,xmm7
+        vmovss  [rdx+32],xmm3
+        vextractps [rdx],xmm3,1
+        vextractps [rdx-32],xmm3,2
+        vsubps  xmm0,xmm8,xmm0          ; and the one on the other side
+        add     eax,16
+        add     edx,4
+        loop    .side
         vdpps   xmm0,xmm1,xmm2,7Fh
         vshufps xmm3,xmm6,xmm6,0
-        shufps  xmm6,xmm6,39h
-        divps   xmm1,xmm3               ; after this the block goes from -1 to 1
-        divss   xmm0,xmm3
-        movaps  [rsi],xmm1
-        movss   [rsi+12],xmm0
-        mulss   xmm3,[C(cQuarter)]
-        maxss   xmm3,[C(kHalf)]
-        movss   [rsi+20],xmm3           ; squares: one on a block, many on the sides of the room
+        vshufps xmm6,xmm6,xmm6,39h
+        vdivps  xmm1,xmm1,xmm3          ; after this the block goes from -1 to 1
+        vdivss  xmm0,xmm0,xmm3
+        vmovaps [rsi],xmm1
+        vmovss  [rsi+12],xmm0
         add     edi,16
         add     esi,32
-        loop    .axis
-        ; its colour: along the rope from pink to violet to ice and back, slowly moving
-        fld     dword [V(vBar)]
-        fmul    dword [C(c16th)]
-        fsub    dword [V(vH)]
-        fldpi
-        fmulp
-        fsincos
-        fmul    st0,st0
-        fmul    st0,st0
-        fstp    dword [rsi+24]          ; red
-        fmul    st0,st0
-        fmul    st0,st0
-        fmul    dword [C(kGlow)]
-        fstp    dword [rsi+20]          ; green
-        mov     dword [rsi+16],F(0.7)   ; blue
-        add     esi,32                  ; the next record
+        cmp     dl,160+24
+        jb      .axis
+        lea     esi,[rdx+BOX-160-24]
         ret
 
 ; All blocks for one picture.
-build:  vcvttss2si eax,[V(vBar)]
+build:  ; ---- the music. From here on only these numbers count: vPart, vAge, vShow, vTurn, vKick, vWave, vSnare, vRing, vGain
 %ifdef SONG
-        push    BARS
-        pop     rcx
-        cdq
-        div     ecx
-        and     al,7
-        mov     r9d,eax                 ; the part we are in
-        mul     ecx
-        mov     [V(vK8)],eax
-        fld     dword [V(vSong)]
+        LEAD_TIME
+        call    fade
+        fmul    dword [C(cQuarter)]
+        cmp     byte [V(vPrev)],TUBE    ; when a tunnel breaks up, its walls sweep past the camera: less light for so long,
+        jne     .lit                    ; or it flickers
+        fld     dword [V(vAge)]
+        fsub    dword [C(c04)]
+        fmul    dword [C(c3)]
+        call    bump
+        fmul    dword [C(kSoft)]
+        fld1
+        fsubrp
+        fmulp
+.lit:   fstp    dword [V(vGain)]
 %else
-        and     al,0F8h
-        mov     [V(vK8)],eax
-        shr     eax,3
-        xchg    r9d,eax                 ; the part we are in
+        fld     dword [C(c8)]
         fld     dword [V(vBar)]
-%endif
+        fprem
+        fstp    dword [V(vAge)]         ; bars since this shape began
+        fdivr   dword [V(vBar)]
+        fisttp  dword [V(vPart)]
+        fld     dword [V(vBar)]
+        fdiv    dword [C(cQuarter)]     ; one turn a beat
+        fld     st0
+        fisttp  dword [V(vTmp)]
+        fild    dword [V(vTmp)]
+        fsub    st1,st0
+        fxch
+        fmul    dword [C(c3)]
+        call    bump
+        fsubp
+        fadd    dword [C(kOne)]
+        fstp    dword [V(vTurn)]
+        fld     dword [V(vBar)]
+        fdiv    dword [C(c16th)]
+        fld     st0
+        mov     esi,bSnare
+        call    since
+        fld     st0
+        fmul    dword [C(c016)]
+        fadd    dword [C(c09)]
+        fstp    dword [V(vRing)]
+        fmul    dword [C(cQuarter)]
+        call    bump
+        fstp    dword [V(vSnare)]
+        add     esi,bKick-bSnare
+        call    since
+        fmul    dword [C(cQuarter)]
+        fst     dword [V(vWave)]
+        call    bump
+        fstp    dword [V(vKick)]
+        fld     dword [V(vBar)]
         call    fade
         fmul    dword [C(cQuarter)]
         fstp    dword [V(vGain)]
-%ifdef SONG
-        fld1                            ; the ring starts on the second and the fourth beat
-        fld     dword [V(vBar)]
-        fadd    st0,st0
-        fadd    dword [C(kHalf)]
-        fprem
-        fstp    st1
-        fmul    dword [C(c8)]
-        fmul    dword [C(c016)]
-        fadd    dword [C(c09)]
-        fstp    dword [V(vRing)]
-        fld     dword [V(vLoud)]        ; the bass of the song pushes the blocks apart
-%else
-        fld     dword [V(vBar)]
-        fmul    dword [C(c16)]
-        fld     st0
-        mov     esi,vSnare
-        call    since
-        fmul    dword [C(c016)]
-        fadd    dword [C(c09)]
-        fstp    dword [V(vRing)]
-        add     esi,vKick-vSnare
-        call    since
-        fmul    dword [C(kHalf)]
-        call    bump                    ; the kick pushes them apart
 %endif
-        fmul    dword [C(c016)]
-        fadd    dword [C(kOne)]
-        fstp    dword [V(vPush)]
-
-        mov     byte [V(vI)],N-1
+        TITLE_TIME
+        ; ---- the blocks, the last one is the room
+        and     dword [V(vI)],0
         mov     esi,BOXES
 .block: push    rsi
-        fild    dword [V(vI)]
-        fmul    dword [C(c125)]
-        fstp    dword [V(vH)]
-        mov     eax,r9d
         mov     edi,bufA
+%ifdef SONG
+        mov     r11d,[V(vHue)+16]
+%endif
+        mov     eax,[V(vPart)]
+        fld     dword [V(vShow)]
         call    place
-        lea     eax,[r9-1]              ; (before the first there is a table for the music: the blocks come from far away)
-        add     edi,bufB-bufA
+        mov     edi,bufB
+%ifdef SONG
+        mov     r11d,[V(vHue)]
+        mov     eax,[V(vPrev)]
+%else
+        mov     eax,[V(vPart)]
+        dec     eax
+        and     eax,7
+%endif
+        fld     dword [V(vShow)]
+        fadd    dword [C(c8)]
         call    place
         ; from the last shape to this one; every block a little later than the one before
-        fld     dword [C(kTwo)]
+        fld     dword [C(c3)]
         fsub    dword [V(vH)]
-        fld     dword [V(vBar)]
-        fisub   dword [V(vK8)]
-        fmulp
+        fmul    dword [V(vAge)]
         call    bump
-        sub     edi,bufB-bufA
-        push    24
+        fld1
+        fsub    st0,st1
+        fmul    st0,st1
+        fmul    dword [C(c8)]
+        fstp    dword [V(vSwirl)]       ; on the way they fly in a curve
+        mov     esi,edi
+        mov     edi,bufA
+        push    rdi
+        push    48
         pop     rcx
-.mix:   fld     dword [rdi+96]
+.mix:   cmp     cl,24
+        jne     .soft
+        frndint                         ; colours do not mix, they change
+.soft:  fld     dword [rsi]
         fsub    dword [rdi]
         fmul    st0,st1
         fadd    dword [rdi]
         fstp    dword [rdi]
-        scasd
+        cmpsd                           ; both one further
         loop    .mix
-        sub     edi,96
-        fld1
-        fsub    st0,st1
-        fmulp
-        fmul    dword [C(c8)]
-        fstp    dword [V(vSwirl)]       ; on the way they fly in a curve
+        fstp    st0
+        pop     rdi
         call    ortho
-        vbroadcastss xmm0,[V(vPush)]
-        mulps   xmm0,[rdi+48]
-        movaps  [rdi+48],xmm0
-        ; a light runs through them, two times a bar
-        fld     dword [V(vBar)]
-        fadd    st0,st0
-        fsub    dword [V(vH)]
-        fld     st0
-        frndint
-        fsubp
-        fmul    dword [C(c16)]
-        call    bump
-        fadd    dword [C(c016)]
-        fstp    dword [V(vGlow)]
         pop     rsi
+        cmp     byte [V(vI)],N
+        je      .room
+%ifdef SONG
+        vbroadcastss xmm0,[V(vPush)]    ; the bass pushes the blocks apart
+        vmulps  xmm0,xmm0,[rdi+48]
+        vmovaps [rdi+48],xmm0
+%endif
         call    emit
         call    emit
-        dec     byte [V(vI)]
-        jns     .block
+        inc     dword [V(vI)]
+        jmp     .block
         ; the room: one more block, but we are in it
-        mov     edi,bufA
+.room:  fld     dword [rdi+80]          ; how far away the middle is: what is behind it gets dark
+        fmul    dword [C(kGlow)]
+        fstp    dword [V(vNear)]
         call    unit
         mov     [V(vSwirl)],eax
-        mov     dword [rdi+52],F(27.2)
-        add     edi,80
-        mov     eax,F(640.0)
-        stosd
-        stosd
-        stosd
-        jmp     emit
+        mov     [rdi+76],eax
+        mov     [rdi+92],eax
+        mov     dword [rdi+88],F(16.0)
+        mov     dword [rdi+52],F(9.2)
+        mov     eax,F(704.0)
+        mov     [rdi+64],eax
+        mov     [rdi+72],eax
+        mov     dword [rdi+68],F(352.0)
+        call    emit
+        add     esi,-128                ; one colour for all its sides, no light; and many squares
+        mov     dword [rsi-128+112],F(6.0)
+        push    3
+        pop     rcx
+.all:   vbroadcastss ymm0,[rdi+rcx*4+44]
+        vmulps  ymm0,ymm0,ymm7
+        vmovaps [rsi],ymm0
+        add     esi,32
+        loop    .all
+        vzeroupper
+        ret
 
 ; st0 = bars -> st0 = how loud and how bright: 0 at both ends of the film
 fade:
@@ -435,6 +780,7 @@ fade:
         fsub    st0,st1
         fmulp
         fdiv    dword [V(vTotal)]
+        fmul    dword [C(kMin)]         ; light comes and goes within a second
 %else
         fld     dword [C(c64)]
         fsub    st0,st1

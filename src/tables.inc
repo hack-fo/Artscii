@@ -1,29 +1,3 @@
-; ------------------------------------------------------------------------------------------------ numbers that are used only once
-        align   16
-vLight  dd      F(-0.8),F(1.1),F(0.0)   ; where the light comes from, as seen from the camera (on a multiple of 16)
-%ifdef SONG
-%assign i (7*BARS-5)/2
-%defstr s i
-%strcat s s,".5"
-%deftok s s
-c25     dd      F(s)
-%assign i (11*BARS-1)/2
-%defstr s i
-%strcat s s,".5"
-%deftok s s
-c43     dd      F(s)
-%else
-c25     dd      F(25.5)
-c43     dd      F(43.5)
-%endif
-cYaw    dd      F(0.19634954)
-c60     dd      F(60.0)
-cFloor  dd      F(25.6)
-cLoud   dd      F(32000.0)
-cBar    dd      F(7.25e-8)              ; bars in 100 nanoseconds, at 174 beats a minute
-cStepX  dd      F(0.0022222)            ; how far two rays are apart
-cLeft   dd      F(-0.0044444)
-sStatic db      "static",0
 ; a small line at the bottom right, only with nasm -DSIGN="'your text'"; counted from the space, the first letter we have
 %ifdef SIGN
 %strcat LINE " ",SIGN,"  "
@@ -43,44 +17,64 @@ sSign:
 %endrep
 %endif
 ; ------------------------------------------------------------------------------------------------ small tables
-%ifdef SONG
-        db      0,   0, 0, 0,  0, 0, 0,44,     29,29,29, 8      ; before the first shape comes the last
-%else
-bRoot   db      48,38,57,43                                     ; F, D flat, A flat, E flat: two bars each
-bMelody db      10,15,20,24,30,24,20,12
-%endif
-; the shapes, twelve bytes each, in quarters
+; the colours: red, green, blue; 178 is full light
+bPal:   db      230, 60, 10                                     ; 0..5: the six sides of the cube: orange, pink,
+        db      250, 28,125
+        db      240,165,  6                                     ; yellow, white,
+        db      175,200,235
+        db       20,125,255                                     ; blue, green
+        db       12,215, 72
+        db      106, 46,250                                     ; 6 violet
+        db       14, 18,100                                     ; 7 deep blue
+ORANGE  equ     0
+PINK    equ     1
+YELLOW  equ     2
+WHITE   equ     3
+BLUE    equ     4
+GREEN   equ     5
+VIOLET  equ     6
+WHIRL   equ     0
+CUBE    equ     1
+KNOT1   equ     2
+TOWER   equ     3
+COLUMNS equ     4
+TUBE    equ     5
+SPIKES  equ     6
+; what a shape does
+UP      equ     1                       ; its blocks stand upright, turned round the axis; otherwise they lie along the rope
+STAY    equ     2                       ; the angle belongs to the block, only the height flows
+SPLIT   equ     4                       ; the axis opens into strands
+FIELD   equ     8                       ; columns on the floor
+TUNNEL  equ     16                      ; every fifth block is a cube that whirls in the middle
+LOOSE   equ     32                      ; the cubes whirl
+BURST   equ     64                      ; spikes
+CUBIC   equ     128                     ; not a rope but the cube
+FORM    equ     18
+HOW     equ     7                       ; where this stands
+; the shapes. The cube, tw: after how many turns it is solved, counted from the beginning of the film (32 a scene)
 bForm:
-;               p   q  R  r    k tw flow dist  size x y z tilt (16ths)
-        db      191, 2, 0,16,  0, 0, 0,38,     16,16,16, 5      ; a cloud
-        db      0,   0, 0, 0,  0, 0, 0,44,     29,29,29, 8      ; p = 0: the cube
-        db      8,  12, 6, 3,  0,12, 2,31,     34,34, 7, 4      ; a knot, thick as an arm
-        db      12, 28, 7, 3,  0, 0, 2,34,     22, 8,19, 8      ; a flat band with seven loops
-        db      191, 2, 0, 9,  0, 0, 0,34,     10,36,10, 5      ; a flower
-        db      40,  0, 9, 0, 96, 0, 4, 3,     32, 7,36, 0      ; a tunnel
-        db      12,  8, 6, 3,  0, 8, 2,32,     26,26, 8, 8      ; another knot
-        db      0,   0, 0, 0,  0, 0, 0,44,     29,29,29, 8      ; the cube again
-; the first bytes of a shape, as offsets of rbx
+;               p   q  R  r    k tw flow how           size x y z tilt  dist pitch spin sway   colours A, B x 16   room
+        db      0,  0, 0, 0,   0, 0, 0, CUBIC+LOOSE,   44,44,44, 0,     44, 6,16, 0,           0,                  4
+        db      0,  0, 0, 0,   0,60, 0, CUBIC,         50,50,50, 0,     44, 7,16, 0,           0,                  4
+        db      8, 12, 6, 3,   0,12, 2, 0,             34,34, 9, 20,    32, 4, 0,12,           2+16*6,             6
+        db      171,0, 7, 0,  40, 5, 1, UP+STAY+SPLIT, 60,13,60, 0,     31, 2,16, 0,           4+16*6,             4
+        db      191,0,18, 0,   0,191,0, UP+STAY+FIELD, 20,16,20, 0,     30,10, 4, 0,           1+16*7,             1
+        db      100,0, 9, 0,  96, 0, 5, STAY+TUNNEL,    8,30,150,25,    48, 0, 0, 0,           4+16*1,             6
+        db      191,2, 0, 8,   0, 0, 0, BURST,         11,60,11, 8,     34, 4,16, 0,           2+16*1,             1
+%ifndef SONG
+        db      0,  0, 0, 0,   0,246,0, CUBIC,         50,50,50, 0,     46, 7,16, 0,           0,                  6
+%else
+bShape  db      KNOT1,TUBE,SPIKES       ; the lead takes these when the song is loud,
+        db      WHIRL,COLUMNS,TOWER     ; and these when it is calm;
+bPairs  db      VIOLET+16*BLUE, BLUE+16*PINK, GREEN+16*BLUE, PINK+16*VIOLET     ; and these colours;
+        db      ORANGE+16*BLUE, VIOLET+16*PINK, PINK+16*BLUE, ORANGE+16*VIOLET  ; the second one is that of the room, too
+bCube   db      CUBE,VIOLET+16*BLUE
+%endif
+; the numbers of a shape, as offsets of rbx
 fP      equ     vForm-RB
 fQ      equ     vForm-RB+4
 fR      equ     vForm-RB+8
 fRR     equ     vForm-RB+12
 fK      equ     vForm-RB+16
-%ifndef SONG
-; the band: in which of 32 steps it plays (two bars, the first step is the lowest bit), in which of the 8 parts of the film,
-;               then: how short (16ths), how high, how much it bends itself, noise, loudness (16ths), how much the others give way;
-;               and which notes of the melody (7: all, 0: only the first)
-%macro VOICE 9
-        dd      %1
-        db      %2,%3,%4,%5,%6,%7,%8,%9
-%endmacro
-VOICES: VOICE   49244925h,11111111b, 13, 64, 1,  0, 6, 0, 7     ; bells
-        VOICE   92492492h,11000001b, 11,128, 1,  0, 5, 0, 7     ; they are answered from above
-        VOICE   00000001h,11111111b,  1, 16, 2,  0, 4, 0, 0     ; a carpet
-        VOICE   00000001h,11101100b,  4,  8, 0,255, 6, 0, 0     ; a cymbal
-        VOICE   55D55555h,11101110b, 32,  8, 0,255, 5, 0, 0     ; hats
-        VOICE   04490401h,11101100b,  5,  8, 2,  0,14, 0, 0     ; bass
-vSnare: VOICE   10101010h,11101100b, 11, 48, 0, 26,16,10, 0
-vKick:  VOICE   04010401h,11101110b,  6, 20, 0,  0,18,16, 0
-VOICEEND:
-%endif
+fTW     equ     vForm-RB+20
+fFLOW   equ     vForm-RB+24

@@ -43,7 +43,7 @@ synth:  push    rbx
         je      .tone
         fsqrt
 .tone:  fmul    dword [rsp+4]
-        fmul    dword [C(cTone)]
+        fmul    dword [cTone]
         mov     eax,r8d                 ; the note: root of these two bars x melody (xlatb: al = [rbx + al])
         shr     eax,5
         and     al,3
@@ -58,7 +58,7 @@ synth:  push    rbx
         mov     [rsp],eax
         fimul   word [rsp]
         fld     st0
-        fmul    dword [C(cBend)]
+        fmul    dword [cBend]
         test    dil,1                   ; a little different on the right
         jz      .left
         fadd    dword [C(kHalf)]
