@@ -1,12 +1,14 @@
 // scene_cube.c - the cube with nine plates on every side: 27 solid cubes in a dark room of wire.
 //
-//   bar  0   the 27 whirl loose in the dark; every drum pulls them closer
-//   bar  4   they click together. Every kick and snare snaps one layer round, and the snare bursts the cube a little
-//   bar 12   its three layers spin against each other; at 15 it is wound up to nothing
-//   bar 16   it is back, and turns as a whole while the layers go on
-//   bar 22   it flies apart and gathers again
-//   bar 25   every drum sets one layer right, the last ones as fast as they can
-//   bar 30   every side has one colour. It opens once more, shuts at 31, and stands
+//   bar  0        the 27 whirl loose in the dark; every drum pulls them closer
+//   bar  4  (2)   they click together. Every kick and snare snaps one layer round, and the snare bursts the cube a little
+//   bar 12  (4)   its three layers spin against each other; in the last bar it is wound up to nothing
+//   bar 16  (8)   it is back, and turns as a whole while the layers go on
+//   bar 22 (14)   it flies apart and gathers again, and the room turns to gold
+//   bar 25 (17)   every drum sets one layer right, the last ones as fast as they can
+//   bar 30        every side has one colour. It opens once more, shuts at 31, and stands
+//
+// It comes back with the drop of the music. That is looked for at bar 16 and at bar 8 of the scene (the numbers in brackets).
 //
 // Every sample is one ray against the cubes that can be there, met exactly. Room, floor and ceiling are plain planes; the
 // cube in the floor is the same cube seen from under it. Two small maps are made first: how far the light comes (for the
@@ -14,22 +16,24 @@
 #include "demo.h"
 #include "vec.h"
 
+enum { GOLD = 1 };                                              // 0: the room stays blue to the end
 enum { BARS = 32, N = 27, HITS = 400, SHADOW = 256, RIM = 1 << 19 };
 static const float NONE = 1e6f, NEAR_ = .12f;                   // nothing there; closer to the eye is not seen
 static const float FLOOR = -2.55f, ROOF = 5.4f, WALL = 11;      // the room; the middle of the cube is 0, a small cube is 1 wide
 static const float REACH = 4.8f;                                // the shadow map goes from -REACH to REACH
-static const float POWER = 1.05f, AMBIENT = .13f, HEAD = .30f, GLOSS = .45f, EXPOSURE = 1.7f;
+static const float POWER = 1.05f, AMBIENT = .17f, HEAD = .30f, GLOSS = .45f, EXPOSURE = 1.7f;
 
 // The sides +x -x +y -y +z -z of the solved cube: pink orange white yellow blue green.
 static const float plate[6][3] = { {1.25f,.12f,.56f}, {1.15f,.26f,.02f}, {.98f,.98f,1.05f}, {1.15f,.80f,.04f}, {.07f,.60f,1.30f}, {.04f,1.02f,.30f} };
 // Turns, one letter each: axis * 6 + layer * 2 + direction. The second list is read from its end, and its last turn solves the cube.
+// If the layer named here would be hidden at that moment, code() takes the one in front of it.
 static const char mix[] = "mboaiflrblegeidldngr", solve[] = "qhaiakcnifmkolmbj";
 
 typedef struct { float o[3], d[3], a[3], b[3], h; int x0, x1, y0, y1; } Seen;       // one cube: eye and ray in its own directions, where it is on the screen
 
 static struct {
     float eye[3], right[3], up[3], ahead[3], half_w, half_h, pix;
-    float near, far, shine, dark, tick;
+    float near, far, shine, dark, tick, gold;                   // gold: how far the new colour of the room has come, squared
     float light[3], light_a[3], light_b[3];                     // towards the light, and the two sides of its map
     float face[N * 6][8];                                       // every side of every cube: which way it looks, colour, light on it, own light
     float inside, glow[N], P[N][3], M[N][3][3], size;
@@ -41,8 +45,21 @@ static float *shadow, *rim;
 // ------------------------------------------------------------------------------------------------ the drums
 // The whole scene is worked out from the time alone, so the drums are looked up in the music and kept: when, how hard, which,
 // and which of them turn a layer. music_at() is asked in steps of 5 ms, a few steps ahead with every picture.
-static struct { double start; float length, speed, kick, snare, burst; int steps, n, turns, second; float bar[HITS], force[HITS], turn[HITS]; char bursts[HITS]; } D;
+static struct { double start; float drop, length, speed, kick, snare, burst, at; int steps, n, turns, second; float bar[HITS], force[HITS], turn[HITS]; char bursts[HITS], side[HITS][3]; } D;
 #define STEP .005
+#define JOIN (D.drop / 4)                                       // here they click together
+#define SPIN (D.drop - 4)                                       // the layers spin
+#define APART (D.drop + 6)                                      // it flies apart
+
+COLD float rises(float b) {                                     // how much more bass there is from this bar on
+    Beat q;
+    float sum = 0;
+    for (int i = -16; i < 16; i++) music_at(D.start + (b + (i + .5f) / 8) / D.speed, &q), sum += i < 0 ? -q.low : q.low;
+    return sum / 16;
+}
+
+static void looks(float b, float *ahead);
+static void whole(float b, float R[3][3]);
 
 static void hit_at(float b, float force, int snare) {           // a snare bursts the cube, but not again at once
     int bursts = snare && b - D.burst > .2f;
@@ -50,40 +67,57 @@ static void hit_at(float b, float force, int snare) {           // a snare burst
     if (D.n < HITS) { D.bar[D.n] = b; D.force[D.n] = force; D.bursts[D.n++] = (char)bursts; }
 }
 static void turn_at(float b) {
-    int first = b > 4.2f && b < 11.95f, second = (b > 16.2f && b < 21.8f) || (b > 25.1f && b < 29.9f);
+    int first = b > JOIN + .2f && b < SPIN - .15f, second = (b > D.drop + .2f && b < APART - .2f) || (b > APART + 3.1f && b < 29.9f);
     // Two may follow each other quickly, but not three: nobody could see that. Only at the very end there are more.
     if (D.turns && b - D.turn[D.turns - 1] < .11f) return;
     if (D.turns > 1 && b - D.turn[D.turns - 2] < .35f && b < 28.9f) return;
-    if ((first || second) && D.turns < HITS) D.turn[D.turns++] = b;
+    if (!(first || second) || D.turns == HITS) return;
+    float R[3][3], a[3];
+    looks(b, a); whole(b, R);
+    for (int i = 0; i < 3; i++) {                               // which end of this axis looks at the eye: 0 neither, 1 a little, 2 straight
+        float near = -a[0] * R[0][i] - a[1] * R[1][i] - a[2] * R[2][i];
+        D.side[D.turns][i] = (char)((near > .2f) + (near > .7f) - (near < -.2f) - (near < -.7f));
+    }
+    D.turn[D.turns++] = b;
     if (first) D.second = D.turns;
 }
 COLD void listen(const Beat *q, float b) {
     Beat x, y;
-    double other = q->t > 1.5f ? q->t - 1 : q->t + 1;           // how fast the bars go by
+    double other = q->t > 5 ? q->t - 4 : q->t + 4;           // how fast the bars go by
     music_at(q->t, &x); music_at(other, &y);
     float speed = (x.bar - y.bar) / (float)(q->t - other), length = music_length();
     if (speed < .1f || speed > 2) speed = .725f;
     double start = q->t - b / speed, off = start - D.start;
     if (!D.speed || off > .05 || off < -.05 || length != D.length) {
         D.start = start; D.speed = speed; D.length = length;
-        D.kick = D.snare = 0; D.burst = -1; D.steps = D.n = D.turns = D.second = 0;
+        D.kick = D.snare = 0; D.burst = D.at = -1; D.n = D.turns = D.second = 0;
+        D.steps = (int)(start / STEP);                          // always the same moments of the music, wherever somebody jumps in
+        float early = rises(8);
+        D.drop = early > .25f && early > rises(16) + .1f ? 8 : 16;
     }
-    float to = b > 15 ? BARS : b + .01f;                        // how many turns there will be has to be known at bar 16
-    for (int extra = 32; extra > 0 || D.steps * STEP * D.speed < to; extra--) {
-        float at = (float)(D.steps * STEP) * D.speed, last = D.n ? D.bar[D.n - 1] : 0;
+    float to = b > D.drop - 1 ? BARS : b + .02f;                // how many turns there will be has to be known at the drop
+    for (int extra = 32; extra > 0 || (D.steps * STEP - D.start) * D.speed < to; extra--) {
+        float at = (float)(D.steps * STEP - D.start) * D.speed, last = D.n ? D.bar[D.n - 1] : 0;
         if (at >= BARS) return;
-        music_at(D.start + D.steps++ * STEP, &x);
+        music_at(D.steps++ * STEP, &x);
         int k = x.kick > .25f && x.kick > D.kick + .1f, s = x.snare > .25f && x.snare > D.snare + .1f;
         D.kick = x.kick; D.snare = x.snare;
         float force = max1(x.kick, x.snare), *old = &D.force[D.n ? D.n - 1 : 0];
         if (D.n && at - last < .11f) {                          // still the same one, or one of a roll: only a much harder one counts, or a snare after a kick
-            if (at - last < .02f && (k || s)) *old = max1(*old, force), k = s = 0;
+            if (at - last < .02f && (k || s)) {
+                *old = max1(*old, force);
+                if (s && at - D.burst > .2f) D.bursts[D.n - 1] = 1, D.burst = at;
+                k = s = 0;
+            }
             if (force < *old + (s && !D.bursts[D.n - 1] ? 0 : .25f)) k = s = 0;
         }
-        float half = floor1(at * 2) / 2, eighth = floor1(at * 8) / 8, before = at - (float)STEP * D.speed;
-        if (!k && !s && at - last > .95f && half > before) hit_at(at, .6f, 0), turn_at(at);      // no drums: slowly on
+        // No drums: slowly on, at every half bar (looked for a moment later, a real one may come). And the quick end.
+        float half = floor1(at * 2 - .02f) / 2, part = at < 29 ? 4 : 8, grid = at < 28 ? 0 : floor1(at * part) / part, before = D.at;
+        D.at = at;
+        if (!k && !s && half > before - .01f && half - last > .44f) hit_at(half, .6f, 0), turn_at(half);
         if (k || s) hit_at(at, force, s);
-        if (at < 29 ? k || s || (at > 28 && eighth > before && floor1(at * 4) / 4 > before) : eighth > before && at < 29.8f) turn_at(at);
+        if (grid > before && at < 29.8f) turn_at(grid);
+        if ((k || s) && at < 29) turn_at(at);
     }
 }
 
@@ -121,33 +155,49 @@ COLD void layer(int code, float part, float glow) {
         S.glow[i] = glow;
     }
 }
-COLD void turned(float b) {                                   // every turn up to now
+static int code(int n) {                                        // of turn number n
     enum { MIX = sizeof mix - 1, SOLVE = sizeof solve - 1 };
+    int c = (n < D.second ? mix[n % MIX] : solve[SOLVE - 1 - (D.turns - 1 - n) % SOLVE]) - 'a', layer = c / 2 % 3 - 1, side = D.side[n][c / 6];
+    if (layer * side < 0) return c - layer * 4;                 // it would be at the back: the opposite one
+    return !layer && side / 2 ? c + side : c;                   // the middle one, hidden behind the first: the first
+}
+COLD void turned(float b) {                                   // every turn up to now
     for (int i = 0; i < N; i++) {
         S.P[i][0] = i / 9 - 1; S.P[i][1] = i / 3 % 3 - 1; S.P[i][2] = i % 3 - 1;
         for (int j = 0; j < 9; j++) S.M[i][j / 3][j % 3] = j % 4 == 0;
         S.glow[i] = 0;
     }
-    int from = b < 16 ? 0 : D.second, to = b < 16 ? D.second : D.turns, n = from;
+    int early = b < D.drop, from = early ? 0 : D.second, to = early ? D.second : D.turns, n = from;
     while (n < to && D.turn[n] <= b) n++;                       // n: the next one
-    if (n > from) n--; else if (b < 16) return;
-    if (b < 16) for (int i = from; i < n; i++) layer(mix[(i - from) % MIX] - 'a', 1, 0);
-    else for (int i = to; i-- > n; ) layer((solve[SOLVE - 1 - (to - 1 - i) % SOLVE] - 'a') ^ 1, 1, 0);        // backwards from the solved cube
+    if (n > from) n--; else if (early) return;
+    if (early) for (int i = 0; i < n; i++) layer(code(i), 1, 0);
+    else for (int i = to; i-- > n; ) layer(code(i) ^ 1, 1, 0);  // backwards from the solved cube
     float t = n < to ? b - D.turn[n] : -1;
-    if (t >= 0) layer((b < 16 ? mix[(n - from) % MIX] : solve[SOLVE - 1 - (to - 1 - n) % SOLVE]) - 'a', beyond(t / .115f, 1.4f), .55f * exp1(-9 * t));
+    if (t >= 0) layer(code(n), beyond(t / .115f, 1.4f), .55f * exp1(-9 * t));
 }
 
-// Loose: each on its own way round the middle. g = 1: all the way out there, 0: in its place.
-COLD void whirl(float g, float t, float wide) {
+// Loose: each on its own way round the middle. g = 1: all the way out there, 0: in its place. `home`: when they will be back
+// there, so that nobody has to go round once too often. solid: whoever comes too close is pushed away, 1 fully, 0 not at all.
+COLD void whirl(float g, float t, float home, float wide, float solid) {
     if (g <= 0) return;
+    float high[N];
     for (int i = 0; i < N; i++) {
-        float *P = S.P[i], r = 2.1f + 1.9f * hash1(i, 1), a = i * 2.39996f, R[3][3], one[3] = { 0, 0, 0 };
-        a += (1.9f - .35f * r) * 1.7f * t - floor1(a / TAU) * TAU;
-        float r0 = sqrt1(P[0] * P[0] + P[2] * P[2]), a0 = r0 > 0 ? atan1(P[0], P[2]) : 0;
-        r = mix1(r0, r * wide, g); a = mix1(a0, a, g);
-        P[0] = r * sin1(a); P[1] = mix1(P[1], (hash1(i, 2) - .5f) * 4.6f * wide, g); P[2] = r * cos1(a);
+        float *P = S.P[i], r = 2.1f + 1.9f * hash1(i, 1), pace = (1.9f - .35f * r) * 1.7f, R[3][3], one[3] = { 0, 0, 0 };
+        float r0 = sqrt1(P[0] * P[0] + P[2] * P[2]), a0 = r0 > 0 ? atan1(P[0], P[2]) : 0, a = i * 2.39996f + pace * home;
+        a += pace * (t - home) - floor1((a - a0) / TAU + .5f) * TAU;
+        r = mix1(r0, r * wide, g); a = mix1(a0, a, g); high[i] = hash1(i, 2) - .5f;
+        P[0] = r * sin1(a); P[1] = mix1(P[1], high[i] * 4.6f * wide, g); P[2] = r * cos1(a);
         rotate(R, hash1(i, 3) - .5f, hash1(i, 4) - .5f, hash1(i, 5) - .49f, g * (hash1(i, 6) * TAU + t * (1.5f + 3 * hash1(i, 7))));
         turn_by(R, one, S.M[i]);
+    }
+    // In the whole cube they stand 1 apart, tumbling they need more. Two that would meet pass one over the other (lift).
+    const float room = 1 + .6f * solid, lift = .2f * solid;
+    for (int n = 0; n < 6 * N; n++) for (int i = n % N, j = 0; j < i; j++) {
+        float *P = S.P[i], *Q = S.P[j], d[3] = { P[0] - Q[0], P[1] - Q[1] + (high[i] > high[j] ? lift : -lift), P[2] - Q[2] };
+        float l = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+        if (l >= room * room - .15f) continue;
+        l = .3f * solid * (room / sqrt1(l + .15f) - 1);
+        for (int k = 0; k < 3; k++) P[k] += d[k] * l, Q[k] -= d[k] * l;
     }
 }
 
@@ -156,23 +206,28 @@ static float ramp(float b, float from, float to) {              // the way someb
     return (to - from) * (t * t * t - t * t * t * t / 2) + max1(0, b - to);
 }
 
+static void whole(float b, float R[3][3]) {                     // how the cube stands
+    if (b < D.drop) rotate(R, .3f, 1, .15f, .35f * sin1((b - JOIN) * PI / 2));
+    else rotate(R, .35f, 1, .1f, 1.023f * (b - 16) + 2.6f * ramp(b, 29.85f, 30.15f) - 3.623f * ramp(b, 30.9f, 31.6f));
+}
+
 COLD void move(float b) {
+    const float join = JOIN, spin = SPIN, drop = D.drop, apart = APART;
     float R[3][3], went = 0, e = 0;
     turned(b);
     S.size = .5f; S.inside = .1f; S.tick = rings(b, 2, 8);
     float all = 0;                                              // own light of all of them
-    if (b < 4) {
+    if (b < join) {
         for (int i = 0; i < D.n && D.bar[i] <= b; i++) went += settle((b - D.bar[i]) / .16f) * D.force[i];
-        float g = (.25f + .75f * exp1(-.13f * went)) * (1 - .06f * b), shut = 1 - smooth1(3.6f, 3.99f, b);
-        whirl(g * shut * sqrt1(shut), b - 2, 1 + 1.5f * (1 - settle(b * .8f)));
-        S.inside = .85f * (1 - smooth1(3.6f, 4, b));
+        float g = (.25f + .75f * exp1(-.13f * went)) * (1 - .24f / join * b), shut = 1 - smooth1(join - .4f, join - .01f, b);
+        whirl(g * shut * sqrt1(shut), b - 2, join - 2, 1 + 1.5f * (1 - settle(b * .8f)), shut);
+        S.inside = .85f * (1 - smooth1(join - .4f, join, b));
         all = .25f * S.tick;
-    } else if (b < 12) {
+    } else if (b < spin) {
         S.inside = 0;
-        e = .30f * rings(b, 1, 6.5f) + .10f * rings(b, 0, 9);
-        rotate(R, .3f, 1, .15f, .35f * sin1((b - 4) * PI / 2));
-    } else if (b < 16) {
-        float u = b - 12, x = u * 4, no = min1(floor1(x), 12), wound = max1(0, u - 3);
+        e = .26f * rings(b, 1, 6.5f) + .10f * rings(b, 0, 9);
+    } else if (b < drop) {
+        float u = b - spin, x = u * 4, no = min1(floor1(x), 12), wound = max1(0, u - 3);
         e = 1 - min1(1, wound / .75f); e = 1 - e * e;
         x -= no;                                                // on every beat they jump a little further apart
         float beats = no + settle(x / .48f), beat = no < 12 ? exp1(-1.75f * x) : 0;
@@ -191,26 +246,27 @@ COLD void move(float b) {
         all = .30f * beat + .8f * e;
         e = 0;
     } else {
-        if (b >= 22 && b < 25) {
-            for (int i = 0; i < D.n && D.bar[i] <= b; i++) if (D.bar[i] > 22.5f) went += settle((b - D.bar[i]) / .16f) * D.force[i];
-            float g = settle((b - 22) / .6f) * (.45f + .55f * exp1(-.13f * went)), shut = 1 - smooth1(24.55f, 24.98f, b);
-            whirl(g * shut * sqrt1(shut), b - 22, 1.1f);
-            S.inside = .1f + .75f * smooth1(22, 22.2f, b) * (1 - smooth1(24.6f, 25, b));
+        float u = b - apart;
+        if (u >= 0 && u < 3) {
+            for (int i = 0; i < D.n && D.bar[i] <= b; i++) if (D.bar[i] > apart + .5f) went += settle((b - D.bar[i]) / .16f) * D.force[i];
+            float g = settle(u / .6f) * (.45f + .55f * exp1(-.13f * went)), shut = 1 - smooth1(2.55f, 2.98f, u);
+            whirl(g * shut * sqrt1(shut), u, 2.2f, 1.1f, shut * settle(u / .6f));
+            S.inside = .1f + .75f * smooth1(0, .2f, u) * (1 - smooth1(2.6f, 3, u));
             all = .2f * S.tick;
-        } else if (b < 30) e = .26f * rings(b, 1, 6.5f) + .08f * rings(b, 0, 9);
+        } else if (b < 30) e = .24f * rings(b, 1, 6.5f) + .08f * rings(b, 0, 9);
         else {
             all = .10f + .5f * exp1(-3 * (b < 31 ? b - 30 : b - 31));
             S.inside = .8f;
             if (b > 30.7f && b < 31) e = 1.1f * pow1(sin1(PI * (b - 30.7f) / .3f), .8f);
         }
-        float pop = beyond((b - 16) / .14f, 1.6f);
+        float pop = beyond((b - drop) / .14f, 1.6f);
         S.size *= max1(pop, .01f);
         e = (1 + e) * max1(pop, .01f) - 1;
-        rotate(R, .35f, 1, .1f, 1.023f * (b - 16) + 2.6f * ramp(b, 29.85f, 30.15f) - 3.623f * ramp(b, 30.9f, 31.6f));
     }
+    whole(b, R);
     for (int i = 0; i < N; i++) {
         for (int k = 0; k < 3; k++) S.P[i][k] *= 1 + e;
-        if (b >= 4 && !(b >= 12 && b < 16)) turn_by(R, S.P[i], S.M[i]);
+        if (b >= join && !(b >= spin && b < drop)) turn_by(R, S.P[i], S.M[i]);
         S.glow[i] += all;
     }
 }
@@ -220,17 +276,23 @@ static float dot(const float *a, const float *b) { return a[0] * b[0] + a[1] * b
 static void unit(float *a) { float l = 1 / sqrt1(dot(a, a)); for (int i = 0; i < 3; i++) a[i] *= l; }
 static void cross(float *o, const float *a, const float *b) { for (int i = 0; i < 3; i++) o[i] = a[(i + 1) % 3] * b[(i + 2) % 3] - a[(i + 2) % 3] * b[(i + 1) % 3]; }
 
+static float yaw_at(float b) { return .785f + .272f * (b - BARS); }
+static void looks(float b, float *ahead) {
+    float yaw = yaw_at(b), pitch = .34f + .16f * sin1((b - 2) * .7f);
+    ahead[0] = -sin1(yaw) * cos1(pitch); ahead[1] = -sin1(pitch); ahead[2] = -cos1(yaw) * cos1(pitch);
+}
 COLD void camera(float b, float aspect) {
-    float away = 9.6f - 2.6f * smooth1(0, 4, b) + 1.4f * smooth1(12, 14.5f, b) - 2.0f * smooth1(15, 15.8f, b)
-               + .6f * smooth1(16, 17, b) + 1.7f * smooth1(21.9f, 22.6f, b) - 1.7f * smooth1(23.5f, 25, b) - .6f * smooth1(31, 31.8f, b);
-    float yaw = .785f + .272f * (b - BARS), pitch = .34f + .16f * sin1((b - 2) * .7f), roll = .06f * sin1(b * 1.2f);
-    float to[3] = { 0, -.05f, 0 }, side[3], up[3];
-    S.ahead[0] = -sin1(yaw) * cos1(pitch); S.ahead[1] = -sin1(pitch); S.ahead[2] = -cos1(yaw) * cos1(pitch);
+    const int wide = aspect > 1;
+    const float u = b - D.drop, away = 9.6f - 2.75f * smooth1(0, JOIN, b) + 1.55f * smooth1(-4, -1.5f, u) - 2.0f * smooth1(-1, -.2f, u)
+        + .45f * smooth1(0, 1, u) + 1.7f * smooth1(5.9f, 6.6f, u) - 1.7f * smooth1(7.5f, 9, u) - (wide ? 0 : .45f * smooth1(31, 31.8f, b));
+    float roll = .06f * sin1(b * 1.2f), yaw = yaw_at(b);
+    float to[3] = { 0, wide ? -.25f : -.05f, 0 }, side[3], up[3];
+    looks(b, S.ahead);
     for (int i = 0; i < 3; i++) S.eye[i] = to[i] - away * S.ahead[i];
     float sky[3] = { 0, 1, 0 };
     cross(side, S.ahead, sky); unit(side); cross(up, side, S.ahead);
     for (int i = 0; i < 3; i++) S.right[i] = side[i] * cos1(roll) + up[i] * sin1(roll), S.up[i] = up[i] * cos1(roll) - side[i] * sin1(roll);
-    S.half_w = .445f * (aspect > 1 ? aspect * .95f : 1); S.half_h = S.half_w / aspect;      // the shorter side of the picture sees 24 degrees to each side
+    S.half_w = .445f * (wide ? aspect * 1.2f : 1); S.half_h = S.half_w / aspect;      // the shorter side of the picture sees 24 degrees to each side
     // The light goes round with the camera, high up on the left: whatever side is seen can be read.
     S.light[0] = .681f * sin1(yaw - .4f); S.light[1] = .732f; S.light[2] = .681f * cos1(yaw - .4f);
     cross(S.light_a, sky, S.light); unit(S.light_a); cross(S.light_b, S.light, S.light_a);
@@ -246,8 +308,10 @@ COLD void frame(const Beat *q, int cols, int rows, float aspect) {
     camera(b, aspect);
     S.pix = 2 * S.half_w / (cols * 3);
     S.cols = cols; S.rows = rows;
-    S.dark = 1 - .75f * smooth1(15.6f, 15.95f, b) * (b < 16);
-    S.shine = .55f + .9f * S.tick + 1.6f * exp1(-3 * max1(0, b - 16)) * (b >= 16 && b < 20);
+    const float u = b - D.drop, r = 26 * max1(0, u - 6);        // from the middle of the room outwards, while the cube is apart
+    S.dark = 1 - .75f * smooth1(-.4f, -.05f, u) * (u < 0);
+    S.shine = .55f + .9f * S.tick + 1.6f * exp1(-3 * max1(0, u)) * (u >= 0 && u < 4);
+    S.gold = GOLD ? r * r : 0;
 
     // The nearest cubes first: most of the others then lose at once.
     float far[N];
@@ -479,7 +543,9 @@ static void rows(const Beat *q, Field *f, int y0, int y1) {
                 f8 sh = F(1);
                 if (any(under)) sh = sel(under, lit(p), sh);
                 l = (l * S.shine * .62f * sel(under, .25f + .75f * sh, F(1)) + sel(under, .05f * sh, F(.035f))) * light;
-                v3 e = V(mad(l, F(.11f), F(.012f)), mad(l, F(.68f), F(.0078f)), mad(l, F(.95f), F(.050f)));
+                f8 warm = clamp01((S.gold - dot3(p, p)) * .05f);
+                v3 e = V(mad(l, vmix(F(.11f), F(.92f), warm), vmix(F(.012f), F(.019f), warm)), mad(l, vmix(F(.68f), F(.68f), warm), vmix(F(.0078f), F(.0060f), warm)),
+                         mad(l, vmix(F(.95f), F(.04f), warm), vmix(F(.050f), F(.046f), warm)));
                 if (below[x / 8] && any(under)) {               // the cube once more, in the floor
                     Hit h = meet(S.seen[1], below[x / 8], a, b);
                     f8 there = both(under, lt(h.t, F(NONE)));

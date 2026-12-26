@@ -25,7 +25,7 @@ COLD void loud(float *part, const Beat *q, float b) {
         float x = i * 5.f / (PARTS - 1), sum = 0;
         int k = x < 4 ? (int)x : 4;
         for (int j = 0; j < 7; j++) sum += level[j] * mix1(share[k][j], share[k + 1][j], x - k);
-        sum *= .62f + .85f * noise(F(i * .31f + 7), F(b * 1.6f + 3))[0];
+        sum *= .40f + 1.3f * noise(F(i * .45f + 7), F(b * 1.6f + 3))[0];
         part[i] = sum * (.32f + .75f * sum);                    // what is quiet becomes thin, what is loud stays wide
     }
 }
