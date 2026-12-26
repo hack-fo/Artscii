@@ -288,7 +288,7 @@ Ears and lead against 136 pieces whose truth is known (64 real, 72 made, 10 s to
 | Borders of the truth that were found (made pieces) | 62 % |
 | Last three seconds of all pieces | no crash |
 
-| Test on real Windows (GitHub, `windows-latest`), every push ([`build-asm.yml`](.github/workflows/build-asm.yml)) | |
+| Test on real Windows (GitHub, `windows-latest`), every push ([`build-asm.yml`](.github/workflows/build-asm.yml)): pictures, WAV, FLAC, full screen, end. MP3 not: no encoder there | yes |
 |---|---|
 | Build | all four programs, twice, same bytes |
 | Own track | pictures, music, times; full screen, closes |
