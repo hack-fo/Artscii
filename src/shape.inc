@@ -215,7 +215,7 @@ emit:   push    rsi
         push    8
         pop     rax
         fld     dword [V(vBar)]         ; the camera goes round, and stands still in the tunnel
-        fsub    dword [C(c35)]
+        fsub    dword [c43]
 %ifdef SONG
         fmul    dword [C(cHalfPi)]
         fidiv   dword [cBars]

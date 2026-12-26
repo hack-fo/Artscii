@@ -7,8 +7,14 @@ vLight  dd      F(-0.8),F(1.1),F(0.0)   ; where the light comes from, as seen fr
 %strcat s s,".5"
 %deftok s s
 c25     dd      F(s)
+%assign i (11*BARS-1)/2
+%defstr s i
+%strcat s s,".5"
+%deftok s s
+c43     dd      F(s)
 %else
 c25     dd      F(25.5)
+c43     dd      F(43.5)
 %endif
 cYaw    dd      F(0.19634954)
 c60     dd      F(60.0)
@@ -50,8 +56,8 @@ bForm:
         db      0,   0, 0, 0,  0, 0, 0,44,     29,29,29, 8      ; p = 0: the cube
         db      8,  12, 6, 3,  0,12, 2,31,     34,34, 7, 4      ; a knot, thick as an arm
         db      12, 28, 7, 3,  0, 0, 2,34,     22, 8,19, 8      ; a flat band with seven loops
-        db      40,  0, 9, 0, 96, 0, 4, 3,     32, 7,36, 0      ; a tunnel
         db      191, 2, 0, 9,  0, 0, 0,34,     10,36,10, 5      ; a flower
+        db      40,  0, 9, 0, 96, 0, 4, 3,     32, 7,36, 0      ; a tunnel
         db      12,  8, 6, 3,  0, 8, 2,32,     26,26, 8, 8      ; another knot
         db      0,   0, 0, 0,  0, 0, 0,44,     29,29,29, 8      ; the cube again
 ; the first bytes of a shape, as offsets of rbx
