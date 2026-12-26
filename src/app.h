@@ -25,6 +25,9 @@ void   clock_set(double song, int running);     // jump, stop, go on
 void   clock_heard(double song, double when);   // second `song` was in the air at now() == when
 double clock_at(double when);
 
+// ---- song.c ------------------------------------------------------------------------------------------------------
+int    song_load(const char *path);             // plays the file from its first second, as soon as it can; returns when it is heard, too. 0 = cannot read it
+
 // ---- pool.c: par_for() of demo.h on top of these ---------------------------------------------------------------
 void pool_init(int threads);
 void sys_thread(void (*fn)(void *), void *arg);
@@ -40,6 +43,6 @@ void *file_load(const char *path, size_t *bytes);       // give() it back; 64 by
 void  say(const char *text);                    // console, or a box when there is none
 int   file_save(const char *path, const void *data, size_t bytes);
 int   cores(void);
-int   song_load(const char *path);              // decodes, calls song_analyse(); returns the rate, 0 = cannot read it
+int   card_rate(void);                          // samples a second of the sound card, 0 = not known
 #define NO_SONG "Cannot play this file. FLAC up to 24 bits, MP3 or WAV.\n"
 #endif

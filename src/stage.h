@@ -24,7 +24,8 @@ VEC float lin1(float b, float from, float to) { return max1(0, min1(1, (b - from
 VEC float ease1(float x) { x = 1 - max1(0, min1(1, x)); return 1 - x * x * x; }                                 // fast away, softly there
 VEC float over1(float x, float k) { x = max1(0, min1(1, x)) - 1; return 1 + (k + 1) * x * x * x + k * x * x; }   // there, a little too far, and back
 
-typedef struct { int n; float at[192], how[192]; } Strokes;     // bars since the scene began, in order; how hard: 1, or .5 where the song has no drums and the stage makes them up
+enum { STROKES = 512 };
+typedef struct { int n; float at[STROKES], how[STROKES]; } Strokes;     // bars since the scene began, in order; how hard: 1, or .5 where the song has no drums and the stage makes them up
 typedef struct { Strokes kick, snare, both; } Drums;            // the last bar before the scene is in them too (at < 0)
 const Drums *stage_drums(const Beat *, float bars);             // bars: how long the scene is. Everything up to now, nothing of what comes
 

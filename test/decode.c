@@ -20,7 +20,7 @@
 #include <unistd.h>
 
 double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (double)t.tv_sec + (double)t.tv_nsec * 1e-9; }
-void par_for(int n, void (*fn)(void *, int), void *ctx) { for (int i = 0; i < n; i++) fn(ctx, i); }
+void spare_for(int n, void (*fn)(void *, int), void *ctx) { for (int i = 0; i < n; i++) fn(ctx, i); }
 
 static size_t limit = ~(size_t)0;
 static int out;                                 // pieces of memory not given back
@@ -130,9 +130,14 @@ int main(int argc, char **argv) {
         if (decode(p, n, &pcm, &frames, &rate)) {
             played++;
             for (long i = 0; i < 2 * frames; i++) sum += pcm[i];
-            float *other = any(20) ? 0 : resample(pcm, &frames, rate, any(2) ? 48000 : 44100);
-            for (long i = 0; other && i < 2 * frames; i++) sum += other[i];
-            give(other); give(pcm);
+            Rate *r = any(20) ? 0 : rate_new(rate, any(2) ? 48000 : 44100);
+            float *other = take(960 * 8);
+            for (int i = 0; r && i < 20; i++) {                             // round the end, the beginning, anywhere
+                const int64_t first = (int64_t)(frames * (any(2) ? 1 : 1e-6 * (double)any(3000000))) * r->to / r->from;
+                rate_play(r, pcm, frames, any(4) ? 0 : (long)any((size_t)frames), first > 480 ? first - 480 : 0, other, 960);
+                for (int k = 0; k < 1920; k++) sum += other[k];
+            }
+            give(other); give(r); give(pcm);
         }
         give(p);
         if (sum - sum != 0) { printf("a sample that is no number in round %ld\n", rounds); return 4; }

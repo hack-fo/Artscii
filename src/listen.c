@@ -51,7 +51,8 @@ static void *room(size_t bytes) { return from(&work, bytes); }
 static void *kept(size_t bytes) { return from(&result, bytes); }
 
 // ---- 1. the picture of the sound ----------------------------------------------------------------------------------
-typedef struct { const float *pcm; long frames; int rate, n, steps, first; float gain; int *place, edge[BANDS + 1]; float *wave; u16 *pic; } Ear;
+static float right_;                                         // 1, or -1: the right side is upside down
+typedef struct { const float *pcm; long frames; int rate, n, steps; float gain; int *place, edge[BANDS + 1]; float *wave; u16 *pic; } Ear;
 
 // Fourier transform of n samples, eight at once. wave = one turn of the cosine; the sine is the same a quarter later.
 static void fft(f8 *re, f8 *im, int n, const float *wave) {
@@ -69,13 +70,13 @@ static void fft(f8 *re, f8 *im, int n, const float *wave) {
 // Sixteen steps of the picture. Each of the eight lanes carries two windows, one as the real and one as the imaginary part.
 static void sixteen(void *ear, int part) {
     const Ear *e = ear;
-    const int n = e->n, t0 = (e->first + part) * 16;
+    const int n = e->n, t0 = part * 16;
     const int64_t from = (int64_t)t0 * e->rate / 100;
     f8 re[n], im[n];
     float mono[17 * e->rate / 100 + n];
     for (int i = 0; i < 17 * e->rate / 100 + n; i++) {
         const int64_t f = from - n / 2 + i;
-        const float x = f >= 0 && f < e->frames ? (e->pcm[2 * f] + e->pcm[2 * f + 1]) * .5f : 0;
+        const float x = f >= 0 && f < e->frames ? (e->pcm[2 * f] + e->pcm[2 * f + 1] * right_) * .5f : 0;
         mono[i] = x > -8 && x < 8 ? x : 0;                   // also what is no number at all
     }
     for (int w = 0; w < 16; w++) {
@@ -97,20 +98,23 @@ static void sixteen(void *ear, int part) {
     }
 }
 
-// How loud is the song where it is loud? Pieces of 10 ms, every eighth: 90 % are softer than this.
+// How loud is the song where it is loud? Pieces of 10 ms, every eighth: 90 % are softer than this. Left and right are heard together;
+// where one of them is upside down, that would be silence: then their difference.
 static float loudness(const float *pcm, long frames, int rate) {
     const int hop = rate / 100, n = (int)(frames / hop / 8);
-    float *power = room((size_t)n * 4);
+    float *power[2] = { room((size_t)n * 4), room((size_t)n * 4) }, all[2] = { 0, 0 };
     for (int i = 0; i < n; i++) {
         const float *p = pcm + (int64_t)i * 16 * hop;
-        for (int k = 0; k < hop; k++) { const float x = p[2 * k] + p[2 * k + 1]; if (x > -16 && x < 16) power[i] += x * x; }
-        power[i] = root(power[i] / (4 * hop));
+        for (int k = 0; k < 2 * hop; k++) { const float x = p[k & ~1] + p[k | 1] * (k & 1 ? -1 : 1); if (x > -16 && x < 16) power[k & 1][i] += x * x; }
+        for (int k = 0; k < 2; k++) all[k] += power[k][i], power[k][i] = root(power[k][i] / (4 * hop));
     }
-    return share_of(power, n, .9f);
+    const int k = all[1] > all[0];
+    right_ = k ? -1 : 1;
+    return share_of(power[k], n, .9f);
 }
 
 static u16 *picture(const float *pcm, long frames, int rate, int *steps) {
-    Ear e = { pcm, frames, rate, 512, (int)((int64_t)frames * 100 / rate) + 1, 0, 1, 0, { 1 }, 0, 0 };
+    Ear e = { pcm, frames, rate, 512, (int)((int64_t)frames * 100 / rate) + 1, 1, 0, { 1 }, 0, 0 };
     e.gain = min1(300, .27f / (loudness(pcm, frames, rate) + 1e-9f));        // a soft master is heard as if it were as loud as others
     while (e.n < 4096 && e.n * 22 < rate) e.n *= 2;          // 1024 samples up to 22 kHz, 2048 up to 45 kHz ..
     if (rate <= 60000 && e.n > 2048) e.n = 2048;
@@ -125,8 +129,7 @@ static u16 *picture(const float *pcm, long frames, int rate, int *steps) {
         if (k > e.n / 2) k = e.n / 2;
         e.edge[b] = k;
     }
-    enum { AT_ONCE = 128 };                                  // the picture on the screen needs the cores, too: let go of them every 20 s of sound
-    for (const int all = (e.steps + 15) / 16; e.first < all; e.first += AT_ONCE) par_for(all - e.first < AT_ONCE ? all - e.first : AT_ONCE, sixteen, &e);
+    spare_for((e.steps + 15) / 16, sixteen, &e);
     *steps = e.steps;
     return e.pic;
 }
@@ -219,10 +222,10 @@ static Wave turn(double turns) {                             // e^(-2 pi i turns
 static Wave times(Wave a, Wave b) { return (Wave){ a.re * b.re - a.im * b.im, a.re * b.im + a.im * b.re }; }
 static float size(Wave a) { return sqrt1(a.re * a.re + a.im * a.im); }
 
-typedef struct { double f, phase; float hold[SETS], same, quarter; } Grid;    // beats per step, where the first one lies; how well the pieces hold together
+typedef struct { double f, phase; } Grid;                    // beats per step, where the first one lies
 
 // Tries f + j * step for j = -reach .. reach (all near f, or the pieces blur) and keeps what is better than *best.
-static double comb(const int *o, int n, double f, double step, int reach, float *best, Wave (*w)[SETS], Grid *g) {
+static double comb(const int *o, int n, double f, double step, int reach, float *best, Wave (*w)[SETS]) {
     static const float mul[SETS] = { .5f, 1, 2, 4 }, weight[SETS] = { .4f, 1, .9f, .7f };
     const int pieces = (n + PIECE - 1) / PIECE;
     float mean = 0;
@@ -236,14 +239,11 @@ static double comb(const int *o, int n, double f, double step, int reach, float 
     for (int j = -reach; j <= reach; j++) {
         float all = 0;
         for (int k = 0; k < SETS; k++) {
-            Wave s = { 0, 0 }, two = s;
-            float parts = 0;
+            Wave s = { 0, 0 };
             for (int i = 0; i < pieces; i++) {
                 Wave x = times(w[i][k], turn((f + j * step) * mul[k] * i * PIECE));
-                s.re += x.re; s.im += x.im; two.re += x.re; two.im += x.im;
-                if (i & 1 || i == pieces - 1) { parts += size(two); two = (Wave){ 0, 0 }; }
+                s.re += x.re; s.im += x.im;
             }
-            if (!reach) g->hold[k] = size(s) / (parts + 1e-9f);
             all += weight[k] * size(s);
         }
         if (all > *best) *best = all, found = f + j * step;
@@ -256,13 +256,12 @@ static void steady(const int *o, int n, double f, Grid *g) {
     float best = -1, fold[128] = { 0 }, top = -1;
     double from = f, step = .25 / n;
     for (int k = -8; k <= 8; k++) {                          // 2 % to either side, then finer
-        double x = comb(o, n, from * (1 + k * .0025), step, (int)(.00125 * from / step) + 1, &best, w, g);
+        double x = comb(o, n, from * (1 + k * .0025), step, (int)(.00125 * from / step) + 1, &best, w);
         if (x > 0) f = x;
     }
-    for (step = .02 / n; step > .001 / n; step /= 10) best = -1, f = comb(o, n, f, step, 14, &best, w, g);
+    for (step = .02 / n; step > .001 / n; step /= 10) best = -1, f = comb(o, n, f, step, 14, &best, w);
     double whole = round_(f * 6000), off = (whole / 6000 - f) * n;
-    if (off < .12 && off > -.12) f = whole / 6000;           // people like whole numbers: less than an eighth of a beat away at the end of the song
-    best = -1; comb(o, n, f, 0, 0, &best, w, g);
+    if (off < .08 && off > -.08) f = whole / 6000;           // people like whole numbers: less than a twelfth of a beat away at the end of the song
     // all beats on top of each other, in 128 parts: the highest place
     for (int t = 0; t < n; t++) if (o[t] > 0) fold[(int)(part_(t * f) * 128)] += (float)o[t];
     int peak = 0;
@@ -291,6 +290,7 @@ typedef struct {
 
 // steps from beat i to the next; the last is as long as the one before
 ONCE float gap(const float *beat, int n, int i) { i -= i == n - 1; return beat[i + 1] - beat[i]; }
+static const signed char *curve(const Sound *q, float t) { return q->curve + within(round_(t), 0, q->steps - 1) * CURVES; }
 static float product(const float *a, const float *b, int n) { float s = 0; for (int i = 0; i < n; i++) s += a[i] * b[i]; return s; }
 
 static void groups(Sound *q) {
@@ -360,16 +360,27 @@ static void numbers(const Sound *q, const float *beat, int n, Ten *num, float (*
         num[i][9] = root(change(mean[0], BANDS, BANDS, n, i, 4) / BANDS);
     }
 }
-// out[i] = log odds that beat i is a one; mean = of each of the ten numbers
-static void ones(const Ten *num, int n, float *out, float *mean) {
+// out[i] = log odds that beat i is a one; mean = of each of the ten numbers. num: from now on measured by what is usual in this song
+static void ones(Ten *num, int n, float *out, float *mean) {
     for (int i = 0; i < n; i++) out[i] = -1.55f;
     for (int k = 0; k < NUMBERS; k++) {
         const float unit = 1 / (spread_of(&num[0][k], n, NUMBERS, mean + k) + .05f);
         for (int i = 0; i < n; i++) {
-            float v = min1(3, max1(-3, (num[i][k] - mean[k]) * unit)) / 20;
+            const float v = (num[i][k] = min1(3, max1(-3, (num[i][k] - mean[k]) * unit))) / 20;
             for (int j = -SIDES; j <= SIDES; j++) if (i - j >= 0 && i - j < n) out[i - j] += v * weight[j + SIDES][k];
         }
     }
+}
+
+// What a soft beginning without drums says about the one counts less: chords come early or late there, drums do not. 0..1 for every beat.
+static float *drums_know(const Sound *q, const float *beat, int n) {
+    enum { NEAR = 8 };
+    float *hit = room((size_t)n * 4), *know = room((size_t)n * 4);
+    for (int i = 0; i < n; i++) { for (int c = 0; c < CURVES; c++) hit[i] += curve(q, beat[i])[c]; hit[i] = max1(0, hit[i]); }
+    for (int i = 0; i < n; i++) for (int j = i < NEAR ? 0 : i - NEAR; j <= i + NEAR && j < n; j++) know[i] += hit[j];
+    const float full = 1 / (.6f * share_of(know, n, .75f) + 1e-6f);
+    for (int i = 0; i < n; i++) know[i] = min1(1, know[i] * full);
+    return know;
 }
 
 // Songs change on the one. Adds to the odds how far the change between the 8 beats before and the 8 after stands out from the beats
@@ -409,6 +420,38 @@ static void bar_path(const float *odds, int n, u8 *metre, u8 *place) {
     for (int i = n; i > 0; i--) s = from[i][s], metre[i - 1] = len[s], place[i - 1] = pos[s];
 }
 
+// The bars of the path on top of each other: is the first beat really the one, or the second, the third, the fourth? For each beat of the
+// bar: the odds, attacks on its four sixteenths (without the low end), how much the colour changes there within 1, 2, 4 beats, the loudness.
+// Fitted on 1900 pieces. Returns how far the best of the four is ahead of the second.
+enum { TELLS = 9 };
+static const signed char bar_of[4 * TELLS] = {               // in 1/16
+     10,  -5, -10, -15,   0,  17,  21, -13,  13,
+     -3,  -5,  -4,   7,   3, -16,  -8,   4,  -8,
+      0,   5,  12,   0,  -1,   2, -22,  12,  12,
+     -7,   4,   1,   8,  -3,  -3,   9,  -3, -17 };
+static float turn_bars(const Sound *q, const float *beat, int n, const float *odds, const float *know, const Ten *num, const u8 *metre, u8 *place) {
+    float fold[4][TELLS] = { { 0 } }, many[4] = { 1e-6f, 1e-6f, 1e-6f, 1e-6f }, best = -1e9f, second = best;
+    int by = 0;
+    for (int i = 0; i < n; i++) if (metre[i] == 4) {
+        float *f = fold[place[i]];
+        const float w = know[i];
+        many[place[i]] += w;
+        f[0] += odds[i] * max1(1, n / 64.f) * w;
+        for (int s = 0; s < 4; s++) {
+            const signed char *v = curve(q, beat[i] + s * .25f * gap(beat, n, i));
+            f[1 + s] += (v[1] + v[2] + v[3] + v[4]) * w / 96;
+            f[5 + s] += num[i][6 + s] * w;
+        }
+    }
+    for (int r = 0; r < 4; r++) {
+        float v = r ? 0 : .8f;                               // in doubt as it is
+        for (int j = 0; j < 4 * TELLS; j++) { const int p = (r + j / TELLS) & 3; v += bar_of[j] * fold[p][j % TELLS] / many[p] / 16; }
+        if (v > best) second = best, best = v, by = r; else if (v > second) second = v;
+    }
+    for (int i = 0; i < n; i++) if (metre[i] == 4) place[i] = (place[i] - by) & 3;
+    return min1(6, best - second);
+}
+
 // ---- 6. which of the candidates? ------------------------------------------------------------------------------------
 // The path and the grid may both lie beside what a listener would clap: half a beat off, twice or half as fast. Each way of counting
 // gets some numbers: what the attacks do on the beat and between, whether beats take turns, how fast it is, how clear the ones are.
@@ -418,7 +461,6 @@ static const signed char pick[FEATS] = {                     // in 1/32
     31, 19, -10, 6,   48, -59,                            // taking turns: snare against kick, all, bass, hats; tempo, its square
     81, 73, 38, 33, -85, 32, 86, -21, 22, 4,   23, 10, 19, 4, 89,                   // the ten numbers; how clear the ones are
     2, 10,   15, 22, -14, -25 };                      // the grid, the grid moved by a quarter; how the low end falls after the beat, after the half
-ONCE const signed char *curve(const Sound *q, float t) { return q->curve + within(round_(t), 0, q->steps - 1) * CURVES; }
 static float judge(const Sound *q, const float *beat, int n, int kind, float *odds, Ten *num, float (*mean)[BANDS], float *f) {
     const int steps = q->steps, k = n < 16 ? n & ~1 : 16;
     float line[4][16] = { { 0 } }, sum[4] = { 0 }, usual[4] = { 0 };
@@ -660,12 +702,13 @@ static void levels(const Sound *q, Heard *h) {
     }
 }
 
-// How likely are the beats right, and the bars? Fitted on 2200 pieces; the last number is set so that .5 is the point from which we dare.
-enum { SIGNS = 11 };
+// How likely are the beats right, and the bars? Fitted on 2200 pieces, tried on those that were left out. The last number of each row is set
+// so that .5 is the point from which we dare: beats that are right with 60 %, bars with 70 %.
+enum { SIGNS = 6 };
 static const float trust[2][SIGNS + 1] = {
-//  strength, over between, rise, same length, sixteenths hold, log length, ahead of second, grid, far from 120, the one stands out, share of ones
-    { .80f, 1.72f, .87f, 2.68f, .46f, -.35f, .38f, .59f, 1.45f, 0, 0,   -4.44f },
-    { .75f, .31f, -.10f, 1.15f, 1.18f, 0, .28f, 0, -.13f, .63f, 1.57f,   -5.15f } };
+//  attacks on over between, rows of the same length, ahead of the same beat moved, the one over the off beats, the bar ahead of the bar turned, four in a bar
+    { 2.14f, 3.84f, .43f, .42f, 0, 0,   -5.58f },
+    { 0, 2.39f, .55f, 0, .72f, -2.63f,   -2.33f } };
 
 static Heard *hear(const u16 *pic, int steps) {
     Heard *h = kept(sizeof *h);
@@ -688,33 +731,30 @@ static Heard *hear(const u16 *pic, int steps) {
         const float d = odds[i - 1];
         if (d < 1.1f * middle && d > .9f * middle) sum += d, many++;
     }
-    Grid g = { 0 };
+    Grid g;
     steady(q.o, steps, many / sum, &g);
     int m = 0;
-    for (int i = 0; i < n; i++) {
-        path[i] = (float)at[i];
-        g.quarter += part_((at[i] * g.f - g.phase) * 4 + .24) < .48 ? 1.f / n : 0;
-    }
+    for (int i = 0; i < n; i++) path[i] = (float)at[i];
     const int row = n > 32 ? 16 : n / 2;                     // rows of 16 beats: how many of them last exactly as long as the grid says?
-    for (int i = 0; i + row < n; i++) { double d = at[i + row] - at[i] - row / g.f; g.same += (d < 2.1 && d > -2.1) / (float)(n - row); }
+    float same = 0;
+    for (int i = 0; i + row < n; i++) { double d = at[i + row] - at[i] - row / g.f; same += (d < 2.1 && d > -2.1) / (float)(n - row); }
     for (; (m + g.phase) / g.f < steps - 1; m++) grid[m] = (float)((m + g.phase) / g.f);
-    float top = -1e9f, second = -1e9f, f[FEATS];
+    float top = -1e9f, f[FEATS], score[12];
     int won = 0, beats = 0;
-    const int machine = steps > 4500 && g.quarter > .785f && g.hold[3] > .79f && g.same > .45f;
-    for (int j = 0; j < 12; j++) {
-        const int k = (j + 5) % 12, beside = machine && k < 5;   // the grid first; a machine is on the grid unless the path is far better
+    for (int k = 0; k < 12; k++) {                           // where there is an exact grid, the path has to be clearly better
         int c = k < 5 ? recount(k, path, n, beat) : recount(k - 5, grid, m, beat);
+        score[k] = -1e9f;
         if (c < 4) continue;
         if (2 * beat[0] - beat[1] > -2) { for (int i = c++; i; i--) beat[i] = beat[i - 1]; beat[0] = 2 * beat[1] - beat[2]; }     // a song may begin with a beat
         float len = (beat[c - 1] - beat[0]) / (c - 1);
         if (len < 26 || len > 150) continue;
-        float score = judge(&q, beat, c, k, odds, num, mean, f) - 1.5f * beside;
-        if (score > top) { second = top; top = score; won = k; beats = c; float *swap = best; best = beat; beat = swap; }
-        else if (score > second && !beside) second = score;
+        score[k] = judge(&q, beat, c, k, odds, num, mean, f) - (k < 5 && same > .45f);
+        if (score[k] > top) { top = score[k]; won = k; beats = c; float *swap = best; best = beat; beat = swap; }
     }
     if (!beats) return h;
     judge(&q, best, beats, won, odds, num, mean, f);
-    for (int i = 0; i < beats && beats > 64; i++) odds[i] *= 64.f / beats;     // a loop that repeats a hundred times is one witness, not a hundred
+    const float *know = drums_know(&q, best, beats);
+    for (int i = 0; i < beats; i++) odds[i] *= know[i] * min1(1, 64.f / beats);     // a loop that repeats a hundred times is one witness, not a hundred
     turning_points(mean, beats, odds);
     u8 *metre = room((size_t)beats);
     h->place = kept((size_t)beats);
@@ -722,6 +762,7 @@ static Heard *hear(const u16 *pic, int steps) {
     int three = 0;
     for (int i = 0; i < beats; i++) three += metre[i] == 3;
     h->metre = three * 2 > beats ? 3 : 4;
+    const float ahead = turn_bars(&q, best, beats, odds, know, num, metre, h->place);
     h->beats = beats; h->beat = kept((size_t)beats * 4); h->bar = kept((size_t)beats * 4);
     h->steady = won >= 5;
     for (int i = 0; i < beats; i++) {                        // the steps of the path are whole ones: smoothed a little
@@ -730,22 +771,17 @@ static Heard *hear(const u16 *pic, int steps) {
         if (!h->place[i]) h->bar[h->bars++] = h->beat[i];
     }
     // how sure? A few signs, weighed together
-    float strength = 0, between = 0, up = 0, sum4[4] = { 0 }, one = -1e9f, two = -1e9f, sign[SIGNS];
-    for (int c = 0; c < CURVES; c++) strength += f[c] / CURVES, between += (f[5 + c] + f[10 + c]) / (2 * CURVES);
-    for (int i = 0; i < beats; i++) {
-        int t = round_(best[i]);
-        if (t < steps) up += (float)rise(pic, t, 0, BANDS);
-        sum4[i % h->metre] += odds[i];
-    }
-    up /= (float)beats * BANDS * FINE;
-    for (int k = 0; k < h->metre; k++) if (sum4[k] > one) two = one, one = sum4[k]; else if (sum4[k] > two) two = sum4[k];
-    sign[0] = strength; sign[1] = strength - between; sign[2] = min1(1, up); sign[3] = g.same; sign[4] = g.hold[3]; sign[5] = min1(3, log_2(steps / 1000.f)); sign[6] = min1(4, top - second);
-    sign[7] = won >= 5; sign[8] = f[20] < 0 ? -f[20] : f[20]; sign[9] = min1(4, (one - two) / 8); sign[10] = f[36];
+    static const u8 kin[7] = { 0, 0, 1, 2, 2, 0, 0 };        // ways of counting (see recount) with the same length of a beat
+    float sign[SIGNS] = { 0, same, 4, 0, h->metre == 4 ? ahead : 0, h->metre == 4 };
+    for (int c = 0; c < CURVES; c++) sign[0] += (f[c] - (f[5 + c] + f[10 + c]) / 2) / CURVES;
+    for (int k = won < 5 ? 0 : 5; k < (won < 5 ? 5 : 12); k++) if (k != won && kin[k % 5 + k / 10 * 5] == kin[won % 5 + won / 10 * 5]) sign[2] = min1(sign[2], top - score[k]);
+    for (int i = 0; i < beats; i++) if (!h->place[i]) sign[3] += odds[i] / 8; else if (2 * h->place[i] != h->metre) sign[3] -= odds[i] / 16;
+    sign[3] = max1(-4, min1(4, sign[3]));
     float sure[2];
     for (int j = 0; j < 2; j++) {
         sure[j] = trust[j][SIGNS];
         for (int i = 0; i < SIGNS; i++) sure[j] += trust[j][i] * sign[i];
-        sure[j] = 1 / (1 + exp1(-sure[j]));
+        sure[j] = beats < 16 ? 0 : 1 / (1 + exp1(-sure[j]));     // a few beats prove nothing
     }
     h->beat_sure = sure[0]; h->bar_sure = min1(sure[0], sure[1]);
     h->sure = h->beat_sure < .5f ? HEARD_NOTHING : h->bar_sure < .5f ? HEARD_BEATS : HEARD_BARS;
@@ -766,7 +802,7 @@ static float late(const float *pcm, long frames, int rate, const float *beat, in
         if (from < 0 || from + (long)MANY * hop > frames) continue;
         for (int j = 0; j < MANY; j++) {
             float s = 0;
-            for (long k = from + (long)j * hop; k < from + (long)(j + 1) * hop; k++) { float x = pcm[2 * k] + pcm[2 * k + 1]; if (x > -9 && x < 9) s += x * x; }
+            for (long k = from + (long)j * hop; k < from + (long)(j + 1) * hop; k++) { float x = pcm[2 * k] + pcm[2 * k + 1] * right_; if (x > -9 && x < 9) s += x * x; }
             e[many][j] = root(s / hop);
         }
         many++;

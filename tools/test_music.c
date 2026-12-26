@@ -1,10 +1,8 @@
-// test_music.c - is the music still the same, bit for bit? And what does the program make of a song?
+// test_music.c - is the music still the same, bit for bit?
 //
 //   gcc -O2 -ffp-contract=off -DSONG_TEST -Isrc tools/test_music.c src/music.c -o test_music
 //   ./test_music               renders the track and compares it with the table of docs/MUSIC.md
-//   ./test_music song.wav      tempo, first beat, phrases, drop of a 16 bit stereo WAV file
-//                              (any other file: ffmpeg -i song.mp3 -c:a pcm_s16le song.wav)
-#include "../src/song.c"
+#include "../src/song.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -18,6 +16,10 @@ void *mem(size_t bytes) { void *p = 0; bytes = (bytes + 63) & ~(size_t)63;
 #endif
     memset(p, 0, bytes); return p; }
 double now(void) { return (double)clock() / CLOCKS_PER_SEC; }
+const Song *volatile own;                       // nobody's song plays
+float song_length(const Song *s) { (void)s; return 0; }
+void song_render(const Song *s, float *f, int64_t a, long n) { (void)s; (void)f; (void)a; (void)n; }
+void song_at(const Song *s, double t, Beat *b) { (void)s; (void)t; (void)b; }
 
 // 48000 frames a second, sections of eight bars: check sum of the bits of the samples (FNV-1a over 32-bit words),
 // and the left sample in the middle of the section.
@@ -62,33 +64,4 @@ static int track(void) {
     return wrong != 0;
 }
 
-static int song(const char *file) {
-    FILE *f = fopen(file, "rb");
-    unsigned char head[12], c[8], fmt[16] = { 0 };
-    if (!f || fread(head, 1, 12, f) != 12 || memcmp(head, "RIFF", 4)) { printf("no WAV file\n"); return 1; }
-    uint32_t bytes = 0;
-    while (fread(c, 1, 8, f) == 8) {                                    // look for "fmt " and "data"
-        memcpy(&bytes, c + 4, 4);
-        if (!memcmp(c, "data", 4)) break;
-        if (!memcmp(c, "fmt ", 4)) { if (fread(fmt, 1, 16, f) != 16) break; bytes -= 16; }
-        fseek(f, bytes + (bytes & 1), SEEK_CUR);
-    }
-    int rate; memcpy(&rate, fmt + 4, 4);
-    if (fmt[2] != 2 || fmt[14] != 16) { printf("16 bit stereo, please\n"); return 1; }
-    int16_t *raw = malloc(bytes);
-    long n = (long)fread(raw, 4, bytes / 4, f);
-    float *x = mem(n * 2 * sizeof(float));
-    for (long i = 0; i < 2 * n; i++) x[i] = raw[i] / 32768.f;
-    double t = now();
-    song_analyse(x, n, rate);
-    t = now() - t;
-    const Song *s = own;
-    if (!s) { printf("too short\n"); return 1; }
-    printf("%.1f s, %.3f beats a minute (measured: %.4f), bar 0 at %.4f s, phrases of eight begin on bar %d,\n"
-           "drop at bar %d = %.2f s, the show begins at bar %d = %.2f s. Took %.2f s.\n",
-           (double)n / rate, s->bpm, s->raw_bpm, s->bar0, s->phrase, s->drop, s->bar0 + s->drop * s->bar,
-           s->bars_to_start, (double)s->start / rate, t);
-    return 0;
-}
-
-int main(int argc, char **argv) { return argc > 1 ? song(argv[1]) : track(); }
+int main(void) { return track(); }

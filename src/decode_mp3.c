@@ -362,7 +362,7 @@ int decode_mp3(const uint8_t *file, size_t bytes, float **stereo, long *frames, 
     m.total = (long)m.count * m.size - m.skip - (early > DELAY ? (long)early - DELAY : 0);
     if (seen > bytes / 4 && m.total > 0 && m.total <= LONGEST && (m.out = take((size_t)m.total * 8))) {
         tables();
-        par_for((m.count + GROUP - 1) / GROUP, group, &m);
+        in_order((m.count + GROUP - 1) / GROUP, group, &m, m.out, m.total, *rate);
     }
     give(row);
     *stereo = m.out;

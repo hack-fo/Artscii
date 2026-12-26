@@ -1,4 +1,4 @@
-// decode.c - WAV and FLAC (RFC 9639), which kind of file it is, and the change to another sampling rate.
+// decode.c - WAV and FLAC (RFC 9639), which kind of file it is, and the change to the rate of the sound card.
 #include "decode.h"
 double sin(double), cos(double);
 
@@ -6,6 +6,19 @@ static int smaller(long a, long b) { return (int)(a < b ? a : b); }
 static uint32_t little(const uint8_t *p, int n) { uint32_t v = 0; while (n--) v = v << 8 | p[n]; return v; }
 
 static int usual(int rate) { return rate >= 8000 && rate <= 400000; }
+
+// ---- the beginning first --------------------------------------------------------------------------------------------
+void (*decode_begun)(const float *stereo, long frames, int rate);
+static struct { void (*fn)(void *, int); void *ctx; int first; } rest;
+static void later(void *unused, int i) { (void)unused; rest.fn(rest.ctx, rest.first + i); }
+
+void in_order(int n, void (*fn)(void *, int), void *ctx, const float *out, long frames, int rate) {
+    const int64_t minute = (int64_t)n * 60 * rate / (frames + 1) + 1;
+    rest.fn = fn; rest.ctx = ctx; rest.first = minute < n ? (int)minute : n;
+    spare_for(rest.first, fn, ctx);
+    if (decode_begun) decode_begun(out, frames, rate);
+    spare_for(n - rest.first, later, 0);
+}
 
 // ---- WAV ------------------------------------------------------------------------------------------------------------
 typedef struct { const uint8_t *in; float *out; long frames; int size, block, kind; } Wav;
@@ -16,7 +29,8 @@ static void wav_piece(void *ctx, int i) {
     for (long k = (long)i * STRETCH, end = smaller(k + STRETCH, w->frames); k < end; k++)
         for (int side = 0; side < 2; side++) {
             const uint8_t *p = w->in + (size_t)k * w->block + (side && w->block > w->size ? w->size : 0);
-            union { uint32_t u; float f; } v = { little(p, w->size) << (32 - 8 * w->size) };
+            union { uint32_t u; float f; } v = { w->size < 8 ? little(p, w->size) << (32 - 8 * w->size) : 0 };
+            if (w->size == 8) { double d; __builtin_memcpy(&d, p, 8); v.f = (float)d; }
             if (w->kind == 3 && v.u << 1 >= 0x90000000u) v.u = 0;           // a float that is no number, or far too large for a sound
             w->out[2 * k + side] = w->kind == 3 ? v.f : (float)(int32_t)(w->size == 1 ? v.u ^ 0x80000000u : v.u) * (1 / 2147483648.f);
         }
@@ -38,11 +52,11 @@ static int decode_wav(const uint8_t *file, size_t bytes, float **stereo, long *f
             w.size = (int)(little(p + 14, 2) + 7) / 8;
         }
         if (name != 0x61746164) continue;                                   // "data"
-        if (!usual(*rate) || w.size < 1 || w.size > 4 || w.block < w.size || (w.kind != 1 && !(w.kind == 3 && w.size == 4))) return 0;
+        if (!usual(*rate) || w.size < 1 || w.block < w.size || !(w.kind == 1 ? w.size <= 4 : w.kind == 3 && (w.size == 4 || w.size == 8))) return 0;
         w.in = p;
         w.frames = smaller((long)(size / (unsigned)w.block), LONGEST);
         if (!w.frames || !(w.out = take((size_t)w.frames * 8))) return 0;
-        par_for((int)((w.frames + STRETCH - 1) / STRETCH), wav_piece, &w);
+        in_order((int)((w.frames + STRETCH - 1) / STRETCH), wav_piece, &w, w.out, w.frames, *rate);
         *stereo = w.out;
         *frames = w.frames;
         return 1;
@@ -86,7 +100,7 @@ static int decode_flac(const uint8_t *file, size_t bytes, float **stereo, long *
     f.start = at;
     for (at = bytes; at-- > f.start; ) if (frame(&f, at, -1, spot)) { f.total = spot[0] + spot[1]; break; }       // the last frame knows how long it is
     if (at < f.start || f.total > LONGEST || !(f.out = take((size_t)f.total * 8 + 32))) return 0;
-    par_for((int)((bytes - f.start + PIECE - 1) / PIECE), flac_piece, &f);
+    in_order((int)((bytes - f.start + PIECE - 1) / PIECE), flac_piece, &f, f.out, (long)f.total, *rate);
     *stereo = f.out;
     *frames = (long)f.total;
     return 1;
@@ -111,46 +125,36 @@ int decode(const void *data, size_t bytes, float **stereo, long *frames, int *ra
 // Between two samples a sound is the sum of all samples around, each one weighted with sin(x)/x of its distance. A window
 // (Blackman's and Harris') lets the weights fade out after 40 of them on both sides: flat up to 20 kHz, mirror tones 90 dB down.
 // 44100 to 48000 is 147 to 160: only 160 different distances ever happen, so their weights are worked out once.
-enum { AROUND = 80, STEPS = 1024 };
-typedef struct { const float *in; float *out, *weight; long frames, count; int from, to, steps, taps; } Rate;
+enum { AROUND = 80, STEPS = 1024, MOST_TAPS = 2048 };
 
-static void rate_piece(void *ctx, int i) {
-    const Rate *r = ctx;
-    float edge[4096];
-    for (long k = (long)i * STRETCH, end = smaller(k + STRETCH, r->count); k < end; k++) {
-        int64_t at = (int64_t)k * r->from;
-        long first = (long)(at / r->to) - r->taps / 2 + 1;
-        const float *w = r->weight + (size_t)(at % r->to * r->steps / r->to) * (unsigned)(2 * r->taps), *in = r->in + 2 * first;
-        if (first < 0 || first + r->taps > r->frames) {                     // before the beginning and after the end is silence
-            for (int j = 0; j < 2 * r->taps; j++) edge[j] = first + j / 2 >= 0 && first + j / 2 < r->frames ? in[j] : 0;
-            in = edge;
-        }
-        __m256 sum = _mm256_setzero_ps(), more = sum;                       // two sums: the processor works on one while the other is not ready yet
-        for (int j = 0; j < 2 * r->taps; j += 16) {
-            sum = _mm256_fmadd_ps(_mm256_loadu_ps(in + j), _mm256_loadu_ps(w + j), sum);
-            more = _mm256_fmadd_ps(_mm256_loadu_ps(in + j + 8), _mm256_loadu_ps(w + j + 8), more);
-        }
-        sum = _mm256_add_ps(sum, more);
-        __m128 two = _mm_add_ps(_mm256_castps256_ps128(sum), _mm256_extractf128_ps(sum, 1));
-        _mm_storel_pi((__m64 *)(r->out + 2 * k), _mm_add_ps(two, _mm_movehl_ps(two, two)));
+Rate *rate_new(int from, int to) {
+    int a = from, b = to, i, j;
+    while (b) { int left = a % b; a = b; b = left; }                        // the largest number that divides both
+    const int steps = smaller(to / a, STEPS), taps = from > to ? (int)((int64_t)AROUND * from / to + 7) & ~7 : AROUND;     // to a lower rate: what is too high for it has to go
+    Rate *r = taps > MOST_TAPS ? 0 : take(sizeof *r + (size_t)steps * (unsigned)taps * 8);
+    if (!r) return 0;
+    r->from = from / a; r->to = to / a; r->steps = steps; r->taps = taps;
+    const float cut = from > to ? (float)to / (float)from : 1;
+    for (i = 0; i < steps; i++) for (j = 0; j < taps; j++) {
+        double x = 3.14159265358979 * ((double)i / steps + taps / 2 - 1 - j), c = cos(x / (taps / 2)), w = x == 0 ? cut : sin(cut * x) / x;
+        r->weight[(i * taps + j) * 2] = r->weight[(i * taps + j) * 2 + 1] = (float)(w * (.21747 + c * (.45325 + c * (.28256 + c * .04672))));
     }
+    return r;
 }
 
-float *resample(const float *stereo, long *frames, int from, int to) {
-    int a = from, b = to, i, j;
-    while (b) { int rest = a % b; a = b; b = rest; }                        // the largest number that divides both
-    Rate r = { .in = stereo, .frames = *frames, .from = from / a, .to = to / a };
-    r.steps = smaller(r.to, STEPS);
-    r.taps = from > to ? (int)((int64_t)AROUND * from / to + 7) & ~7 : AROUND;      // to a lower rate: what is too high for it has to go
-    r.count = (long)((int64_t)*frames * r.to / r.from);
-    if (r.taps > 2048 || r.count > LONGEST || !(r.out = take((size_t)r.count * 8)) || !(r.weight = take((size_t)r.steps * (unsigned)r.taps * 8))) return 0;
-    float cut = from > to ? (float)to / (float)from : 1;
-    for (i = 0; i < r.steps; i++) for (j = 0; j < r.taps; j++) {
-        double x = 3.14159265358979 * ((double)i / r.steps + r.taps / 2 - 1 - j), c = cos(x / (r.taps / 2)), w = x == 0 ? cut : sin(cut * x) / x;
-        r.weight[(i * r.taps + j) * 2] = r.weight[(i * r.taps + j) * 2 + 1] = (float)(w * (.21747 + c * (.45325 + c * (.28256 + c * .04672))));
+void rate_play(const Rate *r, const float *in, long frames, long start, int64_t first, float *out, long n) {
+    float edge[2 * MOST_TAPS];
+    for (; n--; first++, out += 2) {
+        const int64_t at = first * r->from;
+        const long from = (long)((at / r->to + start) % frames) - r->taps / 2 + 1;
+        const float *w = r->weight + (size_t)(at % r->to * r->steps / r->to) * (unsigned)(2 * r->taps), *p = in + 2 * from;
+        if (from < 0 || from + r->taps > frames) {                          // round the end
+            for (int j = 0; j < 2 * r->taps; j++) edge[j] = in[(from + j / 2 + frames) % frames * 2 + (j & 1)];
+            p = edge;
+        }
+        __m256 sum = _mm256_setzero_ps();
+        for (int j = 0; j < 2 * r->taps; j += 8) sum = _mm256_fmadd_ps(_mm256_loadu_ps(p + j), _mm256_loadu_ps(w + j), sum);
+        __m128 two = _mm_add_ps(_mm256_castps256_ps128(sum), _mm256_extractf128_ps(sum, 1));
+        _mm_storel_pi((__m64 *)out, _mm_add_ps(two, _mm_movehl_ps(two, two)));
     }
-    par_for((int)((r.count + STRETCH - 1) / STRETCH), rate_piece, &r);
-    give(r.weight);
-    *frames = r.count;
-    return r.out;
 }

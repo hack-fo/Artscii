@@ -1,5 +1,6 @@
 // pool.c - does src/pool.c do every piece of every job exactly once? Hundreds of thousands of short jobs, some of
-// them calling par_for() again from inside, and a second thread that calls at the same time. Then: what does it cost?
+// them calling par_for() again from inside, and a second thread that calls spare_for(), now and then par_for(), at the same
+// time. Then: what does it cost?
 //   gcc -O2 -Isrc -o /tmp/pool test/pool.c src/pool.c -pthread && /tmp/pool          (Linux)
 #define _GNU_SOURCE
 #include "app.h"
@@ -30,7 +31,7 @@ static void *many(void *who) {
     for (double end = now() + 5; now() < end; jobs[me]++) {
         r = r * 1103515245 + 12345;
         int inside = (r >> 28) % 4 == 0, n = 1 + (int)((r >> 16) % ((r >> 12) % 10 ? 12 : 1600));
-        par_for(n, inside ? three : one, hit[me]);
+        (me && r >> 30 ? spare_for : par_for)(n, inside ? three : one, hit[me]);
         for (int i = 0; i < n * (inside ? 3 : 1); i++) { bad += hit[me][i] != 1; hit[me][i] = 0; }
     }
     return 0;

@@ -24,6 +24,7 @@ typedef struct {
 
 // platform
 void   par_for(int n, void (*fn)(void *ctx, int i), void *ctx);             // all cores, returns when all are done
+void   spare_for(int n, void (*fn)(void *ctx, int i), void *ctx);           // the same for work that can wait: the pieces of par_for() go first
 void  *mem(size_t bytes);                                                   // zeroed, 64-byte aligned, never freed
 double now(void);                                                           // seconds
 
@@ -44,7 +45,8 @@ void engine_draw(const Beat *, const Scene *, uint32_t *bgra, int pitch_in_pixel
 // row of dots from left to right, and never read back.
 extern float step_ms[3];                                                    // engine: milliseconds of the last picture: scene, choosing letters, setting letters
 
-extern int engine_turned;                                                   // other colours for the scene: 1 red and blue change places, 2 red and green
+extern int engine_turned;                                                   // other colours for the scene, 0..4: see light_and_choose() in engine.c
+extern float engine_light;                                                  // 0 dark .. 1 as always
 
 // show.c: what plays when. The acts follow each other; after the last one the first comes again.
 typedef struct { const Scene *scene; float from, bars; int turned; } Act;  // from: the bar of the scene where the act begins

@@ -102,40 +102,15 @@ void *file_load(const char *path, size_t *bytes) {
     return all;
 }
 
-static int card_rate;                                                   // what the sound card runs at, 0 = not known yet
-static float *song[2];                                                  // this one and the one before
-int song_load(const char *path) {
-    float *s = 0;
-    long frames;
-    size_t bytes;
-    int rate = 0, to;
-    void *file = file_load(path, &bytes);
-    int ok = file && decode(file, bytes, &s, &frames, &rate) && frames > rate;      // shorter than a second is no song
-    give(file);
-    if (ok && (to = card_rate) && to != rate) {                         // then Windows has nothing left to convert
-        float *same = resample(s, &frames, rate, to);
-        if (same) { give(s); s = same; rate = to; }
-    }
-    if (!ok) { give(s); return 0; }
-    song_analyse(s, frames, rate);
-    song[1] = song[0];
-    song[0] = s;
-    return rate;
-}
-
-// The show goes on with the music it has until the new song is ready.
+// The show goes on with the music it has until the first minute of the new song is ready.
 static volatile LONG loading;
-static void card_ask(void);
 static void load(void *path) {
     fast_floats();
-    card_ask();
-    int rate = song_load(path);
-    if (rate) {
-        song_rate = rate; paused = 0; clock_set(0, 0); sound_order++;
-        if (song[1]) { Sleep(500); give(song[1]); song[1] = 0; }     // the sound thread may just be reading it
-    }
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);     // the picture goes first
+    const int ok = song_load(path);
+    if (ok) { Sleep(500); give(song_before); }                          // the sound thread may just have been reading it
     loading = 0;                                                        // before the message: the show does not wait for somebody to read it
-    if (!rate) MessageBoxA(window, NO_SONG, "artscii", MB_ICONINFORMATION);
+    if (!ok) MessageBoxA(window, NO_SONG, "artscii", MB_ICONINFORMATION);
 }
 static void load_soon(char *path) { if (!InterlockedExchange(&loading, 1)) sys_thread(load, path); }
 
@@ -154,7 +129,8 @@ static UINT32 card_frames;
 
 static IMMDevice *usual_card(void) { IMMDevice *d = 0; IMMDeviceEnumerator_GetDefaultAudioEndpoint(devices, eRender, eMultimedia, &d); return d; }
 
-static void card_ask(void) {                                            // at which rate does it run? With objects of its own: the sound may be playing
+int card_rate(void) {                                                   // with objects of its own: the sound may be playing
+    int rate = 0;
     IMMDeviceEnumerator *all = 0;
     IMMDevice *d = 0;
     IAudioClient *c = 0;
@@ -163,9 +139,10 @@ static void card_ask(void) {                                            // at wh
     CoCreateInstance(&CLSID_MMDeviceEnumerator, 0, CLSCTX_ALL, &IID_IMMDeviceEnumerator, (void **)&all);
     if (all) IMMDeviceEnumerator_GetDefaultAudioEndpoint(all, eRender, eMultimedia, &d);
     if (d) IMMDevice_Activate(d, &IID_IAudioClient, CLSCTX_ALL, 0, (void **)&c);
-    if (c && SUCCEEDED(IAudioClient_GetMixFormat(c, &mix))) { card_rate = (int)mix->nSamplesPerSec; CoTaskMemFree(mix); }
+    if (c && SUCCEEDED(IAudioClient_GetMixFormat(c, &mix))) { rate = (int)mix->nSamplesPerSec; CoTaskMemFree(mix); }
     DROP(c); DROP(d); DROP(all);
     CoUninitialize();
+    return rate;
 }
 
 static void sound_close(void) { DROP(writer); DROP(heard); DROP(volume); DROP(card); CoTaskMemFree(card_id); card_id = 0; }
@@ -363,7 +340,7 @@ static void draw(void *unused) {
     (void)unused;
     fast_floats();
     show_init();
-    while (loading && !quit) Sleep(10);                                 // started with a song: begin with it
+    while (loading && !own && !quit) Sleep(5);                          // started with a song: begin with it
     sys_thread(sound, 0);
     while (!silent) {
         RECT r;
