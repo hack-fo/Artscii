@@ -2,10 +2,11 @@
 
     python tools/newsong.py /path/to/song.mp3                    only measures
     python tools/newsong.py /path/to/song.mp3 --tempo 120 140    look for a tempo between these (without it: 160 to 186)
+    python tools/newsong.py /path/to/song.mp3 --bar0 0.345       if it mistakes another beat for the first of a bar: say where bar 0 begins (seconds)
     python tools/newsong.py /path/to/song.mp3 --save mysong      also writes songs/mysong.flac, cut so that bar 0 begins at 0.00 s
 
 After that: write the tempo into BPM in engine/films.py, and its drums into engine/xmas/songs.py (a function like bareup_drums). Always check the result with your
-ears: a program can mistake the second beat for the first, or half the tempo for the whole."""
+ears: which beat is the first of a bar is the hardest part, and it is wrong for some songs. The tempo and the beat itself are mostly right."""
 import argparse
 import subprocess
 from pathlib import Path
@@ -55,7 +56,7 @@ def phase(t, d, beat):
     return np.convolve(np.r_[h[-6:], h, h[:6]], np.hanning(13), "same")[6:-6].argmax() / 688 * beat
 
 
-def measure(path, lo, hi):
+def measure(path, lo, hi, bar0=None):
     x = sound(path, SR, stereo=True).mean(1)
     length = len(x) / SR
     t, d = attacks(x)
@@ -80,18 +81,23 @@ def measure(path, lo, hi):
     kick, snare = low * (.4 + high * .5), np.sqrt(body * high)
     kick, snare = kick / np.percentile(kick, 99.3), snare / np.percentile(snare, 99.3)
     sub, tone, air = band(25, 90), band(300, 3400), band(6000, 16000)
-    beats = np.arange(line, length - beat, beat)
-
-    def at(e):
+    def at(e, beats):
         return np.array([e[a:c].max(initial=0) for a, c in zip(np.searchsorted(T, beats - .018), np.searchsorted(T, beats + .030))])
-    k, s = at(kick), at(snare)
+    half = (line + beat / 2) % beat                                       # bright hats between the beats can be louder than the beats: the kicks decide
+    if at(kick, np.arange(half, length - beat, beat)).mean() > 1.2 * at(kick, np.arange(line, length - beat, beat)).mean():
+        line = half
+    if beat - line < .02:                                                 # a hair before the beat
+        line -= beat
+    beats = np.arange(max(line, 0), length - beat, beat)
+    k, s = at(kick, beats), at(snare, beats)
     bass = np.array([sub[np.searchsorted(T, b):np.searchsorted(T, b + beat)].mean() for b in beats])
     loud = bass > np.percentile(bass, 45)
     one = [sum(((k[o::4] - .7 * s[o::4]) * loud[o::4]).mean() if q == 0 else (s[o + q::4] * loud[o + q::4]).mean() if q in (1, 3) else -.6 * (k[o + q::4] * loud[o + q::4]).mean() for q in range(4)) for o in range(4)]
     bar, t0 = 4 * beat, line + int(np.argmax(one)) * beat
     while t0 - bar > -.12:
         t0 -= bar
-    print("which beat is the first of a bar: " + " ".join(f"{q:.2f}" for q in one) + f" -> bar 0 begins at {t0:.4f} s, a bar is {bar:.6f} s")
+    t0 = t0 if bar0 is None else bar0
+    print("which beat is the first of a bar (check this with your ears): " + " ".join(f"{q:.2f}" for q in one) + f" -> bar 0 begins at {t0:.4f} s, a bar is {bar:.6f} s")
     # power, bar by bar
     m = int((length - t0) / bar)
     db = lambda e, q: 10 * np.log10(e[q].mean() + 1e-9)
@@ -115,9 +121,10 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("file", type=Path)
     p.add_argument("--tempo", type=float, nargs=2, default=(160, 186), metavar=("LOW", "HIGH"))
+    p.add_argument("--bar0", type=float)
     p.add_argument("--save", metavar="NAME")
     q = p.parse_args()
-    t0 = measure(q.file, *q.tempo)
+    t0 = measure(q.file, *q.tempo, q.bar0)
     if q.save:
         to = films.SONGS / f"{q.save}.flac"
         if to.exists():

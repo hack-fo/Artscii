@@ -21,7 +21,8 @@ HEARD = ENGINE / "heard"                                  # curves measured in t
 OWN = [Path(p).resolve() for p in os.environ.get("XMAS_DESIGN", "").split(os.pathsep) if p]
 __path__[:0] = [str(p) for p in OWN]
 
-# Compiled code bakes in what these files say, so it is kept apart for every version of them.
-_tag = hashlib.sha1(b"".join((ENGINE / "xmas" / f"{f}.py").read_bytes() for f in ("ctl", "kernels", "newyear", "drone"))
+# Compiled code bakes in what other files say as well, so it is kept apart for every version of the engine and of the design.
+_code = [f for d in [ENGINE / "xmas", *OWN] for f in sorted(d.glob("*.py"))]
+_tag = hashlib.sha1(b"".join(f.read_bytes().replace(b"\r\n", b"\n") for f in _code)
                     + "/".join(os.environ.get(k, d) for k, d in (("XMAS_TYPE", "12"), ("XMAS_PURE", "1"), ("XMAS_FIRST", "0"))).encode()).hexdigest()[:8]
 os.environ.setdefault("NUMBA_CACHE_DIR", str(CACHE / f"compiled_{_tag}"))

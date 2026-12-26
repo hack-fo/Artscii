@@ -1307,6 +1307,10 @@ def race(s, b0, b1):
     return Q.s_gates(s, b0, b1, P, r=lambda b: 3.6 + 4.6 * smooth(lin(b, b0 + 1.1, b0 + 1.5)), cols=(PINK, CYAN, VIOLET), look=lambda b, i: dict(WIN=3.4 + 6. * E_("lead", b) + 3. * float(s.S[i]), LAMP=1.1), wlook=lambda b, i: dict(WTH=2., WIN=2. + 5. * E_("lead", b)))
 
 
+# how hard the drums hit the camera (see engine/xmas/punch.py)
+PUNCH = dict(comedown_trip=dict(power=.85, angles=.28, space=.0, seed=6, spans=[(31, 32, .4, 0., 0.), (39, 40, .7, .1, 0.), (47, 48, .5, 0., 0.), (55, 56, .5, .1, 0.), (61, 63, .7, .1, 0.), (63, 65, .4, .05, 0.)]))
+
+
 def comedown_trip(s):
     """The town falls asleep and dreams of itself: it folds up, and is a tube, a planet, a doughnut, a record; the houses dance, the lamps leave the streets. Then the last hits wake it."""
     town_map()

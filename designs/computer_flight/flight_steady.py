@@ -68,7 +68,7 @@ def reach(b, E):
         return SEA_, climbed(b, CHORDS, GOING), 1
     if b < 61:                                                 # and comes back to the church
         return CHURCH, climbed(b, TOMS, LEFT), 1
-    if b < 63.5:                                               # she is called: with every call another ring of houses
+    if b < 63.5:                                               # the voice calls: with every call another ring of houses
         return CHURCH, climbed(b, CALLS, CALLED), 1
     if b < 64:
         return CHURCH, lerp(CALLED[-1], 14., ease(lin(b, 63.5, 63.75))) + 8. * E("voice", b), 1

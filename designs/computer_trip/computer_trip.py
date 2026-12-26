@@ -116,7 +116,7 @@ def s_struck(s, b0, b1):
                wlook=lambda b, i: dict(EQ=1., WX=SPOT[0], WZ=SPOT[2], WTH=2.2, WFAR=.34, WIN=8. * E("voice", b) + 1.5 * dying(b, clap, 14.), WBAND=2 + 560 * max(0., b - 56) ** 1.15, RISE=max(.002, 1.25 * lin(b, 56.03, 56.3))) | ring(b, H, SPOT, (.05, .75, .48), .8, 260., 4., 3.))
 
 
-# ==================================================================== 60-63.63: toms; then her name, called on every beat and higher every time: the houses grow, floor by floor, and the ball climbs them
+# ==================================================================== 60-63.63: toms; then the voice, on every beat and higher every time: the houses grow, floor by floor, and the ball climbs them
 CALLS = beats(61, 63.1) + [63.16, 63.28, 63.41]
 LANE = [(20.5, 7.9), (20.1, .9), (20.3, -5.9), (20.4, -12.7), (19.4, -20.1), (17.5, -26.8), (14.7, -33.4), (11.6, -39.7), (8.4, -46.), (6.5, -53.), (7.6, -59.6), (13.2, -66.6), (19.8, -72.8)]       # the middle of the old street, from the south to the north
 
@@ -218,7 +218,7 @@ def s_breath(s, b0, b1):
 
 # ==================================================================== 64-66: the drop. The same place, and the colours come out of the ring
 def chops(b, b0=64, b1=71):
-    """"I" and "wanna", twice a bar."""
+    """Two short words of the voice, twice a bar."""
     return dying(b, bars_of(b0, b1, 2, 5, 10, 13), 13.)
 
 

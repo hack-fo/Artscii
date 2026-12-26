@@ -1,6 +1,5 @@
 """BLVCK CROWZ - Last Christmas, three times: solo, rave and trip."""
 from .scenes import *         # noqa: F401,F403
-
 from .songs import ROLL
 
 

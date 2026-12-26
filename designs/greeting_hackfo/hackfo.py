@@ -41,7 +41,7 @@ def computer_hackfo(s):
     said = lambda b, i, **o: voice(s, b, i, **o)
     keysdown = lambda b, hits: 1.2 + 2.2 * math.exp(-since(b, hits)[1] * 9)
 
-    # ------------------------------------------------ 55: five ticks, and there is a computer. It says "I wanna"
+    # ------------------------------------------------ 55: five ticks, and there is a computer. It starts to speak
     ticks = at(55, 0, 2, 4, 6, 8)
     air(s, a, 56, lambda b: Eye(out(lerp(150., 118., smooth(lin(b, 55., 56.))), 16 * (1 - smooth(lin(b, 55, 55.9))), 6.), to=c + np.array([0, -10., 0]), fov=20.5 - 1.2 * math.exp(-since(b, ticks)[1] * 26), roll=.03 * math.sin(b * 5), k=0.), mood="wire", reflect=False, expo=2.1, kick=0.,
         look=lambda b, i: VOID, lines=lambda b, i: m.drawing([E_((b - t) / .085) if b >= t else 0. for t in ticks], fat=1.0, glow=3.4),
@@ -91,7 +91,7 @@ def computer_hackfo(s):
     air(s, 59.63, 61, close, mood="wire", expo=2.0, kick=0., look=lambda b, i: GRID | dict(WX=WHERE[0], WZ=WHERE[2], WBAND=5000., WI=(.08, .8, .58)), bend=lambda b: ring(b, toms, 14., at_=(WHERE[0], WHERE[2])),
         quads=lambda b, i: (hop(b).quads(**hero, keys=tuple(v * keysdown(b, toms) for v in (.06, 1.05, .78)), gain=1.5, dim=.1), said(b, i, power=1.25), .3, .8))
 
-    # ------------------------------------------------ 61: she calls her name into it, twelve times, and every time we fall one screen deeper
+    # ------------------------------------------------ 61: a voice calls into it, twelve times, and every time we fall one screen deeper
     calls = [61 + j / 4 for j in range(8)] + [63., 63.16, 63.28, 63.41]
     pose = lambda level: (118., .50 * (1 if level % 2 else -1), .34, .42 * (1 if level % 2 else -1))
     path_ = np.array([(.06, 1.05, .78), (.05, .98, 1.05), (.10, .72, 1.35), (.34, .46, 1.40), (.74, .34, 1.34), (1.30, .24, .78)])
