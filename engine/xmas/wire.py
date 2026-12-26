@@ -290,7 +290,7 @@ def raining(s, col=(.02, .62, .36), head=(.45, 1., .70), gain=.8, speed=22., den
 SPOT = np.array([37., 0., 77.])                                   # the water in front of the old houses: here the ball comes down
 
 
-# ==================================================================== 57.86-60: "no one in the WORLD": word by word we rise, and the streets close to a globe
+# ==================================================================== 57.86-60: word by word of the voice we rise, and the streets close to a globe
 def s_world(s, b0, b1):
     E = ears(s)
     say = [57.86, 58.03, 58.18, 58.30, 58.38, 58.50, 59.63, 59.72, 59.88, 59.97]

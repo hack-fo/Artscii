@@ -64,17 +64,17 @@ def computer_hackfo(s):
 
     def inside(b, i):
         tex = said(b, i)
-        if b >= 57.0:                                    # "computer": it shows what we see: itself
+        if b >= 57.0:                                    # the screen shows what we see: itself
             q = View("town", away(b), wire.but(**town(b, i)), quads=(m.quads(**face, led=1.), said(b, i), .3, 0.), reflect=False, bend=ring(b, chords, 12., at_=(WHERE[0], WHERE[2])))
             tex = D_screen(q)
         return m.quads(**hero, keys=tuple(v * keysdown(b, mine) for v in (.06, 1.05, .78)), gain=1.5, dim=.1), tex, .3, .8
     air(s, 56, 57.86, away, mood="wire", expo=2.0, kick=0., look=town, bend=lambda b: ring(b, chords, 13., at_=(WHERE[0], WHERE[2])), quads=inside, spec=lambda b, i: np.where(np.arange(32) % 3 == int(b * 16) % 3, .9, .1).astype(np.float32) * math.exp(-since(b, chords)[1] * 10))
 
-    # ------------------------------------------------ 57.86: "cause no one in the world": the streets close to a globe, a step on every word
+    # ------------------------------------------------ 57.86: the streets close to a globe, a step on every word of the voice
     from .wire import s_world
     s_world(s, 57.86, 59.63)
 
-    # ------------------------------------------------ 59.63: "it says my name"; 60: the toms throw it about
+    # ------------------------------------------------ 59.63: the name; 60: the toms throw it about
     toms = at(60, 3, 6, 8, 10, 11, 12, 14)
 
     def close(b):

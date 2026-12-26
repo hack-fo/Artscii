@@ -1,4 +1,4 @@
-"""One steady flight without a cut. From the lighthouse a light goes out over Tórshavn, which the machine draws in green, and where it has been everything is real. The lens only glides (fpv/way3.py lays its way);
+"""One steady flight without a cut. From the lighthouse a light goes out over Tórshavn, which the machine draws in green, and where it has been everything is real. The lens only glides (its way lies in flight_steady.npz);
 what dances is the town: on every blow the light goes a step further, the houses rise with the bass, and in the second drop the town closes over us like a book."""
 import math
 from pathlib import Path

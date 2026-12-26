@@ -1,6 +1,6 @@
 {
   "title": "JÓLABASS short 4: copper bars (on Fuck My Computer)",
   "films": [
-    {"name": "jolabass_short4_copper_v1", "about": "the town as a VGA picture, every word a window onto copper bars", "song": "computer", "pictures": 513, "code": "copper", "engine": "plain", "fade": [0.3, 1.2], "tail": 0.05}
+    {"name": "jolabass_short4_copper_v1", "about": "the town as a VGA picture, every word a window onto copper bars", "song": "computer", "pictures": 513, "code": "copper", "engine": "plain", "fade": [0.3, 1.25], "tail": 0.05}
   ]
 }

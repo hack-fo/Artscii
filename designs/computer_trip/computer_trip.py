@@ -498,7 +498,7 @@ def s_ringgates(s, b0, b1):
             bend=lambda b: SHUT, lead=.12, fov=52., lw=.030, roll=lambda b: .35 * math.sin((b - b0) * 2.2))
 
 
-# ==================================================================== 86-88: out of it: the streets close to a ball, further on every kick, as they did at "the world", but now in gold
+# ==================================================================== 86-88: out of it: the streets close to a ball, further on every kick, as they did at 57.86, but now in gold
 def globed(s, b, R, turn, tip, green=False, gain=1.6, wave=None, halo=.3, y=.49):
     """The ball of streets on an empty picture."""
     tex = streets(s, green)

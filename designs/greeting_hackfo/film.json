@@ -1,7 +1,7 @@
 {
   "title": "Happy new year from hack.fo",
   "films": [
-    {"name": "greeting_happy_new_year_from_hackfo", "about": "a computer draws itself, then a town, and writes a greeting", "song": "computer", "bars": [54.95, 89.1], "code": "hackfo:computer_hackfo", "look": "cyber", "version": "hackfo", "engine": "sheet", "tail": 0.9, "fade": [0.25, 1.45]},
-    {"name": "greeting_happy_new_year_from_hackfo_first_version", "about": "the first version", "older": true, "folder": "older/greeting_hackfo_first_version", "song": "computer", "bars": [54.95, 89.1], "code": "hackfo_first:computer_hackfo", "look": "cyber", "version": "hackfo", "engine": "plain"}
+    {"name": "greeting_happy_new_year_from_hackfo", "about": "a computer draws itself, then a town, and writes a greeting", "song": "computer", "bars": [54.95, 89.1], "code": "hackfo:computer_hackfo", "look": "cyber", "version": "hackfo", "engine": "sheet", "tail": 0.9, "fade": [0.25, 1.6]},
+    {"name": "greeting_happy_new_year_from_hackfo_first_version", "about": "the first version", "older": true, "folder": "older/greeting_hackfo_first_version", "song": "computer", "bars": [54.95, 89.1], "code": "hackfo_first:computer_hackfo", "look": "cyber", "version": "hackfo", "engine": "plain", "tail": 0.9}
   ]
 }

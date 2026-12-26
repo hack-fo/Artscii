@@ -2,6 +2,6 @@
   "title": "Happy 2027!",
   "films": [
     {"name": "greeting_happy_2027", "about": "cliffs that breathe, burst and melt; the ball becomes the 0 of the year", "song": "comedown", "bars": [31.0, 64.45], "code": "happy2027:comedown_happy2027", "look": "nordic", "version": "happy2027", "engine": "plain", "tail": 0.9, "fade": [0.35, 1.4]},
-    {"name": "greeting_happy_2027_second_version", "about": "the version before, with more fireworks and more scenes", "older": true, "folder": "older/greeting_happy_2027_second_version", "song": "comedown", "bars": [31.0, 64.45], "code": "happy2027_second:comedown_happy2027", "look": "nordic", "version": "happy2027", "engine": "plain"}
+    {"name": "greeting_happy_2027_second_version", "about": "the version before, with more fireworks and more scenes", "older": true, "folder": "older/greeting_happy_2027_second_version", "song": "comedown", "bars": [31.0, 64.45], "code": "happy2027_second:comedown_happy2027", "look": "nordic", "version": "happy2027", "engine": "plain", "tail": 0.9}
   ]
 }

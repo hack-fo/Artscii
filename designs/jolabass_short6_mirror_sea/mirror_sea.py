@@ -504,7 +504,7 @@ def ride(b, came, gone, long=.30, lag=.04, high=1., row=0., t=0., long0=None, sw
 
 # ---------------------------------------------------------------- the film
 WORDS = [("GET", 78.25, 78.75, 560, 1, "lr"), ("READY", 78.75, 79.25, 470, 0, "lr"), ("FOR", 79.25, 79.86, 560, 1, "r")]      # no blade under the F: it would read as an E
-SHOW = [  # who: lines (text, height, base line, blades, lag of the line), palette. Small ones come last and lie on top. Places measured by fit2.py: 78 dots under the date, 30 between two names
+SHOW = [  # who: lines (text, height, base line, blades, lag of the line), palette. Small ones come last and lie on top. Places as measured: 78 dots under the date, 30 between two names
     ([("BRYNJOLFUR", 320, 1000, "lr", 0.)], 1),
     ([("ANTHONY", 206, 861, "", 0.), ("CHARLES", 206, 1195, "lr", .014)], 0),
     ([("DAGMAR", 405, 1120, "lr", 0.)], 1),

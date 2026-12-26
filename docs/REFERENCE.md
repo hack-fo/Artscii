@@ -1115,7 +1115,7 @@ The songs: how fast each one is, and on which sixteenth its drums hit. Bars coun
 
 ### `ears`
 
-What the music really does at every moment. The songs were taken apart into voice, synths, bass and drums; this is what each of them does. e = ears(s) e.voice e.lead e.bass e.drums e.low e.mid e.high loudness 0..1 for every moment i of the score (low, mid, high: the drums' own bands) e("bass", b) the same at bar b, for flights and places that are functions of the bar e.tone("bass", b) the pitch at bar b as a MIDI number (0: none): voice, lead, bass e.glide("lead", b0, b1) -> f(b): the pitch between those bars from 0 (lowest) to 1 (highest), without gaps: for sirens e.hits("bass", b0, b1) the bars on which something starts: voice, lead, bass, low (kick), mid (clap), high e.sung the bars on which a syllable is sung, by hand, exact
+What the music really does at every moment. The songs were taken apart into voice, synths, bass and drums; this is what each of them does. e = ears(s) e.voice e.lead e.bass e.drums e.low e.mid e.high loudness 0..1 for every moment i of the score (low, mid, high: the drums' own bands) e("bass", b) the same at bar b, for flights and places that are functions of the bar e.tone("voice", b) the pitch at bar b as a MIDI number (0: none). Only the short stretches that a film uses are kept e.glide("lead", b0, b1) -> f(b): the pitch between those bars from 0 (lowest) to 1 (highest), without gaps: for sirens e.hits("bass", b0, b1) the bars on which something starts: voice, lead, bass, low (kick), mid (clap), high e.sung the bars on which a syllable is sung, by hand, exact
 
 - **class `Ears`** 
   - `__init__(self, s)`

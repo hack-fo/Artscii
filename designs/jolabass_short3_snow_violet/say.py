@@ -185,7 +185,7 @@ class Say:
         self.date = Piece([("26 DECEMBER", 150, 825, 1.1)], top=(180, 234, 255), bottom=(88, 136, 255), block=(44, 14, 130), wide=(150, 110, 255), cap=.10, seed=8, fit=900)
         self.place = Piece([("TóRSHAVN", 130, 1014)], top=(236, 180, 255), bottom=(150, 80, 255), block=(44, 14, 130), wide=(220, 235, 255), cap=.10, seed=9, fit=800)
         sign = dict(top=(150, 74, 255), bottom=(70, 32, 220), block=(30, 8, 96), wide=(150, 120, 255), cap=.08, tex=.42)
-        # one act, one block; its lines do not touch (measured, see fit3.py), and the X lies over the gap
+        # one act, one block; its lines do not touch (measured), and the X lies over the gap
         rows = [[("BRYNJOLFUR", 250, 950, 2.25)], [("ANTHONY", 210, 782, .84), ("CHARLES", 210, 1041, .72)], [("DAGMAR", 300, 951, 1.52)], [("JVNTOR", 210, 768, 0.74), ("TRYGVII", 210, 1041, 0.72), ("X", 92, 902, 1.)], [("SOLMUNDE", 210, 771, .96), ("BARA MARIN", 210, 1054, 1.11), ("X", 92, 910, 1.)]]
         self.names = [Piece(r, **sign, seed=11 + j, fit=(950, 950, 950, 830, 940)[j], weight=.92 if j == 0 else 1.) for j, r in enumerate(rows)]
         # ---- all of them together, at the end: every act has one row and one colour, the rows stand tight

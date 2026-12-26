@@ -104,7 +104,7 @@ class Clip:
         s, q = c.score, 60 // f["fps"]
         self.first, self.last = (s.frame(f["cut"][0]) // q, s.frame(f["cut"][1]) // q) if f["cut"] else (0, s.n // q)
         self.t0, self.t1 = ((s.f0 + q * k) / 60 for k in (self.first, self.last))
-        self.beat = 60 / s.bpm
+        self.beat = (s.frame(s.b0 + 1) - s.frame(s.b0)) / 240             # in whole moments of the world, as the delivered films have it
 
     def begin(self):
         self.c.last = None
