@@ -1,0 +1,99 @@
+<!-- dotnet publish                 the small build: no .NET library inside, only src/Mini.cs    (needs a linker: README)
+     dotnet publish -p:Full=true    the same source with the real .NET library, about ten times larger -->
+<Project>
+  <Import Project="Sdk.props" Sdk="Microsoft.NET.Sdk" />
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == '' and '$(OS)' == 'Windows_NT'">win-x64</RuntimeIdentifier>
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">linux-x64</RuntimeIdentifier>
+    <Windows>$(RuntimeIdentifier.StartsWith('win'))</Windows>
+    <Configuration Condition="'$(Configuration)' == ''">Release</Configuration>
+    <AssemblyName>artscii</AssemblyName>
+    <OutputType>Exe</OutputType>
+    <OutputType Condition="'$(Windows)' == 'true'">WinExe</OutputType>             <!-- no black console window -->
+    <DefineConstants Condition="'$(Windows)' == 'true'">$(DefineConstants);WINDOWS</DefineConstants>
+    <PublishDir Condition="'$(PublishDir)' == ''">out/</PublishDir>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <NoWarn>$(NoWarn);CS8981</NoWarn>                                              <!-- type names in small letters, as in vec.h -->
+    <DebugType>none</DebugType>
+    <Optimize>true</Optimize>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <GenerateTargetFrameworkAttribute>false</GenerateTargetFrameworkAttribute>
+    <ProduceReferenceAssembly>false</ProduceReferenceAssembly>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+
+    <PublishAot>true</PublishAot>
+    <IlcInstructionSet>x86-64-v3</IlcInstructionSet>                               <!-- AVX2, FMA -->
+    <IlcFoldIdenticalMethodBodies>true</IlcFoldIdenticalMethodBodies>
+    <CETCompat>false</CETCompat>
+  </PropertyGroup>
+
+  <!-- Every honest switch that makes the full build smaller. What each one brings: README, "Size". -->
+  <PropertyGroup Condition="'$(Full)' == 'true'">
+    <DefineConstants>$(DefineConstants);FULL</DefineConstants>
+    <OptimizationPreference Condition="'$(OptimizationPreference)' == ''">Size</OptimizationPreference>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <UseSystemResourceKeys>true</UseSystemResourceKeys>
+    <StackTraceSupport>false</StackTraceSupport>
+    <DebuggerSupport>false</DebuggerSupport>
+    <EventSourceSupport>false</EventSourceSupport>
+    <EnableUnsafeBinaryFormatterSerialization>false</EnableUnsafeBinaryFormatterSerialization>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(Full)' == 'true'">
+    <Compile Remove="src/Mini.cs" />
+  </ItemGroup>
+
+  <PropertyGroup Condition="'$(Full)' != 'true'">
+    <NoStdLib>true</NoStdLib>
+    <RuntimeMetadataVersion>v4.0.30319</RuntimeMetadataVersion>
+    <IlcSystemModule>artscii</IlcSystemModule>
+    <StackTraceSupport>false</StackTraceSupport>
+    <DebuggerSupport>false</DebuggerSupport>
+    <EntryPointSymbol>__managed__Main</EntryPointSymbol>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Remove="tools/**;out/**" />
+    <!-- call these directly instead of looking them up at run time -->
+    <DirectPInvoke Include="kernel32;user32;gdi32;ole32;dwmapi;d3d11;api-ms-win-core-synch-l1-2-0;libc;libX11;libXext" />
+    <LinkerArg Include="-l:libX11.so.6 -l:libXext.so.6" Condition="'$(Windows)' != 'true'" />
+    <LinkerArg Include="gdi32.lib dwmapi.lib d3d11.lib synchronization.lib" Condition="'$(Windows)' == 'true' and '$(OS)' == 'Windows_NT'" />
+  </ItemGroup>
+
+  <!-- A Windows program from Linux: Microsoft's compiler can do it, only its build script objects. lld-link links. -->
+  <PropertyGroup Condition="'$(Windows)' == 'true' and '$(OS)' != 'Windows_NT'">
+    <DisableUnsupportedError>true</DisableUnsupportedError>
+    <IlcUseEnvironmentalTools>true</IlcUseEnvironmentalTools>
+    <ImportLibs Condition="'$(ImportLibs)' == ''">/usr/x86_64-w64-mingw32/lib</ImportLibs>
+  </PropertyGroup>
+
+  <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" />
+
+  <PropertyGroup Condition="'$(Windows)' == 'true' and '$(OS)' != 'Windows_NT'">
+    <CppLinker>lld-link</CppLinker>
+  </PropertyGroup>
+
+  <!-- The small build: no reference to the .NET library for the C# compiler ... -->
+  <Target Name="NoLibrary" AfterTargets="FindReferenceAssembliesForReferences" Condition="'$(Full)' != 'true'">
+    <ItemGroup>
+      <ReferencePathWithRefAssemblies Remove="@(ReferencePathWithRefAssemblies)" />
+      <ReferencePath Remove="@(ReferencePath)" />
+      <Analyzer Remove="@(Analyzer)" />
+    </ItemGroup>
+  </Target>
+  <!-- ... and nothing for the linker but our own code and the names of the system's functions. -->
+  <Target Name="OnlyOurs" AfterTargets="SetupOSSpecificProps" Condition="'$(Full)' != 'true'">
+    <ItemGroup>
+      <NativeLibrary Remove="@(NativeLibrary)" />
+      <LinkerArg Remove="@(LinkerArg)" />
+      <LinkerArg Include="-l:libX11.so.6 -l:libXext.so.6 -Wl,--defsym=main=__managed__Main -Wl,--build-id=none -Wl,-z,norelro -Wl,-z,noseparate-code" Condition="'$(Windows)' != 'true'" />
+    </ItemGroup>
+    <ItemGroup Condition="'$(Windows)' == 'true'">
+      <SystemLibrary Include="kernel32;user32;gdi32;ole32;dwmapi;d3d11;synchronization" />
+      <LinkerArg Include="@(SystemLibrary->'%(Identity).lib')" Condition="'$(OS)' == 'Windows_NT'" />
+      <LinkerArg Include="@(SystemLibrary->'$(ImportLibs)/lib%(Identity).a')" Condition="'$(OS)' != 'Windows_NT'" />
+      <LinkerArg Include="/NOLOGO /MANIFEST:NO /NODEFAULTLIB /INCREMENTAL:NO /SUBSYSTEM:WINDOWS /ENTRY:$(EntryPointSymbol) /NOIMPLIB /OPT:REF /OPT:ICF /MERGE:.managedcode=.text /MERGE:hydrated=.bss /MERGE:.modules=.rdata /MERGE:.pdata=.rdata" />
+    </ItemGroup>
+  </Target>
+</Project>

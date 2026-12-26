@@ -1,0 +1,580 @@
+#if WINDOWS
+// Windows.cs - Windows 10 and 11: window, picture on the screen, threads, sound. Follows platform_win.c of the C version.
+//
+// Three threads besides the workers of Pool.cs: one owns the window (it must answer Windows at any time, also while
+// somebody drags the window), one draws, one feeds the sound card. They talk through a few plain numbers.
+using System.Runtime.InteropServices;
+using System.Threading;
+
+#pragma warning disable CS0649                                              // structs that Windows fills in
+
+static unsafe partial class Demo
+{
+    const string K = "kernel32", U = "user32", G = "gdi32", O = "ole32", SY = "api-ms-win-core-synch-l1-2-0";
+    static nint window;
+    static int sizing, dirty, full, new_screen;
+
+    // ---- memory, time, threads -----------------------------------------------------------------------------------
+    [DllImport(K)] static extern void* VirtualAlloc(void* at, nint bytes, uint kind, uint protect);
+    [DllImport(K)] static extern int VirtualFree(void* at, nint bytes, uint kind);
+    [DllImport(K)] static extern int QueryPerformanceCounter(long* t);
+    [DllImport(K)] static extern int QueryPerformanceFrequency(long* f);
+    [DllImport(K)] static extern nint CreateThread(void* security, nint stack, delegate* unmanaged<void*, uint> fn, void* arg, uint flags, uint* id);
+    [DllImport(K)] static extern nint GetCurrentThread();
+    [DllImport(K)] static extern int SetThreadPriority(nint thread, int priority);
+    [DllImport(K)] static extern int CloseHandle(nint h);
+    [DllImport(K)] static extern uint WaitForSingleObject(nint h, uint ms);
+    [DllImport(K)] static extern void GetSystemInfo(int* info);
+    [DllImport(K)] static extern int IsProcessorFeaturePresent(uint feature);
+    [DllImport(K)] static extern long GetEnabledXStateFeatures();
+    [DllImport(K)] static extern nint LoadLibraryExA(byte* name, nint zero, uint flags);
+    [DllImport(K)] static extern void* GetProcAddress(nint dll, byte* name);
+    [DllImport(K)] static extern void Sleep(uint ms);
+    [DllImport(K)] static extern void ExitProcess(uint code);
+    [DllImport(K)] static extern uint SetThreadExecutionState(uint flags);
+    [DllImport(SY)] static extern int WaitOnAddress(int* p, int* seen, nint size, uint ms);
+    [DllImport(SY)] static extern void WakeByAddressAll(int* p);
+
+    // Two pieces of address space, far larger than needed; Windows only gives memory for what is really taken.
+    const nint ROOM = 0x3fff0000;             // nearly a gigabyte
+    static byte* part0, part1;
+    static nint used0, used1;
+    static int part;
+
+    static void* mem(nint bytes)
+    {
+        if (part0 == null)
+        {
+            part0 = (byte*)VirtualAlloc(null, ROOM * 2, 0x2000, 4);
+            part1 = part0 + ROOM;
+        }
+        byte* p = part == 0 ? part0 + used0 : part1 + used1;
+        bytes = (bytes + 63) & ~63;
+        if (part == 0) used0 += bytes; else used1 += bytes;
+        if (VirtualAlloc(p, bytes, 0x1000, 4) == null) { say(Text("Not enough memory."u8)); ExitProcess(1); }
+        return p;
+    }
+    static void mem_part(int p)
+    {
+        part = p;
+        if (p == 1 && used1 != 0) { VirtualFree(part1, used1, 0x4000); used1 = 0; }
+    }
+
+    static double tick;
+    static double now()
+    {
+        long t;
+        if (tick == 0) { QueryPerformanceFrequency(&t); tick = 1.0 / t; }
+        QueryPerformanceCounter(&t);
+        return t * tick;
+    }
+    static int cores() { int* s = stackalloc int[12]; GetSystemInfo(s); return s[8]; }
+
+    static void sys_thread(delegate* unmanaged<void*, uint> fn, void* arg) => CloseHandle(CreateThread(null, 0, fn, arg, 0, null));
+    static void sys_sleep_on(ref int p, int seen) { fixed (int* q = &p) WaitOnAddress(q, &seen, 4, 0xffffffff); }
+    static void sys_wake(ref int p) { fixed (int* q = &p) WakeByAddressAll(q); }
+
+    // Numbers near zero count as zero, they are slow otherwise. C# has no word for that switch, the C library of Windows has.
+    static void fast_floats()
+    {
+        var set = (delegate* unmanaged<uint, uint, uint>)GetProcAddress(LoadLibraryExA(Text("ucrtbase.dll"u8), 0, 0x800), Text("_controlfp"u8));
+        if (set != null) set(0x01000000, 0x03000000);
+    }
+
+    // ---- text and files ------------------------------------------------------------------------------------------
+    [DllImport(K)] static extern nint GetStdHandle(int which);
+    [DllImport(K)] static extern int AttachConsole(int process);
+    [DllImport(K)] static extern nint CreateFileW(char* path, uint access, uint share, void* security, uint how, uint flags, nint template);
+    [DllImport(K)] static extern int WriteFile(nint f, void* data, uint bytes, uint* done, void* overlapped);
+    [DllImport(K)] static extern char* GetCommandLineW();
+    [DllImport(K)] static extern int MultiByteToWideChar(uint page, uint flags, byte* s, int n, char* to, int room);
+    [DllImport(K)] static extern int WideCharToMultiByte(uint page, uint flags, char* s, int n, byte* to, int room, byte* unknown, int* used);
+    [DllImport(U)] static extern int MessageBoxA(nint owner, byte* text, byte* title, uint kind);
+
+    static void say(byte* s)
+    {
+        uint n = 0;
+        while (s[n] != 0) n++;
+        nint f = GetStdHandle(-11);                                         // sent to a file or another program
+        if (f == 0 && AttachConsole(-1) != 0)                               // typed into a console window
+        {
+            char* con = stackalloc char[8];
+            MultiByteToWideChar(65001, 0, Text("CONOUT$"u8), -1, con, 8);
+            f = CreateFileW(con, 0xC0000000, 3, null, 3, 0, 0);
+        }
+        if (f == 0 || f == -1 || WriteFile(f, s, n, &n, null) == 0) MessageBoxA(window, s, Text("artscii"u8), 0);   // started with a double click
+    }
+
+    static int file_save(byte* path, void* data, nint bytes)
+    {
+        uint n = 0;
+        char* wide = (char*)mem(4096);
+        MultiByteToWideChar(65001, 0, path, -1, wide, 2048);
+        nint f = CreateFileW(wide, 0x40000000, 0, null, 2, 0, 0);
+        bool ok = f != -1 && WriteFile(f, data, (uint)bytes, &n, null) != 0 && n == (uint)bytes;
+        CloseHandle(f);
+        if (!ok) say(Text("Could not write the file.\n"u8));
+        return ok ? 0 : 1;
+    }
+
+    // ---- COM: an object is a pointer to a table of functions, a method is its number in that table ----------------
+    static void** table(void* o) => *(void***)o;
+    static void drop(ref void* o) { if (o != null) ((delegate* unmanaged<void*, uint>)table(o)[2])(o); o = null; }
+    static bool ask(void* o, int method, int kind, out void* p)             // methods like QueryInterface(iid, &p)
+    {
+        void* q = null;
+        int r = ((delegate* unmanaged<void*, byte*, void**, int>)table(o)[method])(o, Text(iids) + kind * 16, &q);
+        p = q;
+        return r >= 0;
+    }
+    static int call(void* o, int method) => ((delegate* unmanaged<void*, int>)table(o)[method])(o);
+    static int call(void* o, int method, void* a) => ((delegate* unmanaged<void*, void*, int>)table(o)[method])(o, a);
+    static int call(void* o, int method, void* a, void* b) => ((delegate* unmanaged<void*, void*, void*, int>)table(o)[method])(o, a, b);
+    static int call(void* o, int method, uint a, uint b) => ((delegate* unmanaged<void*, uint, uint, int>)table(o)[method])(o, a, b);
+
+    const int MMDeviceEnumerator = 0, IMMDeviceEnumerator = 1, IAudioClient = 2, IAudioRenderClient = 3, IAudioClock = 4, IAudioStreamVolume = 5,
+        IDXGIDevice = 6, IDXGIFactory2 = 7, IDXGISwapChain2 = 8, ID3D11Texture2D = 9;
+    static System.ReadOnlySpan<byte> iids => [
+        0x95, 0x03, 0xde, 0xbc, 0x2f, 0xe5, 0x7c, 0x46, 0x8e, 0x3d, 0xc4, 0x57, 0x92, 0x91, 0x69, 0x2e,
+        0xd2, 0x64, 0x56, 0xa9, 0x14, 0x96, 0x35, 0x4f, 0xa7, 0x46, 0xde, 0x8d, 0xb6, 0x36, 0x17, 0xe6,
+        0x4c, 0xad, 0xb9, 0x1c, 0xfa, 0xdb, 0x32, 0x4c, 0xb1, 0x78, 0xc2, 0xf5, 0x68, 0xa7, 0x03, 0xb2,
+        0xfc, 0xac, 0x94, 0xf2, 0x46, 0x31, 0x83, 0x44, 0xa7, 0xbf, 0xad, 0xdc, 0xa7, 0xc2, 0x60, 0xe2,
+        0x4f, 0x31, 0x63, 0xcd, 0xba, 0x3f, 0x1b, 0x4a, 0x81, 0x2c, 0xef, 0x96, 0x35, 0x87, 0x28, 0xe7,
+        0x87, 0x48, 0x01, 0x93, 0x2d, 0x24, 0x68, 0x40, 0x8a, 0x15, 0xcf, 0x5e, 0x93, 0xb9, 0x0f, 0xe3,
+        0xfa, 0x77, 0xec, 0x54, 0x77, 0x13, 0xe6, 0x44, 0x8c, 0x32, 0x88, 0xfd, 0x5f, 0x44, 0xc8, 0x4c,
+        0x1c, 0x3a, 0xc8, 0x50, 0x72, 0xe0, 0x48, 0x4c, 0x87, 0xb0, 0x36, 0x30, 0xfa, 0x36, 0xa6, 0xd0,
+        0xc4, 0x2a, 0xbe, 0xa8, 0x9f, 0x19, 0x46, 0x49, 0xb3, 0x31, 0x79, 0x59, 0x9f, 0xb9, 0x8d, 0xe7,
+        0xf2, 0xaa, 0x15, 0x6f, 0x08, 0xd2, 0x89, 0x4e, 0x9a, 0xb4, 0x48, 0x95, 0x35, 0xd3, 0x4f, 0x9c];
+
+    // ---- sound ---------------------------------------------------------------------------------------------------
+    // WASAPI, shared with all other programs. The buffer of the sound card itself holds half a second, so there is no
+    // need for one of our own, and a hiccup of the machine is not heard. Windows converts to the rate of the card.
+    [DllImport(O)] static extern int CoInitializeEx(void* zero, uint how);
+    [DllImport(O)] static extern int CoCreateInstance(byte* kind, void* outer, uint where, byte* iid, void** o);
+    [DllImport(O)] static extern void CoTaskMemFree(void* p);
+    static void* devices, card, writer, heard, volume;
+    static char* card_id;
+    static uint card_frames;
+    static int silent;
+
+    struct WaveFormat { public ushort kind, channels; public int rate, bytes; public ushort block, bits, extra; }
+
+    static void* usual_card()
+    {
+        void* d = null;
+        ((delegate* unmanaged<void*, int, int, void**, int>)table(devices)[4])(devices, 0, 1, &d);      // GetDefaultAudioEndpoint
+        return d;
+    }
+
+    static void sound_close() { drop(ref writer); drop(ref heard); drop(ref volume); drop(ref card); CoTaskMemFree(card_id); card_id = null; }
+
+    static bool sound_open()
+    {
+        if (want_mute != 0) return false;
+        if (devices == null) { void* o = null; CoCreateInstance(Text(iids), null, 23, Text(iids) + 16, &o); devices = o; }
+        void* d = devices != null ? usual_card() : null;
+        if (d == null) return false;
+        char* id; void* c = null;
+        call(d, 5, &id);                                                    // GetId
+        card_id = id;
+        ((delegate* unmanaged<void*, byte*, uint, void*, void**, int>)table(d)[3])(d, Text(iids) + IAudioClient * 16, 23, null, &c);    // Activate
+        card = c;
+        drop(ref d);
+        WaveFormat f;
+        f.kind = 3; f.channels = 2; f.rate = song_rate; f.bytes = song_rate * 8; f.block = 8; f.bits = 32; f.extra = 0;     // floats
+        uint n;
+        // shared; convert the rate, and well; half a second
+        if (card != null && ((delegate* unmanaged<void*, uint, uint, long, long, WaveFormat*, void*, int>)table(card)[3])(card, 0, 0x88000000, 5000000, 0, &f, null) >= 0
+            && call(card, 4, &n) >= 0 && ask(card, 14, IAudioRenderClient, out writer) && ask(card, 14, IAudioClock, out heard) && ask(card, 14, IAudioStreamVolume, out volume))
+        {
+            card_frames = n;
+            return true;
+        }
+        sound_close();
+        return false;
+    }
+
+    static void loud(float from, float to)                                  // no clicks: down or up within 60 milliseconds
+    {
+        float* both = stackalloc float[2];
+        for (int i = 1; i <= 4; i++)
+        {
+            both[0] = both[1] = from + (to - from) * i / 4;
+            ((delegate* unmanaged<void*, uint, float*, int>)table(volume)[6])(volume, 2, both);
+            Sleep(15);
+        }
+    }
+
+    // Plays until something is wrong with the card: it was pulled out, another one became the usual one.
+    static void play()
+    {
+        int seen = Volatile.Read(ref sound_order) - 1;
+        bool playing = false;
+        long first = 0, written = 0;
+        double look = now() + 1;
+        ulong unit = 1, at, when;
+        call(heard, 3, &unit);
+        while (Volatile.Read(ref quit) == 0)
+        {
+            if (seen != Volatile.Read(ref sound_order))
+            {
+                if (playing) loud(1, 0);
+                call(card, 11);                                             // Stop
+                call(card, 12);                                             // Reset: its clock is at 0 again
+                seen = Volatile.Read(ref sound_order);
+                double t = clock_at(now());
+                first = (long)(t * song_rate);
+                written = 0;
+                playing = false;
+                if (Volatile.Read(ref paused) != 0) { clock_set(t, 0); continue; }
+            }
+            if (Volatile.Read(ref paused) != 0) { Sleep(10); continue; }
+            uint waiting;
+            if (call(card, 6, &waiting) < 0) return;                        // GetCurrentPadding
+            for (int i = 0; i < 10 && card_frames - waiting >= 480; i++, waiting += 480, written += 480)
+            {
+                float* p;
+                if (((delegate* unmanaged<void*, uint, float**, int>)table(writer)[3])(writer, 480, &p) < 0) return;
+                music_render(p, first + written, 480);
+                call(writer, 4, 480, 0);
+            }
+            if (!playing)
+            {
+                double t = clock_at(now());
+                call(card, 10);                                             // Start
+                clock_set(t, 1);
+                loud(0, 1);
+                playing = true;
+            }
+            if (call(heard, 4, &at, &when) >= 0 && at != 0) clock_heard((double)first / song_rate + (double)at / unit, when * 1e-7);
+            if (now() > look)
+            {
+                char* id = null, a, b = card_id;
+                void* d = usual_card();
+                if (d != null) call(d, 5, &id);
+                drop(ref d);
+                a = id;
+                if (a != null) while (*a != 0 && *a == *b) { a++; b++; }
+                bool other = a != null && *a != *b;
+                CoTaskMemFree(id);
+                if (other) return;
+                look = now() + 1;
+            }
+            Sleep(10);
+        }
+        if (playing) loud(1, 0);
+    }
+
+    [UnmanagedCallersOnly]
+    static uint sound(void* _)
+    {
+        CoInitializeEx(null, 0);
+        SetThreadPriority(GetCurrentThread(), 2);
+        while (Volatile.Read(ref quit) == 0)
+        {
+            if (sound_open()) { play(); sound_close(); continue; }
+            // no sound card: the clock runs without one; look again every two seconds
+            for (int i = 0, seen = sound_order - 1; i < 200 && Volatile.Read(ref quit) == 0; i++)
+            {
+                if (seen != Volatile.Read(ref sound_order)) { seen = sound_order; clock_set(clock_at(now()), paused ^ 1); }
+                Sleep(10);
+            }
+        }
+        silent = 1;
+        return 0;
+    }
+
+    // ---- picture on the screen -----------------------------------------------------------------------------------
+    // The processor writes straight into a texture that the driver hands out, the graphics card copies it into the next
+    // picture of the swap chain, and the screen shows that at its next refresh. That is one copy, done by the card
+    // itself, no tearing, and an even beat at 60, 120 or 144 Hz. In full screen Windows then shows our picture directly.
+    // (SetDIBitsToDevice, the plain old way, copies twice with the processor and waits for the desktop instead of the
+    // screen. It stays as the way out if there is no Direct3D at all, and for comparison with --gdi.)
+    [DllImport("d3d11")] static extern int D3D11CreateDevice(void* adapter, int kind, nint software, uint flags, void* levels, uint n, uint sdk, void** device, void* level, void** context);
+    [DllImport("dwmapi")] static extern int DwmFlush();
+    [DllImport(G)] static extern int SetDIBitsToDevice(nint dc, int x, int y, int w, int h, int sx, int sy, int first, int lines, void* dots, void* info, uint use);
+    [DllImport(G)] static extern int StretchDIBits(nint dc, int x, int y, int w, int h, int sx, int sy, int sw, int sh, void* dots, void* info, uint use, uint how);
+    static void* device, context, chain, texture;
+    static nint ready;
+    static uint* plain;                                                     // the picture when Windows has to copy it
+    const int AHEAD = 2, WAITABLE = 64;
+
+    struct SwapChain { public int w, h, format, stereo, samples, quality, usage, buffers, scaling, effect, alpha, flags; }
+    struct Texture { public int w, h, mips, slices, format, samples, quality, usage, bind, cpu, misc; }
+    struct Mapped { public void* data; public int pitch, depth; }
+
+    static void screen_close()
+    {
+        drop(ref texture);
+        if (ready != 0) CloseHandle(ready);
+        ready = 0;
+        drop(ref chain); drop(ref context); drop(ref device);
+    }
+
+    static bool screen_open(int w, int h)
+    {
+        void* o = null, c = null;
+        for (int kind = 1; kind <= 5 && o == null; kind += 4) D3D11CreateDevice(null, kind, 0, 0, null, 0, 7, &o, null, &c);     // the card, or Windows itself
+        device = o; context = c;
+        if (o == null) return false;
+        SwapChain s = default;
+        s.w = w; s.h = h; s.format = 87; s.samples = 1; s.usage = 0x20; s.buffers = AHEAD + 1; s.effect = 4; s.alpha = 3; s.flags = WAITABLE;
+        if (ask(device, 0, IDXGIDevice, out void* d))
+        {
+            void* a = null;
+            if (call(d, 7, &a) >= 0 && ask(a, 6, IDXGIFactory2, out void* f))
+            {
+                if (((delegate* unmanaged<void*, void*, nint, SwapChain*, void*, void*, void**, int>)table(f)[15])(f, o, window, &s, null, null, &c) >= 0)
+                {
+                    chain = c;
+                    ((delegate* unmanaged<void*, nint, uint, int>)table(f)[8])(f, window, 3);           // Alt+Enter is ours
+                    if (ask(chain, 0, IDXGISwapChain2, out void* two))      // wine has no such thing
+                    {
+                        ((delegate* unmanaged<void*, uint, int>)table(two)[31])(two, AHEAD);            // one picture in reserve for a slow moment
+                        ready = ((delegate* unmanaged<void*, nint>)table(two)[33])(two);
+                        drop(ref two);
+                    }
+                }
+                drop(ref f);
+            }
+            drop(ref a); drop(ref d);
+        }
+        if (chain == null) screen_close();
+        return chain != null;
+    }
+
+    static bool screen_size(int w, int h)
+    {
+        if (device == null) { part = 1; plain = (uint*)mem((nint)w * h * 4); part = 0; return true; }
+        drop(ref texture);
+        if (((delegate* unmanaged<void*, uint, int, int, int, uint, int>)table(chain)[13])(chain, 0, w, h, 0, WAITABLE) < 0) return false;
+        Texture t = default;
+        t.w = w; t.h = h; t.mips = t.slices = 1; t.format = 87; t.samples = 1; t.usage = 2; t.bind = 8; t.cpu = 0x10000;    // written anew every time
+        void* o = null;
+        int r = ((delegate* unmanaged<void*, Texture*, void*, void**, int>)table(device)[5])(device, &t, null, &o);
+        texture = o;
+        return r >= 0;
+    }
+
+    // Draws the picture for second t and hands it over; false = the graphics card is gone (new driver, laptop switched cards).
+    static bool screen_show(double t, int w, int h, int every)
+    {
+        if (device == null)
+        {
+            int* info = stackalloc int[11] { 40, w, -h, 1 | 32 << 16, 0, 0, 0, 0, 0, 0, 0 }, r = stackalloc int[4];
+            show_draw(t, plain, w);
+            nint dc = GetDC(window);
+            GetClientRect(window, r);
+            if (r[2] == w && r[3] == h) SetDIBitsToDevice(dc, 0, 0, w, h, 0, 0, 0, h, plain, info, 0);
+            else StretchDIBits(dc, 0, 0, r[2], r[3], 0, 0, w, h, plain, info, 0, 0xCC0020);
+            ReleaseDC(window, dc);
+            while (every-- != 0) DwmFlush();
+            return true;
+        }
+        Mapped m;
+        if (((delegate* unmanaged<void*, void*, uint, int, uint, Mapped*, int>)table(context)[14])(context, texture, 0, 4, 0, &m) < 0) return false;
+        show_draw(t, (uint*)m.data, m.pitch / 4);
+        ((delegate* unmanaged<void*, void*, uint, void>)table(context)[15])(context, texture, 0);
+        void* next = null;
+        if (((delegate* unmanaged<void*, uint, byte*, void**, int>)table(chain)[9])(chain, 0, Text(iids) + ID3D11Texture2D * 16, &next) < 0) return false;
+        ((delegate* unmanaged<void*, void*, void*, void>)table(context)[47])(context, next, texture);
+        drop(ref next);
+        int shown = call(chain, 8, (uint)every, 0);
+        if (shown == 0x087a0001) Sleep(20);                                 // nobody can see it
+        return shown >= 0;
+    }
+
+    static double refresh()                                                 // seconds between two pictures of this screen
+    {
+        int* m = stackalloc int[26], d = stackalloc int[39];
+        for (int i = 0; i < 39; i++) d[i] = 0;
+        m[0] = 104;                                                         // MONITORINFOEXA: the name of the screen at 40
+        ((short*)d)[18] = 156;                                              // DEVMODEA: its own size, the picture rate at 120
+        GetMonitorInfoA(MonitorFromWindow(window, 2), m);
+        EnumDisplaySettingsA((byte*)(m + 10), -1, d);
+        return 1.0 / (d[30] > 20 ? d[30] : 60);
+    }
+
+    [UnmanagedCallersOnly]
+    static uint draw_thread(void* _)
+    {
+        int w = 0, h = 0, failed = want_gdi != 0 ? 9 : 0;
+        double period = 1 / 60.0, last = 0;
+        nint screen = 0;
+        int* r = stackalloc int[4];
+        fast_floats();
+        sys_thread(&sound, null);
+        while (Volatile.Read(ref quit) == 0)
+        {
+            nint s = MonitorFromWindow(window, 2);
+            GetClientRect(window, r);
+            if (IsIconic(window) != 0 || r[2] < 32 || r[3] < 32 || (Volatile.Read(ref paused) != 0 && dirty == 0)) { Sleep(20); continue; }
+            dirty = 0;
+            if (s != screen || new_screen != 0) { screen = s; new_screen = 0; period = refresh(); }
+            if (device == null && failed < 5) { w = 0; if (!screen_open(r[2], r[3])) { failed++; continue; } }
+            if ((r[2] != w || r[3] != h) && (Volatile.Read(ref sizing) == 0 || w == 0))     // while somebody pulls at the edge the old size is stretched
+            {
+                show_size(w = r[2], h = r[3]);
+                if (!screen_size(w, h)) { screen_close(); failed++; continue; }
+            }
+            if (ready != 0) WaitForSingleObject(ready, 200);                // until the screen can take another picture
+            while (now() - last < period * .4) Sleep(1);                    // a screen that is asleep never makes us wait
+            last = now();
+            int each = show_every(period);
+            double t = clock_at(show_pace(last, period * each) + period * each * (device != null ? AHEAD : 1));
+            if (!screen_show(t, w, h, each)) { screen_close(); failed++; } else if (device != null) failed = 0;
+        }
+        for (int i = 0; i < 40 && Volatile.Read(ref silent) == 0; i++) Sleep(10);           // the sound fades out
+        screen_close();
+        PostMessageA(window, WM_APP, 0, 0);
+        return 0;
+    }
+
+    // ---- window --------------------------------------------------------------------------------------------------
+    [DllImport(U)] static extern nint GetDC(nint w);
+    [DllImport(U)] static extern int ReleaseDC(nint w, nint dc);
+    [DllImport(U)] static extern int GetClientRect(nint w, int* r);
+    [DllImport(U)] static extern int IsIconic(nint w);
+    [DllImport(U)] static extern nint MonitorFromWindow(nint w, uint how);
+    [DllImport(U)] static extern int GetMonitorInfoA(nint m, int* info);
+    [DllImport(U)] static extern int EnumDisplaySettingsA(byte* screen, int mode, int* d);
+    [DllImport(U)] static extern int PostMessageA(nint w, uint msg, nint a, nint b);
+    [DllImport(U)] static extern nint DefWindowProcA(nint w, uint msg, nint a, nint b);
+    [DllImport(U)] static extern int GetWindowPlacement(nint w, int* p);
+    [DllImport(U)] static extern int SetWindowPlacement(nint w, int* p);
+    [DllImport(U)] static extern nint SetWindowLongPtrA(nint w, int index, nint v);
+    [DllImport(U)] static extern int SetWindowPos(nint w, nint after, int x, int y, int cx, int cy, uint flags);
+    [DllImport(U)] static extern nint SetCursor(nint c);
+    [DllImport(U)] static extern nint LoadCursorA(nint module, nint name);
+    [DllImport(U)] static extern nint SetTimer(nint w, nint id, uint ms, void* fn);
+    [DllImport(U)] static extern int SetProcessDpiAwarenessContext(nint how);
+    [DllImport(U)] static extern ushort RegisterClassA(WindowClass* c);
+    [DllImport(U)] static extern int GetCursorPos(int* p);
+    [DllImport(U)] static extern nint CreateWindowExA(uint ex, byte* kind, byte* title, uint style, int x, int y, int w, int h, nint parent, nint menu, nint module, void* arg);
+    [DllImport(U)] static extern int ShowWindow(nint w, int how);
+    [DllImport(U)] static extern int SetForegroundWindow(nint w);
+    [DllImport(U)] static extern int GetMessageA(nint* m, nint w, uint from, uint to);
+    [DllImport(U)] static extern nint DispatchMessageA(nint* m);
+    const int WM_CLOSE = 0x10, WM_APP = 0x8000;
+
+    struct WindowClass { public uint style; public delegate* unmanaged<nint, uint, nint, nint, nint> proc; public int extra, extra2; public nint module, icon, cursor, brush; public byte* menu, name; }
+
+    static int* before;                                                     // WINDOWPLACEMENT, 44 bytes: where the window was
+    static void full_screen(int on)
+    {
+        int* m = stackalloc int[10];
+        m[0] = 40;                                                          // MONITORINFO: size, the whole screen
+        GetMonitorInfoA(MonitorFromWindow(window, 2), m);
+        bool have = before != null;
+        if (on != 0 && full == 0 && have) GetWindowPlacement(window, before);
+        full = on;
+        SetWindowLongPtrA(window, -16, (nint)(on != 0 ? 0x90000000 : 0x10CF0000));                  // popup or overlapped, visible
+        if (on != 0) SetWindowPos(window, 0, m[1], m[2], m[3] - m[1], m[4] - m[2], 0x20);
+        else if (have) { SetWindowPlacement(window, before); SetWindowPos(window, 0, 0, 0, 0, 0, 0x27); }
+        else                                                                // the first time: 9 to 16, like a phone
+        {
+            int h = (m[4] - m[2]) * 5 / 6, w = h * 9 / 16;
+            SetWindowPos(window, 0, (m[1] + m[3] - w) / 2, (m[2] + m[4] - h) / 2, w, h, 0x20);
+            before = (int*)mem(44);
+            before[0] = 44;
+        }
+    }
+
+    [UnmanagedCallersOnly]
+    static nint on_message(nint w, uint msg, nint key, nint more)
+    {
+        dirty = 1;
+        switch (msg)
+        {
+            case 0x100:                                                     // key down
+                if ((more >> 30 & 1) != 0) return 0;                        // it is only being held
+                if (key == 27) PostMessageA(w, WM_CLOSE, 0, 0);
+                else if (key == 'W') full_screen(full ^ 1);
+                else if (key == 'F' || key == ' ') show_key((int)key);
+                else if (key == 0x25 || key == 0x27) show_key(key == 0x25 ? '<' : '>');
+                return 0;
+            case 0x104:                                                     // with Alt: Alt+Enter
+                if (key == 13) { if ((more >> 30 & 1) == 0) full_screen(full ^ 1); return 0; }
+                break;
+            case 0x106: return 0;                                           // otherwise Alt+Enter beeps
+            case 0x20:                                                      // which mouse pointer?
+                if (full != 0 && (more & 0xffff) == 1) { SetCursor(0); return 1; }
+                break;
+            case 0x14: return 1;                                            // erase the background: not needed
+            case 0x231: sizing = 1; break;                                  // somebody pulls at the window
+            case 0x232: sizing = 0; break;
+            case 0x7e: new_screen = 1; if (full != 0) full_screen(1); break;
+            case 0x2e0:                                                     // moved to a screen with another scale
+                if (full == 0) { int* r = (int*)more; SetWindowPos(w, 0, r[0], r[1], r[2] - r[0], r[3] - r[1], 0x14); }
+                return 0;
+            case WM_CLOSE:                                                  // the drawing thread says when it is done
+                Volatile.Write(ref quit, 1);
+                SetTimer(w, 1, 2000, null);                                 // should it hang: end all the same
+                return 0;
+            case WM_APP: case 0x113: ExitProcess(0); break;
+        }
+        return DefWindowProcA(w, msg, key, more);
+    }
+
+    static void show_window()
+    {
+        int* p = stackalloc int[2];
+        nint* m = stackalloc nint[6];
+        dirty = new_screen = 1;
+        SetProcessDpiAwarenessContext(-4);
+        WindowClass c = default;
+        c.proc = &on_message; c.cursor = LoadCursorA(0, 32512); c.name = Text("artscii"u8);
+        RegisterClassA(&c);
+        GetCursorPos(p);                                                    // the screen with the mouse is the one people look at
+        window = CreateWindowExA(0, c.name, c.name, 0x80000000, p[0], p[1], 1, 1, 0, 0, 0, null);
+        if (window == 0) ExitProcess(1);
+        full_screen(want_window ^ 1);
+        ShowWindow(window, 5);
+        SetForegroundWindow(window);
+        SetThreadExecutionState(0x80000002);                                // the screen stays on
+        sys_thread(&draw_thread, null);
+        while (GetMessageA(m, 0, 0, 0) > 0) DispatchMessageA(m);
+        ExitProcess(0);
+    }
+
+    // ---- start ---------------------------------------------------------------------------------------------------
+    static bool good_processor()
+    {
+        if (IsProcessorFeaturePresent(40) != 0) return true;                // says it has AVX2
+        // Windows 10 before 2020 does not know the question. If it knows "AVX" (39) but not this, the answer is no.
+        return IsProcessorFeaturePresent(39) == 0 && (GetEnabledXStateFeatures() & 4) != 0;
+    }
+
+    static int Main()
+    {
+        if (!good_processor())
+        {
+            MessageBoxA(0, Text("This demo draws everything with the processor and needs one with AVX2 and FMA:\nIntel since 2013 (4th generation Core), AMD since 2017 (Ryzen).\n\nThe one in this computer does not have them."u8), Text("artscii"u8), 0x40);
+            ExitProcess(1);
+        }
+        // the command line in pieces: at spaces, but not between quotation marks
+        char* w = GetCommandLineW();
+        byte* text = (byte*)mem(0x20000), p = text;
+        byte** argv = (byte**)mem(1024 * 8);
+        int argc = 0;
+        WideCharToMultiByte(65001, 0, w, -1, text, 0x1ffff, null, null);
+        while (argc < 1000)
+        {
+            while (*p == ' ' || *p == '\t') p++;
+            if (*p == 0) break;
+            byte* to = p;
+            argv[argc++] = p;
+            for (bool quoted = false; *p != 0 && (quoted || (*p != ' ' && *p != '\t')); p++)
+                if (*p == '"') quoted = !quoted; else *to++ = *p;
+            bool end = *p == 0;
+            *to = 0;
+            if (end) break;
+            p++;
+        }
+        int code = app_main(argc, argv);
+        if (code >= 0) ExitProcess((uint)code);
+        show_window();
+        return 0;
+    }
+}
+#endif
