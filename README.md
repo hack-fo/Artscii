@@ -52,7 +52,7 @@ Own song, FLAC, MP3 or WAV:
 build/artscii song.flac
 ```
 
-The show starts eight bars before the strongest drop of the song. Beat and bars are found for music with a steady 120 to 180 beats a minute.
+The show starts eight bars before the first strong drop of the song. Beat and bars are found for music with a steady 120 to 180 beats a minute.
 
 | Switch | |
 |---|---|

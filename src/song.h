@@ -7,27 +7,15 @@
 //
 // The rate is the one of the file (44100, 48000, ...): the sound card is opened with it, nothing is resampled here.
 // While song_analyse() works, music_render() and music_at() are still being called for the old music by other
-// threads, so the switch comes in one step at the very end.
+// threads, so switch over in one step at the very end.
 #ifndef SONG_H
 #define SONG_H
 #include "demo.h"
-#include "listen.h"
 void song_analyse(const float *stereo, long frames, int rate);
 
 // The song does not begin at its first second but at a good place: eight bars before its strongest drop. That is
 // second 0 and bar 0 of music_at(); after the end it goes on with the beginning of the file, up to the good place.
 // So the show may start at 0 as always. Bars and beats are those of the song, scenes of 8 or 16 bars fit its phrases.
-// Where bars or drops are not sure it begins at its first second. One bar of the show always has four beats: in 3/4
-// the beats are right and the bar lines run across those of the song.
-
-// Not wait at all: song_start() plays the song from its first second, at once, while loudness and attacks alone move the
-// picture. When song_analyse() for the same samples is done, its bars and beats take over within a second or two.
-void song_start(const float *stereo, long frames, int rate);
-
-// What listen() found: bars, parts, drops, how sure it is. 0 = the built-in music, or not known yet.
-const Heard *song_heard(void);
-extern float song_ms;                           // milliseconds listen() took
-double song_bar_of(double second);              // second of the file -> bar of the show, as music_at() counts
 
 // ---- between music.c and song.c -------------------------------------------------------------------------------
 typedef struct Song Song;

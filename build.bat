@@ -40,7 +40,6 @@ for %%f in (src\*.c) do (
     set "SPEED=!FAST! !LTO! !EXTRA!"
     if "!NAME:~0,5!"=="music" set "SPEED=-Os -ffp-contract=off !LTO!"
     if "!NAME:~0,4!"=="song" set "SPEED=-Os -ffp-contract=off !LTO!"
-    if "!NAME!"=="listen" set "SPEED=-Os -ffp-contract=off -mavx2 -mfma !LTO!"
     if not defined EXTRAS for %%n in (world scene_torshavn scene_trip) do if "!NAME!"=="%%n" set SPEED=
     if "!NAME:~0,6!"=="decode" set "SPEED=-Oz -fno-inline -mavx2 -mfma -mbmi2 -mlzcnt -mpopcnt !LTO!"
     if "!NAME!"=="decode" set "SPEED=-Oz -mavx2 -mfma -mbmi2 -mlzcnt !LTO!"

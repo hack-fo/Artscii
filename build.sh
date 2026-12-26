@@ -53,7 +53,6 @@ compile() { # system, nasm format, then the compiler with its own switches
             src/main.c) speed="$PLAIN $LTO -include $OUT/words.h";;
             src/platform_*) speed="$PLAIN $LTO";;
             src/music*|src/song*) speed="$SURE $LTO";;
-            src/listen.c) speed="$SURE -mavx2 -mfma $LTO";;     # the same file, the same show, on every machine
             src/decode_hot.c) speed="-O3 -mavx2 -mfma -mbmi2 -mlzcnt -mpclmul";;
             src/decode.c) speed="-Oz -mavx2 -mfma -mbmi2 -mlzcnt $LTO";;     # every processor with AVX2 and FMA has these
             src/decode*) speed="-Oz -fno-inline -mavx2 -mfma -mbmi2 -mlzcnt -mpopcnt $LTO";;     # the hot loops are in the .asm
