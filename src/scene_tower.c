@@ -72,7 +72,7 @@ static void frame(const Beat *q, int cols, int rows, float aspect) {
         look.reach = 4.6f; look.near = away - 2; look.far = away + 2.6f; look.dark = .07f; look.gloss = .6f; look.head = .42f;
         look.floor = -3.95f; look.roof = 4.3f; look.shine = .45f + .8f * hit(&d->both, b, 8);
     }
-    if (b > DARK) look.expo = 0;
+    if (b > DARK && q->all < .1f) look.expo = 0;
 
     // ---- the slabs
     float part[PARTS], width[MOST + 4];

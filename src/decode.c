@@ -5,7 +5,7 @@ double sin(double), cos(double);
 static int smaller(long a, long b) { return (int)(a < b ? a : b); }
 static uint32_t little(const uint8_t *p, int n) { uint32_t v = 0; while (n--) v = v << 8 | p[n]; return v; }
 
-static int usual(int rate) { return rate >= 4000 && rate <= 400000; }
+static int usual(int rate) { return rate >= 8000 && rate <= 400000; }
 
 // ---- WAV ------------------------------------------------------------------------------------------------------------
 typedef struct { const uint8_t *in; float *out; long frames; int size, block, kind; } Wav;

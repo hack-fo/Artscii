@@ -498,7 +498,7 @@ static void make_block(void) {
 }
 
 // ---------------------------------------------------------------- what the others call
-static long at_frame;                                    // the frame music_render() expects next
+static int64_t at_frame;                                 // the frame music_render() expects next
 
 static void jump(int block) {                            // forget everything, begin at this block
     unsigned char *p = (unsigned char *)&s;
@@ -523,12 +523,12 @@ void music_init(int r) {
 }
 float music_length(void) { const Song *o = own; return o ? song_length(o) : (float)blocks * N / rate; }
 
-void music_render(float *stereo, long first, long frames) {
+void music_render(float *stereo, int64_t first, long frames) {
     const Song *o = own;
     if (o) { song_render(o, stereo, first, frames); return; }
     long round = (long)blocks * N;
     if (first != at_frame) {                             // a jump: run up over two bars, so that echo and room are there
-        long b = first % round / N, a = b - 2 * blocks / BARS;
+        long b = (long)(first % round / N), a = b - 2 * blocks / BARS;
         jump(a < 0 ? 0 : (int)a);
         while (s.block < b) make_block();
         if (first % N) make_block();

@@ -13,7 +13,7 @@ float step_ms[3]; const Scene *const scene_list[] = { 0 }; const int scene_count
 void *mem(size_t n) { return calloc(1, n); } void mem_part(int p) { (void)p; } void say(const char *s) { (void)s; } int cores(void) { return 1; }
 int file_save(const char *p, const void *d, size_t n) { (void)p; (void)d; (void)n; return 0; } int song_load(const char *p) { (void)p; return 0; }
 void pool_init(int n) { (void)n; } void fast_floats(void) {} void music_init(int r) { (void)r; } float music_length(void) { return 100; }
-void music_render(float *s, long a, long n) { (void)s; (void)a; (void)n; } void music_at(double t, Beat *b) { (void)t; (void)b; }
+void music_render(float *s, int64_t a, long n) { (void)s; (void)a; (void)n; } void music_at(double t, Beat *b) { (void)t; (void)b; }
 void engine_init(int w, int h) { (void)w; (void)h; } void engine_draw(const Beat *b, const Scene *s, uint32_t *p, int q) { (void)b; (void)s; (void)p; (void)q; }
 
 static double chance(void) { return rand() / (double)RAND_MAX; }

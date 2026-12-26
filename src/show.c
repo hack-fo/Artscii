@@ -15,11 +15,11 @@ static Act plan[] = {              // scene, from which bar of it, how many bars
     { &scene_tunnel,   0,  4, 0 },
     { &scene_whirl,    0,  8, 0 },
     { &scene_tower,    0,  8, 0 },
-    { &scene_mirrors,  0,  4, 0 },  // 40: the break
-    { &scene_knot,     0,  4, 1 },  // 44: it swallows the camera ..
-    { &scene_tunnel,   0,  4, 1 },  // 48: .. and inside it the second drop begins
-    { &scene_mirrors,  0,  4, 1 },
-    { &scene_whirl,    0,  8, 1 },
+    { &scene_knot,     0,  4, 1 },  // 40: the break
+    { &scene_tunnel,   0,  4, 1 },  // 44: its black end is the silence before the second drop
+    { &scene_whirl,    0,  8, 1 },  // 48: the second drop
+    { &scene_mirrors,  0,  4, 0 },
+    { &scene_mirrors,  0,  4, 2 },
     { &scene_tower,    0,  8, 2 },  // 64: half time; at the end the fall into the dark
     { &scene_cube,    16, 16, 0 },  // 72: back with the finale, taken apart, solved
 #ifdef EXTRAS

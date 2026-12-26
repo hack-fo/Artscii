@@ -29,7 +29,7 @@ double now(void);                                                           // s
 
 // music
 void  music_init(int rate);
-void  music_render(float *stereo, long first, long frames);                 // frames `first`.. of the endless loop
+void  music_render(float *stereo, int64_t first, long frames);              // frames `first`.. of the endless loop
 void  music_at(double t, Beat *b);                                          // straight from the score
 float music_length(void);                                                   // seconds of one round
 

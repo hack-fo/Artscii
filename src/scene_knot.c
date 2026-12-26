@@ -178,7 +178,7 @@ COLD void tunnel_frame(const Beat *q, int cols, int rows, float aspect) {
     Look l = stage_look();
     l.power = 0; l.amb = .09f; l.head = 1.35f; l.near = 1.2f; l.far = 17; l.dark = 0; l.halo = 2.2f; l.open = 1; l.gloss = 0; l.nearest = .03f;
     for (int k = 0; k < 3; k++) l.rim[k] = l.sky[k] = l.foot[k] = 0;
-    if (b > bars - .06f) l.expo = 0;                            // a blink of black before what comes next
+    if (b > bars - .06f && q->all < .1f) l.expo = 0;            // a blink of black, if the music is silent, too
     stage_show(&c, &l);
 }
 

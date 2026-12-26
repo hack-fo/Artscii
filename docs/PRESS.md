@@ -24,7 +24,7 @@ Virus scanners distrust programs that unpack themselves. `PACK=0` avoids that.
 
 | Bytes, 26 December 2026 | |
 |---|---:|
-| `artscii-plain.exe` | 154,112 |
+| `artscii-plain.exe` | 153,088 |
 | `artscii.exe` | 63,488 |
 | Limit | 65,536 |
 
@@ -40,6 +40,7 @@ Unpacking: 0.8 s and 134 MB of memory on a 2.3 GHz Xeon; the memory is given bac
 | Code | targets of calls and addresses of variables are stored as absolute places |
 | Relocations | marked in the pointer itself, no list |
 | Data that is packed already | copied |
+| Windows functions | the file names five; the other 63 names are packed, the unpacker looks them up |
 
 ## Check
 

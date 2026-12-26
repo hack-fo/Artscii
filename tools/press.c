@@ -516,7 +516,7 @@ static void write_numbers(int with_resources) {
     // In front of every name there should be a guess where in the library the function is. A wrong one does no harm,
     // Windows looks for the name then, so the last two bytes of what stands before it have to do.
     for (int k = 0; own[k]; k++) fprintf(f, "own%d: db \"%s\",0\n", k, own[k]);
-    fprintf(f, "dll: db \"kernel32\",0\n");
+    fprintf(f, "dll: db \"kernel32.dll\",0\n");
     fprintf(f, "%%endmacro\n");
     fclose(f);
 }

@@ -138,10 +138,10 @@ const Heard *song_heard(void) { const Song *s = own; return s ? s->heard : 0; }
 // ---- what music.c asks for -------------------------------------------------------------------------------------------
 float song_length(const Song *s) { return (float)s->frames / s->rate; }
 
-void song_render(const Song *s, float *stereo, long first, long frames) {
-    static long expected = -1;
+void song_render(const Song *s, float *stereo, int64_t first, long frames) {
+    static int64_t expected = -1;
     static float fade = 1;
-    long at = (long)(((int64_t)first + s->start) % s->frames);
+    long at = (long)((first + s->start) % s->frames);
     if (first != expected) fade = 0;                // the beginning, or a jump: fade in over a third of a second
     expected = first + frames;
     float up = 3.f / s->rate;

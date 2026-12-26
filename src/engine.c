@@ -232,10 +232,10 @@ typedef struct { const Beat *beat; const Scene *scene; uint32_t *out; int pitch,
 
 // The words of --sign: ordinary letters in the lower right corner, small and quiet, on black.
 static void sign(int y) {
-    static const float quiet[3] = { .20f, .11f, .30f };
+    static const float quiet[3] = { .45f, .25f, .68f };
     const int l = y - height / ch + sign_lines;                 // the last whole row is the last line
     if (l < 0 || l >= sign_lines) return;
-    for (int i = sign_line[l].to, x = width / cw; i-- > sign_line[l].from; ) {
+    for (int i = sign_line[l].to, x = width / cw; x && i-- > sign_line[l].from; ) {
         letter[y * line + --x] = text_sign.letter[i];
         for (int k = 0; k < 3; k++) ink[(3 * y + k) * line + x] = quiet[k], paper[(3 * y + k) * line + x] = 0;
     }
@@ -247,7 +247,7 @@ static void light_and_choose(void *ctx, int y) {
     double t0 = now();
     for (int i = 0; i < stride * SY; i += 8) _mm256_store_ps(field.m + y * SY * stride + i, F(0));
     Field f = field;
-    if (engine_turned == 1) f.r = field.b, f.b = field.r;
+    if (engine_turned == 1) f.r = field.b, f.g = field.r, f.b = field.g;
     if (engine_turned == 2) f.r = field.g, f.g = field.r;
     j->scene->rows(j->beat, &f, y * SY, y * SY + SY);
     double t1 = now();
@@ -349,7 +349,7 @@ static void hold(double t) {
             }
             if (n > most) most = n;
         }
-        if (most < FIELDS / 4) break;
+        if (most < FIELDS / 4 - 1 - full) break;                // the pixels may show one or two fields more than fields_()
         if (!full) {
             for (int i = 0; !same && i < FLASHES; i++) flash[i] = i + 1 < FLASHES ? flash[i + 1] : t;
             break;

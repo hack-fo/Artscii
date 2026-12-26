@@ -344,7 +344,8 @@ static void depths(void *ctx, int part) {
         S.full[y] = any(gt(some, F(0))) != 0;
         S.left[y] = (z[0] * 31 + 2 * (z[1] + z[2] + z[3] + z[4])) * (1 / 361.f);
         if (!S.full[y]) continue;
-        for (int x = 0; x < 16; x++) row[x] = z[0], row[16 + S.w + x] = z[S.w - 1];
+        for (int x = 0; x < 16; x++) row[x] = z[0];
+        for (int x = S.w; x < S.line + 24; x++) row[16 + x] = z[S.w - 1];       // as far as the blur reads
         for (int x = 0; x < S.line; x += 8) {
             f8 v = _mm256_load_ps(row + 16 + x) * bell[0];
             for (int i = 1; i <= RIM; i++) v = mad(_mm256_loadu_ps(row + 16 + x - i) + _mm256_loadu_ps(row + 16 + x + i), F(bell[i]), v);

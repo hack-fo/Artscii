@@ -33,6 +33,6 @@ double song_bar_of(double second);              // second of the file -> bar of 
 typedef struct Song Song;
 extern const Song *volatile own;                // NULL = the built-in music
 float song_length(const Song *);
-void  song_render(const Song *, float *stereo, long first, long frames);
+void  song_render(const Song *, float *stereo, int64_t first, long frames);
 void  song_at(const Song *, double t, Beat *b);
 #endif

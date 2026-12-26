@@ -274,7 +274,7 @@ COLD void frame(const Beat *q, int cols, int rows, float aspect) {
     looks(b, ahead);
     for (int i = 0; i < 3; i++) eye[i] = to[i] - away * ahead[i];
     Cam cam = camera(eye, to, .06f * sin1(b * 1.2f), wide ? 28 : 24);
-    Look k = stage_look();
+    Look k = stage_look(); k.trace = 0;
     // The light goes round with the camera, high up on the left: whatever side is seen can be read.
     k.light[0] = .681f * sin1(yaw - .4f); k.light[1] = .732f; k.light[2] = .681f * cos1(yaw - .4f);
     k.reach = 4.8f; k.near = away - 2.6f; k.far = away + 3.1f; k.floor = -2.55f; k.roof = 5.4f; k.mirror = .75f; k.amb = .17f; k.head = .3f; k.gloss = .45f;

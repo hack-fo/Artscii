@@ -199,7 +199,7 @@ static void loud(float from, float to, int steps) {                     // no cl
 // Plays until something is wrong with the card: it was pulled out, another one became the usual one, the song has another rate.
 static void play(void) {
     int seen = sound_order - 1, rate = song_rate, playing = 0;
-    long first = 0, written = 0;
+    int64_t first = 0, written = 0;                                     // a `long` would be full after 12 hours
     double look = now() + 1;
     UINT64 unit = 1, at, when;
     IAudioClock_GetFrequency(heard, &unit);
@@ -210,7 +210,7 @@ static void play(void) {
             IAudioClient_Reset(card);                                   // its clock is at 0 again
             seen = sound_order;
             double t = clock_at(now());
-            first = (long)(t * rate);
+            first = (int64_t)(t * rate);
             written = 0;
             playing = 0;
             if (paused) { clock_set(t, 0); continue; }
