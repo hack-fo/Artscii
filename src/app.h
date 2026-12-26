@@ -41,5 +41,5 @@ void  say(const char *text);                    // console, or a box when there 
 int   file_save(const char *path, const void *data, size_t bytes);
 int   cores(void);
 int   song_load(const char *path);              // decodes, calls song_analyse(); returns the rate, 0 = cannot read it
-#define NO_SONG "This file is no song for me. FLAC, MP3 or WAV, please.\n"
+#define NO_SONG "Cannot play this file. FLAC up to 24 bits, MP3 or WAV.\n"
 #endif

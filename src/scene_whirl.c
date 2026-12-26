@@ -80,7 +80,7 @@ COLD void frame(const Beat *q, int cols, int rows, float aspect) {
     Look k = stage_look();
     k.light[0] = -.6f; k.light[1] = .62f; k.light[2] = .35f; k.mid[1] = -1; k.reach = 7.5f;
     k.near = away - 4.2f; k.far = away + 6.5f; k.dark = .05f; k.gloss = .5f; k.halo = 4.5f; k.amb = .14f - .0864f * up;
-    k.floor = BASE - .3f; k.roof = 7.5f; k.mirror = 0; k.see = 26; k.shine = .6f + (.5f - .25f * up) * hit(&d->both, b, 6); k.expo = 1.75f;
+    k.floor = BASE - .3f; k.roof = 7.5f; k.mirror = 0; k.trace = 0; k.see = 26; k.shine = .6f + (.5f - .25f * up) * hit(&d->both, b, 6); k.expo = 1.75f;
     for (int i = 0; i < 3; i++) k.line[i] = PINK[i] * .8f;
     stage_show(&cam, &k);
 }

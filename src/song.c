@@ -86,8 +86,6 @@ void song_start(const float *pcm, long frames, int rate) {
 }
 
 // ---- from what listen() heard to the bars of the show ------------------------------------------------------------------
-// The three songs the films were made for begin where the films do: length of the file, second of that drop.
-static const struct { float length, drop; } known[] = { { 197.972f, 112.12f }, { 236.426f, 57.31f }, { 309.497f, 87.77f } };
 
 void song_analyse(const float *pcm, long frames, int rate) {
     Song *s = new_song(pcm, frames, rate);
@@ -120,10 +118,6 @@ void song_analyse(const float *pcm, long frames, int rate) {
         const Part *best = h->part + h->best, *p = h->part;
         while (p < best && (p->kind != PART_DROP || p->power < .85f * best->power || p->better < .6f * best->better)) p++;
         int drop = p->kind == PART_DROP ? p->bar : 0;
-        for (int k = 0; k < 3; k++) {
-            const float d = (float)length - known[k].length;
-            if (d < .4f && d > -.4f) for (int i = 0; i < h->bars; i++) if (h->bar[i] < known[k].drop + .5f) drop = i;
-        }
         if (drop > 8) from = h->bar[drop - 8];
     }
     s->start = (long)(from * rate + .5);

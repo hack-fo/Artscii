@@ -288,7 +288,7 @@ VEC f8 tone(f8 t) { t = t * dim; return vmin(t * mad(t, F(.0625f), F(1)) / (t + 
 // Three in the last second: until the first of them is a second old, the light is held just below the next one.
 enum { FIELDS = 28, FLASHES = 3 };
 #define RISE .10f
-#define SURE .025f                                              // twice what fields_() is off at most, against the pixels on the screen
+#define SURE .0125f                                             // more than fields_() is off at most (.009), against the pixels on the screen
 
 static void glow_down(void *ctx, int y) {                       // the glow on the line above row y
     (void)ctx;
@@ -337,8 +337,8 @@ static void hold(double t) {
         for (int f = 0; f < FIELDS; f++) rose[f] += (float)jump, fell[f] += (float)jump;
     }
     was = t;
-    const int same = t - flash[FLASHES - 1] < .055, full = !same && t - flash[0] < 1.05;    // the last flash is still coming up; that was the last one for now
-    for (dim = 1; ; dim *= .88f) {
+    const int same = t - flash[FLASHES - 1] < .062, full = !same && t - flash[0] < 1.05;    // the last flash is still coming up; that was the last one for now
+    for (dim = 1; ; dim *= .9f) {
         int most = 0;
         fields_(v);
         for (float ago = .008f; ago < .06f; ago += .0165f) {    // what falls at the same time counts against it
@@ -352,8 +352,6 @@ static void hold(double t) {
         if (most < FIELDS / 4) break;
         if (!full) {
             for (int i = 0; !same && i < FLASHES; i++) flash[i] = i + 1 < FLASHES ? flash[i + 1] : t;
-            for (int f = 0; f < FIELDS; f++) rose[f] = fell[f] = -9;
-            for (int f = 0; f < FIELDS; f++) if (up[f] <= 0 && v[f] - lo[f] >= RISE - SURE) up[f] = 1, hi[f] = v[f];
             break;
         }
         if (dim < .02f) break;

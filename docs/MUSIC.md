@@ -246,8 +246,7 @@ Measured against the sound: hits sit on the right sixteenth everywhere; snare an
 ## 7. Somebody's own song
 
 `src/listen.c` hears it before it is played: [LISTEN.md](LISTEN.md). `src/song.c` plays it and answers `music_at()` for it. The show begins eight
-bars before the first strong drop and fades in over a third of a second; after the end the file goes on with its beginning. Three songs that the
-films were made for are known by their length and begin where the films do.
+bars before the first strong drop and fades in over a third of a second; after the end the file goes on with its beginning.
 
 ## 8. Test values
 

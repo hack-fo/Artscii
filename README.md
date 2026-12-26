@@ -46,7 +46,7 @@ Own track:
 build/artscii
 ```
 
-Own song, FLAC, MP3 or WAV:
+Own song, FLAC up to 24 bits, MP3 or WAV:
 
 ```bash
 build/artscii song.flac
