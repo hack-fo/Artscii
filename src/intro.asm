@@ -174,6 +174,10 @@ start:  mov     ebp,WP
         mov     ebx,RB
         push    rax
         call    [W(SetProcessDPIAware)]
+%ifdef SONG
+        mov     ecx,80000002h           ; the screen stays on
+        call    [W(SetThreadExecutionState)]
+%endif
         TESTCALL test_args
 %ifdef SONG
         SONG_OPEN
@@ -421,6 +425,10 @@ frame:  lea     ecx,[V(vNow)]
         cmp     al,27                   ; Esc
         je      quit
         cmp     al,73h                  ; F4, with or without Alt
+        je      quit
+        cmp     word [V(vMsg)+16],0F060h ; Close in the task bar
+        je      quit
+        cmp     byte [V(vMsg)+8],10h    ; a request to close
         je      quit
         call    [W(DwmFlush)]           ; sleeps until the screen has shown the last picture
         jmp     frame

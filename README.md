@@ -101,30 +101,30 @@ The song plays from `START` to its end; the eight shapes follow each other until
 |---|---:|
 | Header, with 31 constants in its empty places | 512 |
 | Windows: 17 functions from 5 DLLs | 570 |
-| Data: shapes 96, voices and notes 108, other 51 | 255 |
-| Shapes, movement, camera, light | 1,080 |
+| Data: shapes 96, voices and notes 108, other 55 | 259 |
+| Shapes, movement, camera, light | 1,083 |
 | Rays, choice of letter, dots | 859 |
 | Glow | 74 |
 | Start: window, font, tables | 457 |
-| Main loop | 146 |
+| Main loop | 164 |
 | Voices | 253 |
 | Echo, limiter, 16 bit | 62 |
 | Threads | 112 |
-| Fill up to a multiple of 512 | 228 |
+| Fill up to a multiple of 512 | 203 |
 
-`artscii-song.exe`: 6,144 bytes, not packed; the song is not in it.
+`artscii-song.exe`: 6,656 bytes, not packed; the song is not in it.
 
 | | |
 |---|---:|
 | Header | 512 |
-| Windows: 21 functions from 5 DLLs | 646 |
-| Shapes, camera, light, rays, letters, glow, threads, window, font, main loop | 2,930 |
+| Windows: 22 functions from 5 DLLs | 678 |
+| Shapes, camera, light, rays, letters, glow, threads, window, font, main loop | 2,968 |
 | FLAC decoder with its table | 847 |
 | Command line, reading the file, message | 246 |
 | Listener, tempo, beat | 560 |
 | Notes to bars, wave header | 238 |
-| Numbers for all this | 110 |
-| Fill up to a multiple of 512 | 55 |
+| Numbers for all this | 114 |
+| Fill up to a multiple of 512 | 493 |
 
 ## How it works
 

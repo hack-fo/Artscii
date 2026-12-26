@@ -13,7 +13,7 @@ n_%1    equ     $-2
         NAMES   CreateDIBSection,CreateCompatibleDC,SelectObject,CreateFontA,TextOutA,BitBlt
         NAMES   QueueUserWorkItem,ExitProcess,GetSystemTimePreciseAsFileTime,PlaySoundA,DwmFlush
 %ifdef SONG
-        NAMES   GetCommandLineA,_lopen,_lread,FatalAppExitA
+        NAMES   GetCommandLineA,_lopen,_lread,FatalAppExitA,SetThreadExecutionState
 %elifdef TEST
         NAMES   GetCommandLineA
 %endif

@@ -1,0 +1,58 @@
+# Builds the programs on a real Windows, lets them run there and keeps programs and pictures.
+name: assembler version
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: NASM
+        run: choco install nasm --no-progress -y
+      - name: Build
+        shell: cmd
+        run: |
+          set "PATH=%PATH%;%ProgramFiles%\NASM"
+          mkdir result
+          nasm -f bin -I src/ -o result\artscii.exe src/intro.asm || exit /b 1
+          nasm -f bin -DSONG -I src/ -o result\artscii-song.exe src/intro.asm || exit /b 1
+          nasm -f bin -DTEST -I src/ -o result\artscii-test.exe src/intro.asm || exit /b 1
+
+      - name: Pictures, music, times
+        shell: pwsh
+        run: |
+          foreach ($run in @(
+              @('shots', '--size 1080x1920 --shot 12 result\cube.bmp --shot 60 result\tunnel.bmp'),
+              @('track', '--wav result\track.wav'),
+              @('bench', '--bench 10'))) {
+            $p = Start-Process result\artscii-test.exe $run[1] -Wait -PassThru -RedirectStandardOutput "result\$($run[0]).txt"
+            Write-Host "$($run[0]): exit code $($p.ExitCode)"
+            Get-Content "result\$($run[0]).txt"
+            if ($p.ExitCode -ne 0) { exit 1 }
+          }
+          Get-FileHash result\track.wav, result\*.bmp | Format-Table Hash, Path
+
+      # Does it open, does it stay alive, what does it look like, does it close?
+      - name: On the screen
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $p = Start-Process result\artscii.exe -PassThru
+          Start-Sleep 25
+          $all = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $picture = New-Object System.Drawing.Bitmap $all.Width, $all.Height
+          [System.Drawing.Graphics]::FromImage($picture).CopyFromScreen($all.Location, [System.Drawing.Point]::Empty, $all.Size)
+          $picture.Save("$pwd\result\screen.png")
+          if ($p.HasExited) { Write-Host "ended by itself, exit code $($p.ExitCode)"; exit 1 }
+          $p.CloseMainWindow() | Out-Null
+          if (-not $p.WaitForExit(5000)) { Write-Host 'does not close'; $p.Kill(); exit 1 }
+          Write-Host 'was running after 25 seconds and closed'
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: artscii-asm-windows
+          path: result

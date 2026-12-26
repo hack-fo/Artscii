@@ -73,7 +73,7 @@ WP      equ     CODESTART+128           ; in the main program rbp points here
         DLL     dwmapi,DwmFlush
 %define KERNEL  QueueUserWorkItem,ExitProcess,GetSystemTimePreciseAsFileTime
 %ifdef SONG
-%xdefine KERNEL KERNEL,GetCommandLineA,_lopen,_lread,FatalAppExitA
+%xdefine KERNEL KERNEL,GetCommandLineA,_lopen,_lread,FatalAppExitA,SetThreadExecutionState
 %elifdef TEST
 %xdefine KERNEL KERNEL,GetCommandLineA
 %endif
