@@ -137,7 +137,7 @@ Test switches, in the Linux program and in `artscii.exe` built with `PACK=0`:
 
 ## Size
 
-`artscii.exe`, 26 December 2026. Used: 63,114 bytes; files are multiples of 512.
+`artscii.exe`, 26 December 2026. Used: 63,161 bytes; files are multiples of 512.
 
 | Part, packed | Bytes |
 |---|---:|
@@ -171,7 +171,7 @@ Processor time for one picture on **one core** of a Xeon 2.3 GHz, Linux, own tra
 | **average** | **4.1** | **4.0** | **4.6** | **7.4** |
 | **worst** | **6.5** | **6.8** | **7.3** | **11.0** |
 
-Two and four threads: not measured, the machine was never free.
+Four threads, Windows Server 2025 on GitHub's machine, 1080x1920: average 1.9, worst 5.2.
 
 ## Tested
 
@@ -184,7 +184,8 @@ Two and four threads: not measured, the machine was never free.
 | `build.bat` with GCC 16.2 for Windows, in Wine | yes |
 | Flashes of the whole picture in one second at 1080x1920, own track and 121 s of 3 songs | at most 3 |
 | Song dropped on the window, with Wine | yes |
-| Real Windows, real graphics card, real sound card | **no** |
+| Windows Server 2025: `build.bat`, start, window, full screen, own song, end; every push, [`windows.yml`](.github/workflows/windows.yml) | yes |
+| Real graphics card, real sound card | **no** |
 
 ## Files
 

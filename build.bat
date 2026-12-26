@@ -70,7 +70,7 @@ for %%f in (src\*.asm) do (
 )
 windres -Isrc -o build\win\artscii.rc.o src\artscii.rc
 if errorlevel 1 goto failed
-gcc !ABI! %FAST% %LTO% -o build\artscii.exe %OBJS% build\win\artscii.rc.o -nostdlib -Xlinker --stack -Xlinker 1048576,262144 -Wl,-e,start,--subsystem,windows:10.0,--gc-sections,--build-id=none,--no-insert-timestamp -s -lkernel32 -luser32 -lgdi32 -lshell32 -lole32 -ld3d11 -ldwmapi -lsynchronization -lgcc
+gcc !ABI! %FAST% %LTO% -o build\artscii.exe %OBJS% build\win\artscii.rc.o -nostdlib -Xlinker --stack -Xlinker 1048576,262144 -Wl,-e,start,--subsystem,windows:6.0,--gc-sections,--build-id=none,--no-insert-timestamp -s -lkernel32 -luser32 -lgdi32 -lshell32 -lole32 -ld3d11 -ldwmapi -lsynchronization -lgcc
 if errorlevel 1 goto failed
 if "%PACK%"=="0" goto done
 move /y build\artscii.exe build\artscii-plain.exe >nul

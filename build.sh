@@ -84,7 +84,7 @@ if [ $WHAT != linux ]; then
         objs="$objs $OUT/win/artscii.rc.o"
     fi
     # --stack: every thread has 256 KB of stack from the start; the rows of the letter engine need about 20.
-    $CC $FAST $LTO -o "$OUT/artscii.exe" $objs -nostdlib -Xlinker --stack -Xlinker 1048576,262144 -Wl,-e,start,--subsystem,windows:10.0,--gc-sections,--build-id=none,--no-insert-timestamp -s \
+    $CC $FAST $LTO -o "$OUT/artscii.exe" $objs -nostdlib -Xlinker --stack -Xlinker 1048576,262144 -Wl,-e,start,--subsystem,windows:6.0,--gc-sections,--build-id=none,--no-insert-timestamp -s \
         -lkernel32 -luser32 -lgdi32 -lshell32 -lole32 -ld3d11 -ldwmapi -lsynchronization -lgcc
     if [ "$PACK" != 0 ]; then
         mv "$OUT/artscii.exe" "$OUT/artscii-plain.exe"
