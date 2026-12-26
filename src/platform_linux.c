@@ -106,6 +106,8 @@ static struct {
     long (*writei)(void *, const void *, unsigned long);
 } pcm;
 
+static void quiet(const char *file, int line, const char *in, int no, const char *text, ...) { (void)file; (void)line; (void)in; (void)no; (void)text; }
+
 static void *sound_open(void) {
     static const char *const names[] = { "snd_pcm_open", "snd_pcm_close", "snd_pcm_drop", "snd_pcm_prepare", "snd_pcm_set_params", "snd_pcm_delay", "snd_pcm_recover", "snd_pcm_writei" };
     static void *lib;
@@ -114,6 +116,8 @@ static void *sound_open(void) {
     if (!lib) {
         if (!(lib = dlopen("libasound.so.2", RTLD_NOW))) return 0;
         for (int i = 0; i < 8; i++) if (!(((void **)&pcm)[i] = dlsym(lib, names[i]))) { want_mute = 1; return 0; }
+        int (*tell)(void (*)(const char *, int, const char *, int, const char *, ...)) = (int (*)(void (*)(const char *, int, const char *, int, const char *, ...)))dlsym(lib, "snd_lib_error_set_handler");
+        if (tell) tell(quiet);                                          // no card is no error: the show runs without one
     }
     if (pcm.open(&card, "default", 0, 0) < 0) return 0;
     // 14 = 32-bit float, 3 = left right left right; a quarter of a second ahead

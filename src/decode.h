@@ -29,16 +29,15 @@ static inline uint64_t peek(const Bits *b) {                                // a
 static inline uint32_t get(Bits *b, int n) { uint64_t w = peek(b); b->pos += (size_t)n; return (uint32_t)(w >> 1 >> (63 - n)); }     // 0..32 bits
 
 // ---- decode_hot.asm (or decode_hot.c, the same in plain C) ----------------------------------------------------------
-#define HOT __attribute__((sysv_abi))           // Linux and Windows hand over arguments differently: here always the Linux way
-
-// FLAC tells how far each sample is from a guess, and the guess is a weighted sum of the samples before it.
-// rice(): n such differences (2, -3 written as 4, 5: the lowest bit is the sign), each a row of zeros, a 1 and k bits,
-// to every step-th place of out. Returns 0 if the data ends before.
-HOT int  rice(Bits *b, int32_t *out, int64_t step, int64_t n, int k);
-// predict(): n differences left, right, left, right.. become samples, both channels at once, each with its own weights
-// (newest sample first, then zeros). Before the first sample all is 0. pairs = half the number of weights, 1..16.
-typedef struct { int64_t shift[2], c[36][2]; int waste[2], most; } Guess;
-HOT void predict(int32_t *s, int64_t n, const Guess *g, int64_t pairs);
+// FLAC: the frame that begins at byte `at` of the file. Returns its length, 0 if there is none. want < 0: only looks whether
+// it is a good one, and puts where it belongs and how many samples it has into spot. Otherwise it has to belong to sample
+// `want`, and goes into place. The samples are worked out as whole numbers right where the floats will stand: that saves
+// a buffer and keeps everything near.
+//   A frame tells how far each sample is from a guess, and the guess is a weighted sum of the samples before it. The
+// differences (2, -3 written as 4, 5: the lowest bit is the sign) are each a row of zeros, a 1 and k bits.
+typedef struct { const uint8_t *file; size_t bytes, start; float *out; int64_t total, block, bits; } Flac;
+size_t frame(const Flac *f, size_t at, int64_t want, int64_t spot[2]);
+typedef struct { int64_t shift[2], c[36][2], waste[2]; } Guess;             // left and right: the weights, newest sample first
 
 // MP3: numbers come in pairs, each pair one Huffman code, then a bit for the sign of each one that is not 0.
 // quick[first 9 bits of the code] is the answer: bits 0..5 the length with signs, 6..11 where the sign of the second one
@@ -46,9 +45,9 @@ HOT void predict(int32_t *s, int64_t n, const Guess *g, int64_t pairs);
 // bits follow. Bit 31: the code is longer, and what is above is the number of the first leaf it can be. A leaf is the
 // code (left in the upper half) and the answer. Out come the numbers to the power of 4/3, with their signs.
 typedef struct { float power[8208]; uint64_t leaf[1600]; uint32_t quick[17][512]; } Codes;
-HOT void pairs(Bits *b, float *out, int64_t n, const uint32_t *quick, const Codes *codes, int more);
+void pairs(Bits *b, float *out, int64_t n, const uint32_t *quick, const Codes *codes, int more);
 // 64 sums of `rows` products: two numbers from x (then two `step` bytes further on..) times a row of 64: 1st, 2nd, 1st, 2nd..
-HOT void mix(float *sum, const float *x, int64_t step, const float *matrix, int64_t rows);
+void mix(float *sum, const float *x, int64_t step, const float *matrix, int64_t rows);
 // 32 moments of sound out of the last 16 rows of 64, v = the newest: from the 1st row the left half, from the 2nd the right..
-HOT void fold(float *out, const float *v, const float *window);
+void fold(float *out, const float *v, const float *window);
 #endif

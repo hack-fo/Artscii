@@ -1,11 +1,11 @@
 // scene_whirl.c - the ground is a whirlpool of columns, and every kick sends a ring through it; from bar 4 on their tops leave them, wind up
-// into the air and are a flower that opens and shuts, until the wind takes it.
+// into the air and are a flower that opens and shuts.
 //
 // 750 columns in 15 rings, 420 tops: more than a thousand boxes on the stage of stage.h, set up anew for every picture.
 #include "stage.h"
 
 enum { BARS = 8, RINGS = 15, COLUMNS = 750, TOPS = 420 };
-static const float RISE = 4, WIND = 7.5f, BASE = -2, LOW[3] = { .07f, .10f, .55f };
+static const float RISE = 4, BASE = -2, LOW[3] = { .07f, .10f, .55f };
 
 static struct { float r[COLUMNS + 2], a[COLUMNS + 2], s[COLUMNS + 2], c[COLUMNS + 2], h[COLUMNS + 2]; } *col;      // how far out, on which side (and its sine and cosine), how high just now
 
@@ -49,7 +49,6 @@ COLD void frame(const Beat *q, int cols, int rows, float aspect) {
     }
 
     // From the middle outwards the tops leave. Each has its place on a ball; how far out it stands there runs round in waves: petals.
-    const float wind[3] = { cos1(.2f + .36f * BARS), 0, sin1(.2f + .36f * BARS) };         // across the picture
     const float c = b - RISE, up = smooth1(0, 1, c), beat = hit(&d->kick, b, 7), shine = .18f + .4f * hit(&d->kick, b, 8);
     for (int j = 0; c >= 0 && j < TOPS; j++) {
         const float no = (float)j / TOPS, g = smooth1(0, .55f, c - .55f * no), v = 1 - 2 * (no + .5f / TOPS), there = min1(1, c / .05f);
@@ -57,7 +56,7 @@ COLD void frame(const Beat *q, int cols, int rows, float aspect) {
         float to = (j * 2.39996323f * (1 + .012f * sin1(c * 1.7f)) + 1.3f * c - col->a[j]) * (1 / TAU);
         float a = col->a[j] + (to - floor1(to) + 1) * TAU * g;                          // the way round, and once more
         float r = mix1(col->r[j], 1.75f * pop * sqrt1(1 - v * v), g), y = mix1(BASE + col->h[j] + .1f, .35f + 1.75f * pop * v, g) + 1.3f * sin1(PI * g);
-        float p[3] = { r * sin1(a), y, r * cos1(a) };
+        const float p[3] = { r * sin1(a), y, r * cos1(a) };
         // the long side points away from the middle of the flower
         float n[3] = { p[0], y - .35f, p[2] }, l = 1 / sqrt1(n[0] * n[0] + n[1] * n[1] + n[2] * n[2] + 1e-9f), m[3];
         for (int i = 0; i < 3; i++) n[i] = n[i] * l * g;
@@ -67,13 +66,7 @@ COLD void frame(const Beat *q, int cols, int rows, float aspect) {
         m[0] = n[1] * .001f - n[2]; m[1] = -n[0] * .001f; m[2] = n[0];                  // across it and level
         l = 1 / sqrt1(m[0] * m[0] + m[1] * m[1] + m[2] * m[2] + 1e-9f);
         for (int i = 0; i < 3; i++) m[i] *= l;
-        // The wind: it takes the side away from it first, and each tumbles as it flies.
-        const float lee = .5f - .5f * (n[0] * wind[0] + n[2] * wind[2]), fly = lin1(b, WIND + .22f * lee + .07f * hash1(j, 7), WIND + .22f * lee + .07f * hash1(j, 7) + .21f), curl = j * 2.4f + 9 * fly;
-        p[0] += wind[0] * 10 * fly * fly + .9f * fly * sin1(curl) * wind[2]; p[1] += 1.6f * fly + .8f * fly * cos1(curl); p[2] += wind[2] * 10 * fly * fly - .9f * fly * sin1(curl) * wind[0];
-        const float still[9] = { m[0], n[0], m[1] * n[2] - m[2] * n[1], m[1], n[1], m[2] * n[0] - m[0] * n[2], m[2], n[2], m[0] * n[1] - m[1] * n[0] };
-        float R[9], tumble[9];
-        turn3(tumble, n[2], .4f, -n[0], fly * (4 + 5 * hash1(j, 8)));
-        mul33(R, tumble, still);
+        const float R[9] = { m[0], n[0], m[1] * n[2] - m[2] * n[1], m[1], n[1], m[2] * n[0] - m[0] * n[2], m[2], n[2], m[0] * n[1] - m[1] * n[0] };
         const float half[3] = { .125f * there, (.10f + .55f * g * lin1(pop, .7f, 1.7f)) * there, .125f * there }, k = lin1(pop, .85f, 1.35f);
         for (int i = 0; i < 18; i++) rgb[i / 3][i % 3] = mix1(PINK[i % 3], GOLD[i % 3], k);
         stage_box(p, half, R, rgb, shine);

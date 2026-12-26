@@ -414,19 +414,19 @@ static void rows(const Beat *beat, Field *o, int y0, int y1) {
                     v3 way = sel3(lt(r, F((SHORE + .16f) * (SHORE + .16f))), V(1.10f * k, .64f * k, .18f * k), V1(.08f, .021f, .042f));
                     s = far_off(sel3(stone, s, way), vexp(h.t * -.055f));
                     c = sel3(either(stone, street), mul3(s, F(1.25f)), c);
-                    z = sel(either(stone, street), h.t, z); m = sel(either(stone, street), F(M_WALL), m);
+                    z = sel(either(stone, street), h.t, z); m = sel(either(stone, street), F(M_MIRROR), m);
                 }
                 if (any(wet)) {
                     f8 k = vexp(far * -.055f);
                     p = along(eye, d, far);
                     c = sel3(wet, mul3(far_off(water(p, d, far, a, F(y)), k), F(1.25f)), c);
-                    m = sel(wet, F(M_WATER), m);
+                    m = sel(wet, F(M_WIRE), m);
                 }
             }
             f8 lr = _mm256_load_ps(above.r + i), lg = _mm256_load_ps(above.g + i), lb = _mm256_load_ps(above.b + i);
             c = V(sel(solid, lr, c.x + lr), sel(solid, lg, c.y + lg), sel(solid, lb, c.z + lb));
-                        // foil has no distance: plain coloured paper. A mirror keeps the letters of what is behind it, over the sky it has its own.
-            z = sel(solid, keep(lt(lamp, F(PAPER - 1)), lamp), z); m = sel(both(solid, gt(m, F(M_SKY - .5f))), F(M_ANY), m);
+            // foil has no distance: plain coloured paper. A mirror before the town keeps the upright letters of the houses, else it has round ones.
+            z = sel(solid, keep(lt(lamp, F(PAPER - 1)), lamp), z); m = sel(both(lt(lamp, F(PAPER - 1)), gt(vabs(m - M_MIRROR), F(.5f))), F(M_LAMP), m);
             f8 grey = (c.x * .3f + c.y * .59f + c.z * .11f) * -.495f;                          // stronger colours than they are
             _mm256_store_ps(o->r + i, vmax(F(0), mad(c.x, F(1.495f), grey * .30f)));
             _mm256_store_ps(o->g + i, vmax(F(0), mad(c.y, F(1.495f), grey * .95f)));

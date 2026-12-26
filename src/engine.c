@@ -18,6 +18,8 @@ static const char family[8][LEVELS + 1] = {
     " ....::++==x%%%OO#@@", " ....::++===EEEE#HB@", " ''',~;/|<vv%YVX#&WM", " ....-~~++==xxx$$XX#",
     " ....::++**x%%XX##@@", " ...,~:;;***xxooXXX#", " ...::::++=xxxEEE#@B", " ``````..---::::+++=" };
 
+int engine_turned;
+const char *engine_sign;
 float step_ms[3];                                               // scene, choosing letters, setting letters: milliseconds of the last picture
 
 static Field field;
@@ -215,12 +217,26 @@ __attribute__((cold)) void engine_init(int w, int h) {
 // ------------------------------------------------------------------------------------------------ one picture
 typedef struct { const Beat *beat; const Scene *scene; uint32_t *out; int pitch, tick, all; float *cost; } Job;
 
+// The signature: ordinary letters of the last whole row, in the corner, small and quiet, on black.
+static void sign(int y) {
+    static const float quiet[3] = { .20f, .11f, .30f };
+    int n = 0;
+    while (engine_sign[n]) n++;
+    for (int i = 0, x = width / cw - n; x >= 0 && i < n; i++, x++) {
+        letter[y * line + x] = engine_sign[i] - ' ';
+        for (int k = 0; k < 3; k++) ink[(3 * y + k) * line + x] = quiet[k], paper[(3 * y + k) * line + x] = 0;
+    }
+}
+
 static void light_and_choose(void *ctx, int y) {
     const Job *j = ctx;
     const int stride = row_len(&field);
     double t0 = now();
     for (int i = 0; i < stride * SY; i += 8) _mm256_store_ps(field.m + y * SY * stride + i, F(0));
-    j->scene->rows(j->beat, &field, y * SY, y * SY + SY);
+    Field f = field;
+    if (engine_turned == 1) f.r = field.b, f.b = field.r;
+    if (engine_turned == 2) f.r = field.g, f.g = field.r;
+    j->scene->rows(j->beat, &f, y * SY, y * SY + SY);
     double t1 = now();
 
     const int at = y * SY * stride, cells = y * line;
@@ -229,6 +245,7 @@ static void light_and_choose(void *ctx, int y) {
                  letter + cells, told + cells, held + cells, ink + 3 * cells, paper + 3 * cells, lum + 3 * cells, line * 4,
                  grain + cells, turns + (j->all ? 2 : j->tick < 0 ? 3 : (y / 2 + j->tick) & 1) * line, curve, ramps, shape, miss };
     letters_choose(&c);
+    if (engine_sign && y == height / ch - 1) sign(y);
 
     // The glow, across: from here on it is known at the corners of the cells.
     for (int k = 0; k < 3; k++) {

@@ -1,6 +1,6 @@
 # artscii, real time: assembler + C
 
-State: in development. All scenes run live, own songs play. Not done: 64 KB limit ([docs/64K.md](docs/64K.md)), final order of scenes.
+State: in development. The whole show runs live, own songs play. 70,144 bytes packed; the limit is 65,536 ([docs/64K.md](docs/64K.md)).
 
 ## Needs
 
@@ -30,7 +30,8 @@ cd artscii && ./build.sh all
 | `./build.sh linux` | `build/artscii` |
 | `./build.sh all` | both |
 | `NOASM=1 ./build.sh ...` | plain C instead of `letters.asm` |
-| `PACK=1 ./build.sh win` | also `build/artscii-packed.exe`, about half the size, unpacks itself in memory; packer: `tools/press.c` |
+| `PACK=1 ./build.sh win` | also `build/artscii-packed.exe`, 43 % of the size, unpacks itself in memory |
+| `EXTRAS=1 ./build.sh ...` | long show with Tórshavn and the canal; larger than 64 KB |
 | `OUT=dir ./build.sh ...` | other output folder |
 
 Windows: `build.bat`, its first lines list what to install. Not tested on Windows yet.
@@ -70,11 +71,22 @@ The show starts eight bars before the strongest drop of the song. Beat and bars 
 | Space | pause |
 | Left, Right | other scene |
 
+## Speed
+
+4 cores of a Xeon 2.3 GHz, Linux, `--bench`, own track, average of all scenes:
+
+| Size | Average | Slowest picture |
+|---|---:|---:|
+| 1080x1920 | 2.4 ms | 12.6 ms |
+| 1920x1080 | 3.0 ms | 23.4 ms |
+
+60 pictures a second allow 16.7 ms.
+
 ## Files
 
 | File | |
 |---|---|
-| `src/show.c` | list and order of the scenes |
+| `src/show.c` | the plan: which scene, from which bar, how many bars |
 | `src/scene_*.c` | one scene each |
 | `src/stage.c` | 3D shapes, light, shadow, mirror floor |
 | `src/engine.c`, `src/letters.asm` | light to letters, glow |

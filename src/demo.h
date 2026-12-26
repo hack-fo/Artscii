@@ -44,8 +44,14 @@ void engine_draw(const Beat *, const Scene *, uint32_t *bgra, int pitch_in_pixel
 // row of dots from left to right, and never read back.
 extern float step_ms[3];                                                    // engine: milliseconds of the last picture: scene, choosing letters, setting letters
 
-// scenes.c: in the order they are played; main.c goes through them bar by bar
-extern const Scene *const scene_list[];
+extern int engine_turned;                                                   // other colours for the scene: 1 red and blue change places, 2 red and green
+extern const char *engine_sign;                                             // small, in the lower right corner
+
+// show.c: what plays when. The acts follow each other; after the last one the first comes again.
+typedef struct { const Scene *scene; float from, bars; int turned; } Act;  // from: the bar of the scene where the act begins
+extern const Act *show_plan;
+extern int show_acts;
+extern const Scene *const scene_list[];                                     // every scene once
 extern const int scene_count;
 
 #endif

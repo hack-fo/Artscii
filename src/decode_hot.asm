@@ -1,16 +1,50 @@
 ; decode_hot.asm - the inner loops of the FLAC and MP3 decoders, for x86-64 with AVX2, FMA and BMI2.
-; decode_hot.c says the same in plain C, decode.h what they do. Arguments always come the Linux way: rdi, rsi, rdx, rcx, r8, r9.
+; decode_hot.c says the same in plain C, decode.h what they do. Inside, arguments come the Linux way: rdi, rsi, rdx, rcx, r8, r9.
 ;
 ;   nasm -f elf64 decode_hot.asm      Linux
 ;   nasm -f win64 decode_hot.asm      Windows
 
 default rel
-global rice
-global predict
+global frame
 global pairs
 global mix
 global fold
 section .text
+
+%ifidn __OUTPUT_FORMAT__, win64
+; Windows hands over arguments in rcx, rdx, r8, r9 and on the stack, and wants rdi, rsi and xmm6 to 15 back as they were.
+guest:                                  ; rax = the function
+    push rdi
+    push rsi
+    mov rdi, rcx
+    mov rsi, rdx
+    mov rdx, r8
+    mov rcx, r9
+    mov r8, [rsp + 56]
+    mov r9, [rsp + 64]
+    sub rsp, 56
+    vmovups [rsp], xmm6
+    vmovups [rsp + 16], xmm7
+    vmovups [rsp + 32], xmm8
+    call rax
+    vmovups xmm6, [rsp]
+    vmovups xmm7, [rsp + 16]
+    vmovups xmm8, [rsp + 32]
+    add rsp, 56
+    pop rsi
+    pop rdi
+    ret
+%macro PUBLIC 1
+%1:
+    lea rax, [%%inside]
+    jmp guest
+%%inside:
+%endmacro
+%else
+%macro PUBLIC 1
+%1:
+%endmacro
+%endif
 
 ; --------------------------------------------------------------------------------------------- reading bits quickly
 ; w holds the next bits, the first one on top, and `have` says how many of them are counted. FILL reads eight bytes, but
@@ -20,10 +54,14 @@ section .text
 %define w    r11
 %define have rbx
 
-%macro START 0                          ; rax = the place in bits
+%macro START 0-1                        ; rax = the place in bits; goes to %1 if it is not in the file any more
     mov p, rax
     shr p, 3
     add p, data
+%if %0
+    cmp p, last
+    ja %1
+%endif
     and eax, 7
     mov w, [p]
     bswap w
@@ -52,30 +90,532 @@ section .text
     sub rax, have
 %endmacro
 
-enter:                                  ; saves the registers and starts at the place in Bits (.data, .bytes, .pos)
-    pop rax
+%define last r9                         ; no reading from beyond here
+%define step rdx
+
+; --------------------------------------------------------------------------------------------- one frame of a FLAC file
+; size_t frame(const Flac *f, size_t at, int64_t want, int64_t spot[2])       see decode.h
+; All of it, by hand, because it is so much shorter. While it works: data = the file, place = where we are, in bits.
+%define place r15
+%define guess rdi                       ; the weights of this channel
+%define to    rsi                       ; the next sample goes here, the one after it `step` bytes further on
+%define bits  ebx
+%define size  ebp
+%define order r13d
+%define left  r14d
+
+%define F_FILE  0                       ; Flac
+%define F_BYTES 8
+%define F_OUT   24
+%define F_TOTAL 32
+%define F_BLOCK 40
+%define F_BITS  48
+%define G_C     16                      ; Guess
+%define G_WASTE 592
+%define GUESS   608
+
+%define V_N     rsp                     ; what stands on the stack: samples in the frame
+%define V_LEFT  rsp + 8                 ; channels to come
+%define V_KIND  rsp + 16                ; how they belong together, times 8, plus the number of the channel
+%define V_MOST  rsp + 24                ; the largest order
+%define V_OUT   rsp + 32                ; where the samples go, 0 = nowhere
+%define V_WANT  rsp + 40
+%define V_AT    rsp + 48
+%define V_FLAC  rsp + 56
+%define V_SPOT  rsp + 64
+%define V_GUESS rsp + 72                ; two of them, the second one for what nobody hears
+
+simple: db 0, 0, 0, 0,  1, 0, 0, 0,  2, -1, 0, 0,  3, -3, 1, 0,  4, -6, 4, -1      ; the weights of the simple guesses, order 0 to 4
+fold16: dq 0xfffbffe7ffaffe1f, 0x8005   ; x^80 / (x^16 + x^15 + x^2 + 1) without its first bit; and the divisor without its first
+
+get:                                    ; eax = the next cl bits, 0 to 32; changes rcx and r11
+    movzx ecx, cl
+    mov rax, place
+    shr rax, 3
+    add rax, data
+    cmp rax, last
+    cmova rax, last
+    mov rax, [rax]
+    bswap rax
+    mov r11d, r15d
+    and r11d, 7
+    shlx rax, rax, r11
+    add place, rcx
+    shr rax, 1
+    not ecx
+    shrx rax, rax, rcx
+    ret
+
+get_signed:
+    call get
+    inc ecx                             ; = 32 - the number of bits: the shifts only look at the last five bits of it
+    shl eax, cl
+    sar eax, cl
+    ret
+
+%macro SIGN_LAST 0                      ; eax: 0 -1 1 -2 2 -> 0 1 2 3 4
+    mov ecx, eax
+    sar ecx, 31
+    add eax, eax
+    xor eax, ecx
+%endmacro
+
+; The checksum over everything from byte rsi of the file up to the place, the checksum itself included: then the remainder
+; is 0 (jz). dx = the divisor without its first bit. Eight bytes at a time: v x^16 minus the quotient times the divisor.
+checksum:
+    add rsi, data
+    mov rdi, place
+    shr rdi, 3
+    add rdi, data
+    xor eax, eax
+.eight:
+    cmp dh, 7                           ; the short one over the head has another divisor
+    je .byte
+    lea rcx, [rsi + 8]
+    cmp rcx, rdi
+    ja .byte
+    shl rax, 48
+    mov r8, [rsi]
+    bswap r8
+    xor rax, r8
+    vmovq xmm0, rax
+    vpclmulqdq xmm1, xmm0, [fold16], 0x00
+    vpunpckhqdq xmm1, xmm1, xmm1
+    vpxor xmm1, xmm1, xmm0
+    vpclmulqdq xmm1, xmm1, [fold16], 0x10
+    vmovq rax, xmm1
+    mov rsi, rcx
+    jmp .eight
+.byte:
+    cmp rsi, rdi
+    jae .done
+    xor ah, [rsi]
+    inc rsi
+    mov cl, 8
+.bit:
+    add ax, ax
+    jnc .none
+    xor eax, edx
+.none:
+    dec cl
+    jnz .bit
+    jmp .byte
+.done:
+    test ax, ax
+    ret
+
+PUBLIC frame
+    mov rax, [rdi + F_FILE]
+    mov eax, [rax + rsi]
+    bswap eax                           ; 15 fixed bits, 1 how frames are counted, 4 size, 4 rate, 4 channels, 4 not needed
+    mov r8d, eax
+    shr r8d, 17
+    cmp r8d, 0x7ffc
+    je .head
+    xor eax, eax
+    ret
+.head:
     push rbx
     push rbp
     push r12
     push r13
     push r14
     push r15
+    mov ebx, eax
+    sub rsp, 2 * GUESS
+    push rcx
     push rdi
+    push rsi
+    push rdx
+    mov data, [rdi + F_FILE]
+    mov last, [rdi + F_BYTES]
+    lea last, [last + data + 8]
+    mov place, rsi
+    shl place, 3
+    add place, 32
+    lea rdi, [rsp + 32]
+    mov ecx, 2 * GUESS / 4
+    xor eax, eax
+    rep stosd
+
+    mov cl, 8                           ; the number of the frame, written like a letter in UTF-8
+    call get
+    mov r13d, eax
+    not al
+    lzcnt ebp, eax
+    xor ebp, 31                         ; 7 = one byte, 5 = two, 4 = three..
+    bzhi r13d, r13d, ebp
+.more:
+    cmp ebp, 6
+    jae .number
+    inc ebp
+    mov cl, 8
+    call get
+    and eax, 63
+    shl r13, 6
+    or r13, rax
+    jmp .more
+.number:
+
+    mov ecx, ebx                        ; how many samples
+    shr ecx, 12
+    and ecx, 15
+    jz .no
+    mov eax, 1
+    cmp cl, 8
+    jae .power
+    cmp cl, 6
+    jae .written
+    mov al, 144
+    cmp cl, 1
+    jne .power
+    mov al, 96
+.power:
+    shl eax, cl
+    jmp .samples
+.written:
+    sub ecx, 5
+    shl ecx, 3
+    call get
+    inc eax
+.samples:
+    mov left, eax
+
+    mov ecx, ebx                        ; the rate may be written here once more: not needed
+    shr ecx, 8
+    and ecx, 15
+    sub ecx, 12
+    jb .rate
+    add place, 8
+    jrcxz .rate
+    add place, 8
+.rate:
+    add place, 8                        ; the checksum of the head
+    mov rsi, [rsp + 8]
+    mov edx, 0x700
+    call checksum
+    jnz .no
+
+    mov rdi, [rsp + 16]
+    bt ebx, 16                          ; counted in samples or in frames
+    jc .counted
+    imul r13, [rdi + F_BLOCK]
+.counted:
+    mov rax, [rsp + 24]
+    mov [rax], r13
+    mov [rax + 8], r14
+    xor eax, eax
+    mov rdx, [rsp]
+    test rdx, rdx
+    js .where                           ; only looking
+    cmp rdx, r13
+    jne .no
+    lea rax, [rdx + r14]
+    cmp rax, [rdi + F_TOTAL]
+    ja .no
+    shl rdx, 3
+    mov rax, [rdi + F_OUT]
+    add rax, rdx
+.where:
     push rax
-    mov data, [rdi]
-    mov rax, [rdi + 16]
-    START
-    ret
-leave:                                  ; the place goes back to Bits
-    PLACE
-leave_at:
-    pop rdi
-    mov [rdi + 16], rax
-    mov rcx, [rdi + 8]
-    shl rcx, 3
-    cmp rcx, rax                        ; still inside? The answer of rice()
-    setae al
-    movzx eax, al
+    push 1
+
+    mov eax, ebx                        ; how the channels belong together: 0 there is only one, 4 not at all,
+    shr eax, 4                          ; 1 left and difference, 2 difference and right, 3 middle and difference
+    and eax, 15
+    lea ecx, [rax + 1]
+    sub eax, 7
+    ja .related
+    xor eax, eax
+    cmp cl, 1
+    je .kind
+    mov al, 4
+    jmp .kind
+.related:
+    mov cl, 2
+    cmp al, 3
+    jbe .kind
+    mov al, 5                           ; there is no such kind
+.kind:
+    shl eax, 3
+    push rax
+    push rcx
+    push r14
+    cmp al, 32
+    ja .bad
+
+.channel:
+    mov left, [V_N]
+    mov ecx, [V_KIND]
+    mov eax, 1 << 9 | 1 << 16 | 1 << 25 ; a difference needs one bit more
+    mov rbx, [V_FLAC]
+    mov bits, [rbx + F_BITS]
+    bt eax, ecx
+    adc bits, 0
+    and ecx, 7
+    lea guess, [V_GUESS + GUESS]        ; this one is not heard: all its samples go to one place
+    lea to, [guess + G_WASTE + 8]
+    xor edx, edx
+    cmp ecx, 1
+    ja .kinds
+    mov rax, [V_OUT]
+    test rax, rax
+    jz .kinds
+    lea guess, [V_GUESS + rcx * 8]
+    lea to, [rax + rcx * 4]
+    mov dl, 8
+.kinds:
+
+    mov cl, 8
+    call get
+    xor ebp, ebp
+    shr eax, 1
+    jnc .whole
+    mov r8d, eax
+.wasted:                                ; the lowest bits are all 0 and left out: a 0 for each, then a 1
+    inc ebp
+    dec bits
+    jz .bad
+    mov cl, 1
+    call get
+    dec eax
+    jnz .wasted
+    mov eax, r8d
+.whole:
+    mov [guess + G_WASTE], rbp
+    mov r8d, eax                        ; r8 = kind: 0 always the same, 1 written out, 8 to 12 simple guess, 32 to 63 own weights
+    cmp eax, 64
+    jae .bad
+    lea order, [rax - 31]
+    cmp eax, 32
+    jae .first
+    xor eax, 1
+    mov order, eax
+    cmp eax, 1
+    jbe .first                          ; always the same = guess the one before, and no difference
+    lea order, [r8 - 8]
+    cmp order, 4
+    ja .bad
+.first:
+    cmp order, left
+    ja .bad
+    cmp order, [V_MOST]
+    jbe .most
+    mov [V_MOST], order
+.most:
+    mov ebp, order
+.start:                                 ; the first samples are written out
+    dec ebp
+    js .weights
+    mov ecx, bits
+    call get_signed
+    mov [to], eax
+    add to, step
+    jmp .start
+
+.weights:
+    cmp r8d, 32
+    jb .known
+    mov cl, 4
+    call get
+    lea r8d, [rax + 33]
+    mov cl, 5
+    call get
+    cmp eax, 15
+    ja .bad
+    mov [guess], rax
+.known:
+    lea r10, [simple]
+    lea r10, [r10 + r13 * 4]
+    xor ebp, ebp
+.weight:
+    cmp ebp, order
+    jae .weighted
+    movsx eax, byte [r10 + rbp]
+    cmp r8d, 32
+    jb .take
+    lea ecx, [r8 - 32]
+    call get_signed
+.take:
+    cdqe
+    mov ecx, ebp
+    shl ecx, 4
+    mov [guess + rcx + G_C], rax
+    inc ebp
+    jmp .weight
+
+.weighted:                              ; the first samples become differences, too, from a guess out of silence
+    test edx, edx
+    jz .parts
+    mov r10, to
+.back:
+    dec ebp
+    js .parts
+    sub r10, 8
+    xor ecx, ecx
+    xor r11d, r11d
+.sum:
+    cmp ecx, ebp
+    jae .summed
+    mov rax, rcx
+    neg rax
+    movsxd rax, dword [r10 + rax * 8 - 8]
+    add ecx, ecx
+    imul rax, [guess + rcx * 8 + G_C]
+    shr ecx, 1
+    add r11, rax
+    inc ecx
+    jmp .sum
+.summed:
+    mov ecx, [guess]
+    sar r11, cl
+    mov eax, [r10]
+    sub eax, r11d
+    SIGN_LAST
+    mov [r10], eax
+    jmp .back
+
+.parts:                                 ; the differences, in 1, 2, 4.. parts with a k of their own
+    mov size, left
+    xor eax, eax
+    cmp r8d, 1
+    cmove eax, bits
+    jbe .plain
+    mov cl, 2
+    call get
+    cmp eax, 1
+    ja .bad
+    lea bits, [rax + 4]                 ; bits = how many bits tell k
+    mov cl, 4
+    call get
+    shrx size, left, eax
+    shlx ecx, size, eax
+    cmp ecx, left
+    jne .bad
+    cmp size, order
+    jb .bad
+.part:
+    mov ecx, bits
+    call get
+    inc eax
+    bt eax, bits
+    jc .long
+    lea r8d, [rax - 1]
+    mov ecx, size
+    sub ecx, order
+    call rice
+    jmp .next
+.long:                                  ; all bits of k are 1: written out plainly
+    mov cl, 5
+    call get
+.plain:                                 ; eax = bits for each
+    mov r8d, eax
+    sub order, size
+.same:
+    jz .next
+    mov ecx, r8d
+    call get_signed
+    SIGN_LAST
+    mov [to], eax
+    add to, step
+    inc order
+    jmp .same
+.next:
+    xor order, order
+    sub left, size
+    jnz .part
+    inc dword [V_KIND]
+    dec dword [V_LEFT]
+    jnz .channel
+
+    add place, 7 + 16
+    and place, -8
+    mov rax, place
+    shr rax, 3
+    lea rax, [rax + data + 8]
+    cmp rax, last
+    ja .bad
+    mov rsi, [V_AT]
+    mov edx, 0x8005
+    call checksum
+    jnz .bad
+    mov rdi, [V_OUT]
+    test rdi, rdi
+    jz .good
+    mov rsi, [V_N]
+    lea rdx, [V_GUESS]
+    mov ecx, [V_MOST]
+    inc ecx
+    shr ecx, 1
+    call predict
+
+    mov rdi, [V_OUT]                    ; whole numbers become floats, and the difference of two channels two channels
+    mov rdx, [V_FLAC]
+    mov eax, 128
+    sub eax, [rdx + F_BITS]
+    shl eax, 23
+    vmovd xmm4, eax
+    vbroadcastss ymm4, xmm4             ; 2 ^ (1 - bits)
+    vbroadcasti128 ymm5, [V_GUESS + G_WASTE]
+    vpshufd ymm5, ymm5, 0x88
+    vpcmpeqd ymm3, ymm3, ymm3
+    mov left, [V_N]
+    mov ecx, [V_KIND]
+    shr ecx, 3
+.four:
+    vmovdqu ymm0, [rdi]                 ; a b a b a b a b
+    vpsllvd ymm0, ymm0, ymm5
+    cmp ecx, 3
+    ja .float
+    vpshufd ymm1, ymm0, 0xf5            ; b b b b ..
+    vpshufd ymm2, ymm0, 0xa0            ; a a a a ..
+    je .middle
+    dec ecx
+    js .one
+    jz .left
+    vpaddd ymm2, ymm2, ymm1             ; difference and right: a + b, b
+    vpblendd ymm0, ymm0, ymm2, 0x55
+    jmp .again
+.left:                                  ; left and difference: a, a - b
+    vpsubd ymm2, ymm2, ymm1
+    vpblendd ymm0, ymm0, ymm2, 0xaa
+    jmp .again
+.one:
+    vmovdqa ymm0, ymm2
+.again:
+    inc ecx
+    jmp .float
+.middle:                                ; middle and difference: a + (b + 1) / 2, a - b / 2
+    vpsubd ymm0, ymm1, ymm3
+    vpsrad ymm0, ymm0, 1
+    vpaddd ymm0, ymm0, ymm2
+    vpsrad ymm1, ymm1, 1
+    vpsubd ymm2, ymm2, ymm1
+    vpblendd ymm0, ymm0, ymm2, 0xaa
+.float:
+    vcvtdq2ps ymm0, ymm0
+    vmulps ymm0, ymm0, ymm4
+    sub left, 4
+    jb .rest
+    vmovups [rdi], ymm0
+    add rdi, 32
+    jmp .four
+.rest:                                  ; 0 to 3 more; what comes after them belongs to another core
+    test r14b, 2
+    jz .last
+    vmovups [rdi], xmm0
+    add rdi, 16
+    vextractf128 xmm0, ymm0, 1
+.last:
+    test r14b, 1
+    jz .good
+    vmovlps [rdi], xmm0
+.good:
+    mov rax, place                      ; the length of the frame
+    shr rax, 3
+    sub rax, [V_AT]
+.leave:
+    add rsp, 72 + 2 * GUESS
     pop r15
     pop r14
     pop r13
@@ -84,17 +624,28 @@ leave_at:
     pop rbx
     vzeroupper
     ret
+.bad:                                   ; what was written so far is noise
+    mov rdi, [V_OUT]
+    test rdi, rdi
+    jz .zero
+    mov ecx, [V_N]
+    add ecx, ecx
+    xor eax, eax
+    rep stosd
+.zero:
+    xor eax, eax
+    jmp .leave
+.no:
+    sub rsp, 40
+    jmp .zero
 
 ; ------------------------------------------------------------------------------------------------------------ rice
-; int rice(Bits *b, int32_t *out, int64_t step, int64_t n, int k)
-; One filling is enough for two numbers of music with 24 bits.
-%define out  rsi
-%define step rdx
+; The next ecx numbers, each a row of zeros, a 1 and k bits, go to `to`. One filling is enough for two numbers of music with
+; 24 bits. If the file ends before, the place is beyond its end afterwards, that is all.
 %define n    rcx
 %define k    r8
 %define k1   rdi                        ; k + 1
 %define tail rbp                        ; 63 - k
-%define last r9                         ; no reading from beyond here
 %define z    rax
 %define u    r13
 %define t    r14
@@ -111,24 +662,25 @@ leave_at:
     dec z
     shlx z, z, k
     add u, z                            ; (zeros - 1) * 2^k + 2^k + bits
-    mov [out], r13d
-    add out, step
-    dec n
-    jz leave
+    mov [to], r13d
+    add to, step
+    dec ecx
+    jz .end
 %endmacro
 
 rice:
-    mov last, [rdi]
-    add last, [rdi + 8]
-    add last, 8
-    call enter
-    test n, n
-    jz leave
-    shl step, 2
-    mov r8d, r8d
-    lea k1, [k + 1]
+    push rbx
+    push rbp
+    push rdi
+    push r13
+    push r14
+    test ecx, ecx
+    jz .out
+    lea edi, [k + 1]
     mov tail, k
     xor tail, 63
+    mov rax, place
+    START .out
 .two:
     cmp p, last
     ja .end
@@ -141,11 +693,12 @@ rice:
     PLACE
     mov u, -1
 .zero:
+    mov place, rax
     lea t, [rax + 64]                   ; is the place still inside?
     shr t, 3
     add t, data
     cmp t, last
-    ja .bad
+    ja .out
     inc u
     mov t, rax
     xor t, 7                            ; the highest bit of a byte comes first
@@ -153,31 +706,37 @@ rice:
     bt [data], t
     jnc .zero
     shlx u, u, k
-    mov r15, rax
-    START
+    mov place, rax
+    START .out
     shrx t, w, tail
     shr t, 1
     or u, t
-    lea rax, [r15 + k]
-    START
-    mov [out], r13d
-    add out, step
-    dec n
+    lea rax, [place + k]
+    START .out
+    mov [to], r13d
+    add to, step
+    dec ecx
     jnz .two
 .end:
-    jmp leave
-.bad:                                   ; not a place inside: rice() answers 0
-    jmp leave_at
+    PLACE
+    mov place, rax
+.out:
+    pop r14
+    pop r13
+    pop rdi
+    pop rbp
+    pop rbx
+    ret
 
 ; --------------------------------------------------------------------------------------------------------- predict
-; void predict(int32_t *s, int64_t n, const Guess *g, int64_t pairs)       Guess: .shift[2], .c[36][2], all 64 bits
+; rdi = the samples, left right left right.., rsi = how many of each, rdx = Guess, ecx = half the number of weights
 ;
 ; Every sample has to wait for the one before it: that is what makes this slow, not the multiplications. So left and
 ; right are done side by side, and the sums are turned round: a finished sample is at once multiplied with all weights
 ; and added to the sums of the samples to come. Those stand on the stack, two moments in time (left, right, left, right)
 ; to a register. Only the very next sample takes the short way, through registers alone.
 %define s     rdi
-%define left  rsi
+%define todo  rsi
 %define shift rdx
 %define c     rdx + 16
 
@@ -207,7 +766,7 @@ predict:
     vpunpckhdq xmm5, xmm5, xmm5
     vpaddq xmm2, xmm3, xmm5             ; xmm2 = the second one
     vshufps xmm3, xmm1, xmm2, 0x88
-    dec left
+    dec todo
     jz .one
     vmovups [s], xmm3
     vpmuldq xmm5, xmm1, [c + 16]
@@ -227,19 +786,46 @@ predict:
     cmp rax, rcx
     jb .ahead
     add s, 16
-    dec left
+    dec todo
     jnz .moment
     jmp .out
 .one:
     vmovlps [s], xmm3
 .out:
     mov rsp, r11
+    ret
+
+enter:                                  ; saves the registers and starts at the place in Bits (.data, .bytes, .pos)
+    pop rax
+    push rbx
+    push rbp
+    push r12
+    push r13
+    push r14
+    push r15
+    push rdi
+    push rax
+    mov data, [rdi]
+    mov rax, [rdi + 16]
+    START
+    ret
+leave:                                  ; the place goes back to Bits
+    PLACE
+    pop rdi
+    mov [rdi + 16], rax
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbp
+    pop rbx
     vzeroupper
     ret
 
 ; ----------------------------------------------------------------------------------------------------------- pairs
 ; void pairs(Bits *b, float *out, int64_t n, const uint32_t *quick, const Codes *codes, int more)
 ; No branch asks whether a number is 0: that would be guessed wrong all the time. A 0 may get a sign, it does no harm.
+%define out   rsi
 %define quick rcx
 %define power r8
 %define LEAF  8208 * 4
@@ -259,7 +845,7 @@ predict:
     mov [out + %1], r13d
 %endmacro
 
-pairs:
+PUBLIC pairs
     call enter
     mov r9d, r9d
 .next:
@@ -334,7 +920,7 @@ pairs:
 ; ------------------------------------------------------------------------------------------------------------- mix
 ; void mix(float *sum, const float *x, int64_t step, const float *matrix, int64_t rows)
 ; Eight sums of eight, because a processor starts two of these every step and needs four steps for each.
-mix:
+PUBLIC mix
 %assign i 0
 %rep 8
     vxorps xmm %+ i, xmm %+ i, xmm %+ i
@@ -363,7 +949,7 @@ mix:
 
 ; ------------------------------------------------------------------------------------------------------------ fold
 ; void fold(float *out, const float *v, const float *window)
-fold:
+PUBLIC fold
 %assign i 0
 %rep 4
     vxorps xmm %+ i, xmm %+ i, xmm %+ i

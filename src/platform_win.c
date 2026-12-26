@@ -116,14 +116,17 @@ int song_load(const char *path) {
 
 // The show goes on with the music it has until the new song is ready.
 static volatile LONG loading;
+static void card_ask(void);
 static void load(void *path) {
     fast_floats();
+    card_ask();
     int rate = song_load(path);
     if (rate) {
         song_rate = rate; paused = 0; clock_set(0, 0); sound_order++;
         if (song[1]) { Sleep(500); give(song[1]); song[1] = 0; }     // the sound thread may just be reading it
-    } else MessageBoxA(window, NO_SONG, "artscii", MB_ICONINFORMATION);
-    loading = 0;
+    }
+    loading = 0;                                                        // before the message: the show does not wait for somebody to read it
+    if (!rate) MessageBoxA(window, NO_SONG, "artscii", MB_ICONINFORMATION);
 }
 static void load_soon(char *path) { if (!InterlockedExchange(&loading, 1)) sys_thread(load, path); }
 
@@ -142,6 +145,20 @@ static UINT32 card_frames;
 
 static IMMDevice *usual_card(void) { IMMDevice *d = 0; IMMDeviceEnumerator_GetDefaultAudioEndpoint(devices, eRender, eMultimedia, &d); return d; }
 
+static void card_ask(void) {                                            // at which rate does it run? With objects of its own: the sound may be playing
+    IMMDeviceEnumerator *all = 0;
+    IMMDevice *d = 0;
+    IAudioClient *c = 0;
+    WAVEFORMATEX *mix = 0;
+    CoInitializeEx(0, COINIT_MULTITHREADED);
+    CoCreateInstance(&CLSID_MMDeviceEnumerator, 0, CLSCTX_ALL, &IID_IMMDeviceEnumerator, (void **)&all);
+    if (all) IMMDeviceEnumerator_GetDefaultAudioEndpoint(all, eRender, eMultimedia, &d);
+    if (d) IMMDevice_Activate(d, &IID_IAudioClient, CLSCTX_ALL, 0, (void **)&c);
+    if (c && SUCCEEDED(IAudioClient_GetMixFormat(c, &mix))) { card_rate = (int)mix->nSamplesPerSec; CoTaskMemFree(mix); }
+    DROP(c); DROP(d); DROP(all);
+    CoUninitialize();
+}
+
 static void sound_close(void) { DROP(writer); DROP(heard); DROP(volume); DROP(card); CoTaskMemFree(card_id); card_id = 0; }
 
 static int sound_open(void) {
@@ -153,8 +170,6 @@ static int sound_open(void) {
     IMMDevice_GetId(d, &card_id);
     IMMDevice_Activate(d, &IID_IAudioClient, CLSCTX_ALL, 0, (void **)&card);
     DROP(d);
-    WAVEFORMATEX *mix = 0;
-    if (card && SUCCEEDED(IAudioClient_GetMixFormat(card, &mix))) { card_rate = (int)mix->nSamplesPerSec; CoTaskMemFree(mix); }
     if (card && SUCCEEDED(IAudioClient_Initialize(card, AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, 5000000, 0, &f, 0))
         && SUCCEEDED(IAudioClient_GetBufferSize(card, &card_frames))
         && SUCCEEDED(IAudioClient_GetService(card, &IID_IAudioRenderClient, (void **)&writer))

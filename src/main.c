@@ -9,7 +9,6 @@ char *own_song;
 static int width, height;
 
 static double floor_(double x) { double n = (double)(long long)x; return n > x ? n - 1 : n; }
-static double wrap(double x, double len) { return len > 0 ? x - floor_(x / len) * len : x; }
 static double abs_(double x) { return x < 0 ? -x : x; }
 
 // ---- small text -------------------------------------------------------------------------------------------------
@@ -44,34 +43,33 @@ static double number(const char **s) {
 }
 
 // ---- which scene ------------------------------------------------------------------------------------------------
-static const Scene *scene_at(double bar, float *k, int *index, double *start) {
-    double all = 0, at = 0;
-    for (int i = 0; i < scene_count; i++) all += scene_list[i]->bars;
-    double x = wrap(bar, all);
-    int i = 0;
-    while (i < scene_count - 1 && x >= at + scene_list[i]->bars) at += scene_list[i++]->bars;
-    *k = (float)((x - at) / scene_list[i]->bars);
-    *index = i;
-    *start = bar - (x - at);
-    return scene_list[i];
-}
-
+// The bars of the show are counted through: the music begins again after its last second, the show goes on.
 static double bar_at(double t) { Beat b; music_at(t, &b); return b.bar; }
+static double round_(void) { return floor_(bar_at(music_length() - .01) + 1); }     // how many bars the music has
+
+static const Act *act_at(double bar, double *start) {
+    double all = 0, at;
+    for (int i = 0; i < show_acts; i++) all += show_plan[i].bars;
+    at = floor_(bar / all) * all;
+    const Act *p = show_plan;
+    while (p < show_plan + show_acts - 1 && bar >= at + p->bars) at += (p++)->bars;
+    *start = at;
+    return p;
+}
 
 static double time_of(double bar) {                                     // the bars only ever grow: halve until found
-    double a = 0, b = music_length();
+    double len = music_length(), n = floor_(bar / round_()), a = 0, b = len;
+    bar -= n * round_();
     while (b - a > 1e-4) { double m = (a + b) / 2; if (bar_at(m) < bar) a = m; else b = m; }
-    return b;
+    return n * len + b;
 }
 
-static double jump(double t, int by) {                                  // where the scene before or after this one starts
-    float k; int i; double start, len = music_length();
-    t = wrap(t, len);
-    const Scene *s = scene_at(bar_at(t), &k, &i, &start);
-    if (by > 0) start += s->bars;
-    else if (k * s->bars < 1) scene_at(start - .5, &k, &i, &start);     // right after the start: the one before
-    if (start < 0) scene_at(bar_at(len - .01), &k, &i, &start);
-    return start >= bar_at(len - .01) ? 0 : time_of(start);
+static double jump(double t, int by) {                                  // where the act before or after this one starts
+    double start, len = music_length(), n = floor_(t / len), bar = n * round_() + bar_at(t - n * len);
+    const Act *p = act_at(bar, &start);
+    if (by > 0) start += p->bars;
+    else if (bar - start < 1) act_at(start - .5, &start);              // right after the start: the one before
+    return start < 0 ? 0 : time_of(start);
 }
 
 // ---- clock ------------------------------------------------------------------------------------------------------
@@ -188,6 +186,7 @@ static void rate_display(uint32_t *bgra, int pitch, const char *scene) {
 
 // ---- drawing ----------------------------------------------------------------------------------------------------
 void show_init(void) {
+    engine_sign = "artscii by hack.fo";
     for (int i = 0; i < scene_count; i++) if (scene_list[i]->init) scene_list[i]->init();
 }
 
@@ -201,11 +200,14 @@ void show_size(int w, int h) {
 
 static const Scene *picture(double t, uint32_t *bgra, int pitch) {
     Beat b;
-    int i; double start;
-    music_at(wrap(t, music_length()), &b);
-    const Scene *s = scene_at(b.bar, &b.k, &i, &start);
-    engine_draw(&b, s, bgra, pitch);
-    return s;
+    double start, len = music_length(), n = floor_(t / len);
+    music_at(t - n * len, &b);
+    double bar = n * round_() + b.bar;
+    const Act *p = act_at(bar, &start);
+    b.k = (float)((p->from + bar - start) / p->scene->bars);
+    engine_turned = p->turned;
+    engine_draw(&b, p->scene, bgra, pitch);
+    return p->scene;
 }
 
 void show_draw(double t, uint32_t *bgra, int pitch) {
@@ -218,26 +220,26 @@ void show_draw(double t, uint32_t *bgra, int pitch) {
 // ---- test switches ----------------------------------------------------------------------------------------------
 static char report[8192];
 
-// --bench: every scene for the same time, as fast as it goes. "least" is the number to compare on a busy machine.
+// --bench: every act of the show for as long as it is, as fast as it goes. "least" is the number to compare on a busy machine.
 static int bench(double seconds) {
     uint32_t *bgra = mem((size_t)width * height * 4);
     char *p = report;
-    double bar = 0;
+    double bar = 0, all = 0, all_sum = 0, all_worst = 0;
+    int all_n = 0;
+    for (int i = 0; i < show_acts; i++) all += show_plan[i].bars;
     p = num(p, width, 0, 0); p = put(p, " x "); p = num(p, height, 0, 0); p = put(p, ", "); p = num(p, threads, 0, 0);
     p = put(p, " threads. Milliseconds for one picture:\n");
-    p = put(p, "                   least average   worst |  scene  choose     set | pictures/s\n");
-    double all_sum = 0; int all_n = 0; double all_worst = 0;
-    for (int i = 0; i < scene_count; bar += scene_list[i++]->bars) {
-        const char *name = scene_list[i]->name;
+    p = put(p, "  bar              least average   worst |  scene  choose     set | pictures/s\n");
+    for (int i = 0; i < show_acts; bar += show_plan[i++].bars) {
         double sum = 0, least = 1e9, worst = 0, step[3] = { 0, 0, 0 };
-        double from = time_of(bar), secs = time_of(bar + scene_list[i]->bars) - from, until = now() + seconds / scene_count;
+        double from = time_of(bar), secs = time_of(bar + show_plan[i].bars) - from, until = now() + seconds * show_plan[i].bars / all;
         int n = 0;
         for (double t = 0; now() < until || n < 8; n++) {
             double q = now();
             picture(from + t, bgra, width);
             q = (now() - q) * 1000;
             t += 1 / 60.;
-            if (t > secs - .02) t = 0;                                  // the scene is over: from its start again
+            if (t > secs - .02) t = 0;                                  // the act is over: from its start again
             if (n < 3) continue;                                        // the first ones fill the caches
             sum += q;
             if (q < least) least = q;
@@ -245,9 +247,10 @@ static int bench(double seconds) {
             for (int j = 0; j < 3; j++) step[j] += step_ms[j];
         }
         n -= 3;
+        p = num(p, bar, 5, 0); p = put(p, "  ");
         char *line = p;
-        p = put(p, name);
-        while (p - line < 16) *p++ = ' ';
+        p = put(p, show_plan[i].scene->name);
+        while (p - line < 9) *p++ = ' ';
         p = num(p, least, 5, 2); p = num(p, sum / n, 5, 2); p = num(p, worst, 5, 2);
         p = put(p, " |");
         for (int j = 0; j < 3; j++) p = num(p, step[j] / n, 5, 2);

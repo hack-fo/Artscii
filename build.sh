@@ -4,6 +4,7 @@
 # On Windows itself: build.bat.
 #   NOASM=1   letters.c and decode_hot.c, the same loops in plain C, instead of letters.asm and decode_hot.asm
 #   OUT=dir   somewhere else than build/      DEFS=... EXTRA=...  more switches and files, for tests
+#   EXTRAS=1  the long show: with the flight over Torshavn and the ride down the canal
 #   PACK=1    also artscii-packed.exe, the same program packed by our own packer (docs/PRESS.md)
 #             PRESS="-t 120" lets it search for two minutes; it prints what it found, which is as good as searching again
 set -e
@@ -13,16 +14,22 @@ OUT=${OUT:-build}
 CC_WIN=${CC_WIN:-x86_64-w64-mingw32-gcc}
 CC_LINUX=${CC_LINUX:-gcc}
 
-FAST="-O2 -mavx2 -mfma -ffast-math"     # pictures: may use everything the processor has
+FAST="-Os -mavx2 -mfma -ffast-math"     # pictures: may use everything the processor has. The loops are written with vectors by hand: -O2 makes them 15 KB larger, not faster
+LTO="-flto -flto-partition=one"         # .. and the scenes share what they have in common
 SURE="-Os -ffp-contract=off"            # music: the same bits on every machine; small, for it is 50 times faster than needed
 PLAIN="-Os"                             # window and start: must run, and say politely what is missing, on any 64-bit processor
 BOTH="-std=gnu11 -Wall -Wextra -Isrc -ffunction-sections -fno-asynchronous-unwind-tables -fno-unwind-tables -fno-ident -fno-stack-protector"
+
+[ -z "$EXTRAS" ] || DEFS="$DEFS -DEXTRAS"
 
 compile() { # system, nasm format, then the compiler with its own switches
     sys=$1; fmt=$2; shift 2
     mkdir -p "$OUT/$sys"
     objs=
     for f in src/*.c src/*.asm $EXTRA; do
+        case $f in
+            src/world*|src/scene_torshavn.c|src/scene_trip.c) [ -n "$EXTRAS" ] || continue;;
+        esac
         case $f in
             src/platform_$sys.c) ;;
             src/platform_*|'src/*'*) continue;;
@@ -35,11 +42,11 @@ compile() { # system, nasm format, then the compiler with its own switches
             *.asm) nasm -f $fmt -Isrc/ -o "$o" "$f"; continue;;
             src/platform_*|src/main.c|src/rt.c) speed=$PLAIN;;
             src/music*|src/song*) speed=$SURE;;
-            src/decode_hot.c) speed="-O3 -mavx2 -mfma -mbmi2 -mlzcnt";;
-            src/decode*) speed="-Os -mavx2 -mfma -mbmi2 -mlzcnt -mpclmul";;     # every processor with AVX2 and FMA has these
+            src/decode_hot.c) speed="-O3 -mavx2 -mfma -mbmi2 -mlzcnt -mpclmul";;
+            src/decode.c) speed="-Oz -mavx2 -mfma -mbmi2 -mlzcnt";;     # every processor with AVX2 and FMA has these
+            src/decode*) speed="-Oz -fno-inline -mavx2 -mfma -mbmi2 -mlzcnt -mpopcnt";;     # the hot loops are in the .asm
             src/letters.c) speed="-O2 -mavx2 -mfma -ffp-contract=off";;       # the same picture as letters.asm, to the bit
-            src/world*) speed="$FAST -Os";;     # runs once, at the start
-            *) speed=$FAST;;
+            *) speed="$FAST $LTO";;
         esac
         "$@" $BOTH $speed $DEFS -c -o "$o" "$f"
     done
@@ -47,7 +54,7 @@ compile() { # system, nasm format, then the compiler with its own switches
 
 if [ $WHAT != win ]; then
     compile linux elf64 "$CC_LINUX"
-    "$CC_LINUX" -o "$OUT/artscii" $objs -Wl,--gc-sections,-z,noseparate-code -s -pthread -ldl
+    "$CC_LINUX" $FAST $LTO -o "$OUT/artscii" $objs -Wl,--gc-sections,-z,noseparate-code -s -pthread -ldl
     ls -l "$OUT/artscii"
 fi
 
@@ -60,7 +67,7 @@ if [ $WHAT != linux ]; then
         ${WINDRES:-${CC_WIN%gcc}windres} -Isrc -o "$OUT/win/artscii.rc.o" src/artscii.rc
         objs="$objs $OUT/win/artscii.rc.o"
     fi
-    "$CC_WIN" -o "$OUT/artscii.exe" $objs -nostdlib -Xlinker --stack -Xlinker 1048576,262144 -Wl,-e,start,--subsystem,windows:10.0,--gc-sections,--build-id=none,--no-insert-timestamp -s \
+    "$CC_WIN" $FAST $LTO -ffreestanding -Wa,-muse-unaligned-vector-move -o "$OUT/artscii.exe" $objs -nostdlib -Xlinker --stack -Xlinker 1048576,262144 -Wl,-e,start,--subsystem,windows:10.0,--gc-sections,--build-id=none,--no-insert-timestamp -s \
         -lkernel32 -luser32 -lgdi32 -lshell32 -lole32 -ld3d11 -ldwmapi -lsynchronization -lgcc
     ls -l "$OUT/artscii.exe"
     if [ -n "$PACK" ]; then
