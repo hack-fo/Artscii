@@ -90,7 +90,9 @@ static WIN int v_protect(u8 *p, size_t n, u32 how, u32 *old) {
     entry[0] = 0x48; entry[1] = 0xb8; R64(entry + 2) = (u64)done; entry[10] = 0xff; entry[11] = 0xe0;
     return 1;
 }
-static u64 mine(const char *s) { return !strcmp(s, "VirtualAlloc") ? (u64)v_alloc : !strcmp(s, "VirtualFree") ? (u64)v_free : !strcmp(s, "VirtualProtect") ? (u64)v_protect : 0; }
+static WIN u64 v_library(const char *s) { return !*s ? 0 : 1; }
+static WIN u64 v_address(u64 library, const char *s) { return library != 1 ? 0 : mine(s) ? mine(s) : id(s); }
+static u64 mine(const char *s) { return !strcmp(s, "LoadLibraryA") ? (u64)v_library : !strcmp(s, "GetProcAddress") ? (u64)v_address : !strcmp(s, "VirtualAlloc") ? (u64)v_alloc : !strcmp(s, "VirtualFree") ? (u64)v_free : !strcmp(s, "VirtualProtect") ? (u64)v_protect : 0; }
 
 int main(int argc, char **argv) {
     if (argc < 3) { puts("unpress packed.exe original.exe [TIMES]"); return 1; }

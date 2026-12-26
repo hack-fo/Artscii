@@ -29,22 +29,24 @@ build\words.exe > build\words.h
 
 set LTO=-flto -flto-partition=one
 set FAST=-Os -mavx2 -mfma -ffast-math
-set SMALL=-fno-schedule-insns2 -fira-algorithm=priority -fno-caller-saves -fno-tree-reassoc -fno-peephole2 -fno-reorder-functions
+set SMALL=-fno-move-loop-invariants -fno-tree-loop-im -fno-schedule-insns2 -fira-algorithm=priority -fno-caller-saves -fno-tree-reassoc -fno-peephole2 -fno-reorder-functions
 set ABI=-mabi=sysv -mno-red-zone -D_WIN64 -U__stdcall -D__stdcall=__attribute__((ms_abi)) -ffreestanding -Wa,-muse-unaligned-vector-move
 set BOTH=-std=gnu11 %SMALL% -Wall -Wextra -Isrc -ffunction-sections -fno-asynchronous-unwind-tables -fno-unwind-tables -fno-ident -fno-stack-protector
 set EXTRA=
 if defined EXTRAS set EXTRA=-DEXTRAS
+if not "%PACK%"=="0" set EXTRA=%EXTRA% -DSMALLEST
 set OBJS=
 for %%f in (src\*.c) do (
     set "NAME=%%~nf"
     set "SPEED=!FAST! !LTO! !EXTRA!"
     if "!NAME:~0,5!"=="music" set "SPEED=-Os -ffp-contract=off !LTO!"
     if "!NAME:~0,4!"=="song" set "SPEED=-Os -ffp-contract=off !LTO!"
+    if "!NAME!"=="listen" set "SPEED=-Os -ffp-contract=off -mavx2 -mfma !LTO!"
     if not defined EXTRAS for %%n in (world scene_torshavn scene_trip) do if "!NAME!"=="%%n" set SPEED=
     if "!NAME:~0,6!"=="decode" set "SPEED=-Oz -fno-inline -mavx2 -mfma -mbmi2 -mlzcnt -mpopcnt !LTO!"
     if "!NAME!"=="decode" set "SPEED=-Oz -mavx2 -mfma -mbmi2 -mlzcnt !LTO!"
     if "!NAME!"=="platform_win" set "SPEED=-Os !LTO!"
-    if "!NAME!"=="main" set "SPEED=-Os !LTO! -include build/words.h"
+    if "!NAME!"=="main" set "SPEED=-Os !LTO! !EXTRA! -include build/words.h"
     if "!NAME!"=="rt" set "SPEED=-Os"
     if exist "src\!NAME!.asm" set SPEED=
     if "!NAME!"=="platform_linux" set SPEED=

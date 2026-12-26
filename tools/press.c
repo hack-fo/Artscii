@@ -319,12 +319,14 @@ static void read_program(const char *name, size_t *len) {
     for (int i = 0; i < 16; i++) if (no[i] && dir[i].size) fail("a program with %s: not made for that", no[i]);
 }
 
-// ---- the functions it calls: they stay in a normal table, which is written anew
+// ---- the functions it calls. Their names become a list behind the data and are packed with it: a library, its functions, an
+// empty name, the next library .. The unpacker looks them up and wipes the list, for that memory has to be empty at the start.
 typedef struct { char *name; u32 thunks; int first, count; } Dll;
 static Dll dll[64];
-static struct { char *name; int number; } func[2048];
+static struct { char *name; } func[2048];
 static int dlls, funcs;
-static u32 iat, iat_end;                                                // where Windows writes the addresses
+static u32 iat, iat_end;                                                // where the addresses have to stand
+static u32 names;                                                       // where the list is
 static int by_place(const void *a, const void *b) { return ((const Dll *)a)->thunks < ((const Dll *)b)->thunks ? -1 : 1; }
 
 static void read_imports(void) {
@@ -336,14 +338,14 @@ static void read_imports(void) {
         wipe(R32(image + d + 12), strlen(l->name) + 1);
         l->thunks = R32(image + d + 16);
         l->first = funcs;
-        u32 names = R32(image + d) ? R32(image + d) : l->thunks, k = 0;
+        u32 list = R32(image + d) ? R32(image + d) : l->thunks, k = 0;
         for (;; k += 8) {
-            u64 v = R64(text(names + k));
-            wipe(names + k, 8); wipe(l->thunks + k, 8);
+            u64 v = R64(text(list + k));
+            wipe(list + k, 8); wipe(l->thunks + k, 8);
             if (!v) break;
             if (funcs == 2048) fail("too many functions");
-            if (v >> 63) func[funcs].number = (int)(v & 0xffff);
-            else { func[funcs].name = strdup(text((u32)v + 2)); wipe((u32)v, strlen(func[funcs].name) + 3); }
+            if (v >> 63) fail("a function without a name: not made for that");
+            { func[funcs].name = strdup(text((u32)v + 2)); wipe((u32)v, strlen(func[funcs].name) + 3); }
             funcs++; l->count++;
         }
         wipe(d, 20);
@@ -354,6 +356,19 @@ static void read_imports(void) {
     for (u32 i = 0; i < sects; i++)                                     // some linkers give the table a section of its own, with more in it
         if (R32(sect + 40 * i + 12) == dir[IMPORTS].at && R32(sect + 40 * i + 8) <= dir[IMPORTS].size) wipe(dir[IMPORTS].at, dir[IMPORTS].size);
     qsort(dll, (size_t)dlls, sizeof *dll, by_place);
+    for (int d = 1; d < dlls; d++) if (dll[d].thunks != dll[d - 1].thunks + 8 * (u32)dll[d - 1].count + 8) fail("a table of functions with holes");
+}
+static void write_names(void) {
+    char *p = text(names = data_end);
+#define ADD(s) do { size_t n = strlen(s) + 1; if (p + n + 2 > (char *)image + image_size) fail("no room for the names"); memcpy(p, s, n); p += n; } while (0)
+    for (int d = 0; d < dlls; d++) {
+        char *dot = strrchr(dll[d].name, '.');
+        if (dot && !strcmp(dot, ".dll")) *dot = 0;                      // Windows adds that itself
+        ADD(dll[d].name);
+        for (int i = dll[d].first; i < dll[d].first + dll[d].count; i++) ADD(func[i].name);
+        ADD("");
+    }
+    data_end = (u32)((u8 *)p - image + 8) & ~7u;                        // one more empty name ends the list
 }
 
 // ---- pointers: the only thing that depends on where the program stands. They become "so far from the start of the code"
@@ -489,40 +504,19 @@ static void write_numbers(int with_resources) {
     for (int i = 0; i < 2 * M.n; i++) fprintf(f, "%s%d", i ? "," : "", M.mask[i / M.n][i % M.n]);
     fprintf(f, "\n%%define ENTRY 0%xh\n%%define CODE 0%xh\n%%define CODELEN %u\n%%define GAP %u\n", R32(opt + 16), code, code_end - code, data - code_end);
     fprintf(f, "%%define DATALEN %u\n%%define RAWLEN %u\n%%define TAILLEN %u\n", (raw ? raw : data_end) - data, raw_end - raw, raw ? data_end - raw_end : 0);
-    fprintf(f, "%%define LIMIT 0%xh\n%%define MARK %u\n%%define IMAGESIZE 0%xh\n%%define IATPLACE 0%xh\n%%define IATLEN %u\n", limit, mark, end, iat, (iat_end - iat) / 8);
+    fprintf(f, "%%define LIMIT 0%xh\n%%define MARK %u\n%%define IMAGESIZE 0%xh\n%%define IATPLACE 0%xh\n", limit, mark, end, iat);
     fprintf(f, "%%define WINDOWS %d,%d\n%%define SUBSYSTEM %d\n%%define STACK %llu\n%%define STACKNOW %llu\n", R16(opt + 48), R16(opt + 50), R16(opt + 68), (unsigned long long)R64(opt + 72), (unsigned long long)R64(opt + 80));
     fprintf(f, "%%define RESSIZE %u\n%%define RESPLACE %d\n", with_resources ? dir[RESOURCES].size : 0, with_resources ? 4096 : 0);
 
-    // The table of functions. In front of every name there should be a guess where in the library the function is. A wrong
-    // one does no harm, Windows looks for the name then, so the last two bytes of the name before it have to do.
-    static const char *const own[3] = { "VirtualAlloc", "VirtualFree", "VirtualProtect" };      // the unpacker calls these
-    int have[3] = { 0, 0, 0 };
-    u32 at = iat;
-    fprintf(f, "%%macro IMPORTTABLE 0\nTHUNKS:\n");
-    for (int d = 0; d < dlls; d++) {
-        for (; at < dll[d].thunks; at += 8) fprintf(f, "dq 0\n");
-        fprintf(f, "list%d:\n", d);
-        for (int i = dll[d].first; i < dll[d].first + dll[d].count; i++, at += 8) {
-            if (!func[i].name) { fprintf(f, "dq 1<<63|%d\n", func[i].number); continue; }
-            for (int k = 0; k < 3; k++) if (!have[k] && !strcmp(func[i].name, own[k])) { have[k] = 1; fprintf(f, "p%s:\n", own[k]); }
-            fprintf(f, "dq name%d-BASE-2\n", i);
-        }
-        fprintf(f, "dq 0\n"); at += 8;
-    }
-    int all = have[0] && have[1] && have[2];
-    if (!all) {
-        fprintf(f, "listx:\n");
-        for (int k = 0; k < 3; k++) if (!have[k]) fprintf(f, "p%s: dq own%d-BASE-2\n", own[k], k);
-        fprintf(f, "dq 0\n");
-    }
-    fprintf(f, "THUNKEND:\nIMPORTS:\n");
-    for (int d = 0; d < dlls; d++) fprintf(f, "dd 0,0,0,dll%d-BASE,list%d-BASE\n", d, d);
-    if (!all) fprintf(f, "dd 0,0,0,dllx-BASE,listx-BASE\n");
-    fprintf(f, "times 5 dd 0\nIMPEND:\n");
-    for (int i = 0; i < funcs; i++) if (func[i].name) fprintf(f, "name%d: db \"%s\",0\n", i, func[i].name);
-    for (int k = 0; k < 3; k++) if (!have[k]) fprintf(f, "own%d: db \"%s\",0\n", k, own[k]);
-    for (int d = 0; d < dlls; d++) fprintf(f, "dll%d: db \"%s\",0\n", d, dll[d].name);
-    if (!all) fprintf(f, "dllx: db \"kernel32.dll\",0\n");
+    // What Windows itself looks up: only what the unpacker calls.
+    static const char *const own[] = { "VirtualAlloc", "VirtualFree", "VirtualProtect", "LoadLibraryA", "GetProcAddress", 0 };
+    fprintf(f, "%%define NAMES 0%xh\n%%macro IMPORTTABLE 0\nTHUNKS:\n", names);
+    for (int k = 0; own[k]; k++) fprintf(f, "p%s: dq own%d-BASE-2\n", own[k], k);
+    fprintf(f, "dq 0\nTHUNKEND:\nIMPORTS: dd 0,0,0,dll-BASE,THUNKS-BASE\ntimes 5 dd 0\nIMPEND:\n");
+    // In front of every name there should be a guess where in the library the function is. A wrong one does no harm,
+    // Windows looks for the name then, so the last two bytes of what stands before it have to do.
+    for (int k = 0; own[k]; k++) fprintf(f, "own%d: db \"%s\",0\n", k, own[k]);
+    fprintf(f, "dll: db \"kernel32\",0\n");
     fprintf(f, "%%endmacro\n");
     fclose(f);
 }
@@ -585,6 +579,7 @@ int main(int argc, char **argv) {
     for (data_end = image_size; data_end > data && !image[data_end - 1];) data_end--;
     code_end = (code_end + 7) & ~7u;                                    // the search for pointers starts right behind the code
     data_end = (data_end + 7) & ~7u;
+    write_names();
     if (data_end > end) end = data_end;
     end = (end + 7) & ~7u;
     mark_pointers();

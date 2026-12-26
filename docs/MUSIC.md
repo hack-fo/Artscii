@@ -2,8 +2,8 @@
 
 One drum & bass track, 174 beats a minute, 88 bars, 2:01, made while the program runs. There is no recording and no
 sample in the program: only a score of letters and digits, and arithmetic that turns it into sound (`src/music.c`,
-`src/tone.h`, 14 KB of machine code and tables). `src/song.c` (9 KB) is for the other case, when somebody brings their
-own song: it finds the beat, the bars and the drop.
+`src/tone.h`, 14 KB of machine code and tables). `src/listen.c` and `src/song.c` are for the other case, when somebody
+brings their own song (section 7).
 
 This page is the recipe. With it (and with the source beside it, which counts where the two differ) the track can be
 built again in another language so that every sample has the same bits. Check sums for testing are at the end.
@@ -245,36 +245,9 @@ Measured against the sound: hits sit on the right sixteenth everywhere; snare an
 
 ## 7. Somebody's own song
 
-`song_analyse()` gets the samples and finds, in well under a second for a normal song:
-
-1. **Attacks.** Five bands (25-120, 160-480, 300-2800, 1800-8000, 8500-16000 Hz), 200 values a second. An attack = how many
-   times louder than 10 ms before (logarithm, with a floor of 5 % of the loud places, so that silence does not count).
-2. **Tempo.** For 120 to 180 beats a minute: how strongly do the attacks pulse with half notes, beats, eighths and sixteenths?
-   First in pieces of 20 s, then in pieces of 5 s laid end to end with the right phase, where a difference of .001 beats a minute
-   shows over a whole song. A whole number is taken if it fits at least 98 % as well, or else a half (99 %).
-3. **Beat.** All beats laid on top of each other; the middle of the highest peak.
-4. **Bar and phrase.** For each of the four possible places of the *one*: attacks of the bass, how much bass there is, snares on
-   two and four, an emptier three, and whether the song changes every 32 beats from there. The weights were learned from ten songs.
-5. **Drop.** The bars where it gets louder, stays loud and the bass comes in. The show begins eight bars before the first good one,
-   and fades in over a third of a second. At the end the file goes on with its beginning.
-6. **Kick or snare.** What sounds on the one, on two and four, and on the odd sixteenths teaches the program what kick, snare
-   and the rest sound like *in this song*; then each hit is sorted.
-
-Three songs that the films were made for are known by length, tempo and beat, and then get their exact grid.
-
-Tested with eleven finished songs (none of them is in this project), this track, copies of the songs played faster and slower
-with silence in front, and six simple made-up tracks with known drops:
-
-| Test | Result |
-|---|---|
-| tempo of whole songs | 11 of 11; 39 of 39 copies between 122 and 179 beats a minute |
-| beat | within 2 ms for most, 4.8 ms at worst |
-| bar line | 10 of 11 (for the eleventh even the truth is not certain); 35 of 35 copies of the others |
-| drop of the made-up tracks | 6 of 6 |
-| excerpts of 20 to 60 s | tempo right in 28 of 32, everything right in 22 of 32: the shorter and calmer the piece, the more it guesses |
-
-What it cannot do: songs that change their tempo, songs played by hand, tempos outside 120-180 (they are read as half or
-double if that falls inside), bars that are not four beats.
+`src/listen.c` hears it before it is played: [LISTEN.md](LISTEN.md). `src/song.c` plays it and answers `music_at()` for it. The show begins eight
+bars before the first strong drop and fades in over a third of a second; after the end the file goes on with its beginning. Three songs that the
+films were made for are known by their length and begin where the films do.
 
 ## 8. Test values
 

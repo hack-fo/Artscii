@@ -52,6 +52,7 @@ static void frame(const Beat *q, int cols, int rows, float aspect) {
     const Ride ride = { .60f, .13f, .16f, .18f };
     stage_begin(cols, rows, aspect);
     Look look = stage_look();
+    look.trace = 0;                                             // no black columns beside what is higher than the picture
     look.rays = 2;                                              // the gaps between the slabs are narrower than a sample of light
     for (int i = 0; i < 3; i++) look.line[i] = ICE[i] * .7f;
 
@@ -66,7 +67,7 @@ static void frame(const Beat *q, int cols, int rows, float aspect) {
         cam = between(&cam, &down, way);
         cam.p[1] += 13 * way * (1 - way);                       // high over the top: straight on it would go through the slabs
         look.power = 1.05f * (1 - lin1(b, FALL - .3f, FALL - .2f)); look.reach = 9; look.mid[1] = eye - 5;
-        look.near = .8f; look.far = mix1(9, 5.5f, lin1(b, FALL, FALL + .3f)); look.dark = .02f; look.gloss = .3f; look.head = mix1(.42f, .75f, k); look.halo = 2.5f; look.trace = 0; look.nearest = .05f; look.open = 1;
+        look.near = .8f; look.far = mix1(9, 5.5f, lin1(b, FALL, FALL + .3f)); look.dark = .02f; look.gloss = .3f; look.head = mix1(.42f, .75f, k); look.halo = 2.5f; look.nearest = .05f; look.open = 1;
     } else {
         look.reach = 4.6f; look.near = away - 2; look.far = away + 2.6f; look.dark = .07f; look.gloss = .6f; look.head = .42f;
         look.floor = -3.95f; look.roof = 4.3f; look.shine = .45f + .8f * hit(&d->both, b, 8);

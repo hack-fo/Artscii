@@ -29,9 +29,9 @@ void turn3(float R[9], float x, float y, float z, float angle) {
 }
 
 // ---------------------------------------------------------------- the strokes of the drums
-// Bar and beat are known for every song, so a stroke is looked for on every sixteenth: it is there when the level jumps up.
+// A stroke is looked for on every sixteenth: it is there when the level jumps up.
 // The own music says exactly what it plays. In a song that is only listened to, hats and voices look like snares now and
-// then, and a cymbal drowns the kick: there, whatever hits on two and four is the snare, whatever hits on the one is the
+// then, and a cymbal drowns the kick: if its bars are sure, whatever hits on two and four is the snare, whatever hits on the one is the
 // kick, and other kicks have to be a quarter away from the last.
 // A whole bar without a kick, or without a snare: soft ones on their places, so that nothing on the stage ever stands still.
 enum { SIX = 512, KICK = 1, SNARE = 2, SOFT = 4 };              // SOFT * KICK, SOFT * SNARE: half as hard
@@ -46,7 +46,8 @@ static int stroke_at(int s, double t) {
     for (int j = 0; j < 5; j++) { music_at(t - .006 + j * .012, &x); kick = max1(kick, x.kick); snare = max1(snare, x.snare); if (j < 3) high = x.high - was.high; }
     const float any = max1(kick, snare), least = own ? .45f : .28f;
     int k = kick > least && kick > was.kick * 1.4f, n = snare > least && snare > was.snare * 1.4f;
-    if (own) n = (s & 7) == 4 && any > .35f, k = s & 15 ? k && !(s & 1) && !n : any > .3f || high > .15f;
+    const Heard *h = song_heard();
+    if (h && h->sure == HEARD_BARS && h->metre == 4) n = (s & 7) == 4 && any > .35f, k = s & 15 ? k && !(s & 1) && !n : any > .3f || high > .15f;
     else k *= kick < .45f ? SOFT : 1, n *= snare < .45f ? SOFT : 1;                 // a roll that begins quietly
     seen[i].step = s; seen[i].t = t;
     return seen[i].is = k * KICK | n * SNARE;
@@ -532,29 +533,34 @@ void stage_rows(const Beat *beat, Field *o, int y0, int y1) {
         }
         const f8 down = F(y / (float)o->h);
         for (int x = 0; x < line; x += 8) {
-            v3 a = V1(0, 0, 0);
+            v3 a = V1(0, 0, 0), e = a;
+            i8 face = I(-1);
             f8 t = F(0), m = F(0), on = F(0);                   // the first ray says what the sample is made of, if it meets anything at all
             for (int ray = 0; ray < rays; ray++) {
                 const int l = rays * y + ray, here = l * line + x, known = l < S.lines;
                 f8 u = steps8((2 * x + 1 + aside[rays - 1][ray]) * S.tx / S.w - S.tx, 2 * S.tx / S.w);
                 v3 d = V(mad(u, F(c->r[0]), ahead[ray].x), mad(u, F(c->r[1]), ahead[ray].y), mad(u, F(c->r[2]), ahead[ray].z));
-                f8 i = known ? _mm256_load_ps(view_z + here) : F(0), hit_ = gt(i, F(0)), near = _mm256_load_ps(over_it + x) + (known ? S.beside[l] : 0), far = F(0);
-                for (int j = 0; j < n[ray]; j++) near = mad(_mm256_load_ps(r[ray][j] + x), F(weight[ray][j]), near);
-                v3 e = V1(0, 0, 0);
+                f8 i = known ? _mm256_load_ps(view_z + here) : F(0), hit_ = gt(i, F(0));
+                const i8 who = _mm256_load_si256((const __m256i *)(view_who + (known ? here : 0)));
                 int solid_ = any(hit_);
+                // Inside a face the second ray sees what the first one saw: only edges need two.
+                if (solid_ == 255 && any(_mm256_castsi256_ps(_mm256_cmpeq_epi32(face, who))) == 255) { a = add3(a, e); continue; }
+                f8 near = _mm256_load_ps(over_it + x) + (known ? S.beside[l] : 0), far = F(0);
+                for (int j = 0; j < n[ray]; j++) near = mad(_mm256_load_ps(r[ray][j] + x), F(weight[ray][j]), near);
                 if (solid_ != 255) e = room(k, d, near, down, known && S.mirror ? _mm256_load_ps(under_z + here) : F(0), _mm256_load_si256((const __m256i *)(under_who + (known ? here : 0))), &far);
                 f8 made = keep(gt(far, F(0)), F(M_WIRE)), first = gt(t, F(0));
                 if (solid_) {
                     f8 z = 1.f / vmax(i, F(1e-6f));
-                    e = sel3(hit_, solid(k, d, i, z, near, _mm256_and_si256(_mm256_load_si256((const __m256i *)(view_who + here)), _mm256_castps_si256(hit_))), e);
+                    e = sel3(hit_, solid(k, d, i, z, near, _mm256_and_si256(who, _mm256_castps_si256(hit_))), e);
+                    if (solid_ == 255) face = who;
                     far = sel(hit_, z, far); made = sel(hit_, F(M_WALL), made);
                 }
                 a = add3(a, e);
                 t = sel(first, t, far); m = sel(first, m, made); on = sel(first, on, hit_);
             }
             // Colours a little stronger than they are; what loses its colour goes towards ice, not towards grey.
-            f8 grey = (a.x * .3f + a.y * .59f + a.z * .11f) * -.15f, e = F(k->expo * part);
-            a = V(vmax(F(0), mad(a.x, F(1.15f), grey * .30f)) * e, vmax(F(0), mad(a.y, F(1.15f), grey * .95f)) * e, vmax(F(0), mad(a.z, F(1.15f), grey * 1.75f)) * e);
+            f8 grey = (a.x * .3f + a.y * .59f + a.z * .11f) * -.15f, loud = F(k->expo * part);
+            a = V(vmax(F(0), mad(a.x, F(1.15f), grey * .30f)) * loud, vmax(F(0), mad(a.y, F(1.15f), grey * .95f)) * loud, vmax(F(0), mad(a.z, F(1.15f), grey * 1.75f)) * loud);
             _mm256_store_ps(o->r + at + x, a.x);
             _mm256_store_ps(o->g + at + x, a.y);
             _mm256_store_ps(o->b + at + x, a.z);

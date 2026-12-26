@@ -21,8 +21,8 @@ FAST="-Os -mavx2 -mfma -ffast-math"     # pictures: may use everything the proce
 LTO="-flto -flto-partition=one"         # .. and the scenes share what they have in common
 SURE="-Os -ffp-contract=off"            # music: the same bits on every machine; small, for it is 50 times faster than needed
 PLAIN="-Os"                             # window and start: must run, and say politely what is missing, on any 64-bit processor
-# What makes code of the same length easier to guess for the packer: no reordering, no other tricks. 3,200 bytes less in the packed program.
-SMALL="-fno-schedule-insns2 -fira-algorithm=priority -fno-caller-saves -fno-tree-reassoc -fno-peephole2 -fno-reorder-functions"
+# What makes code easier to guess for the packer: no reordering, constants where they are used, no other tricks. 4,700 bytes less in the packed program
+SMALL="-fno-move-loop-invariants -fno-tree-loop-im -fno-schedule-insns2 -fira-algorithm=priority -fno-caller-saves -fno-tree-reassoc -fno-peephole2 -fno-reorder-functions"
 BOTH="-std=gnu11 $SMALL -Wall -Wextra -Isrc -ffunction-sections -fno-asynchronous-unwind-tables -fno-unwind-tables -fno-ident -fno-stack-protector"
 
 [ -z "$EXTRAS" ] || DEFS="$DEFS -DEXTRAS"
@@ -53,6 +53,7 @@ compile() { # system, nasm format, then the compiler with its own switches
             src/main.c) speed="$PLAIN $LTO -include $OUT/words.h";;
             src/platform_*) speed="$PLAIN $LTO";;
             src/music*|src/song*) speed="$SURE $LTO";;
+            src/listen.c) speed="$SURE -mavx2 -mfma $LTO";;     # the same file, the same show, on every machine
             src/decode_hot.c) speed="-O3 -mavx2 -mfma -mbmi2 -mlzcnt -mpclmul";;
             src/decode.c) speed="-Oz -mavx2 -mfma -mbmi2 -mlzcnt $LTO";;     # every processor with AVX2 and FMA has these
             src/decode*) speed="-Oz -fno-inline -mavx2 -mfma -mbmi2 -mlzcnt -mpopcnt $LTO";;     # the hot loops are in the .asm
@@ -76,6 +77,7 @@ if [ $WHAT != linux ]; then
     # GCC for Windows does not align the stack for 32-byte vectors. With the last switch the assembler writes the
     # unaligned form of those instructions, which is just as fast wherever the data happens to be aligned.
     CC="$CC_WIN $ABI -ffreestanding -Wa,-muse-unaligned-vector-move"
+    [ "$PACK" = 0 ] || DEFS="$DEFS -DSMALLEST"      # the packed program has no --shot, --bench, --wav, --listen: 1,600 bytes
     compile win win64 $CC
     if [ -f src/artscii.rc ]; then
         ${WINDRES:-${CC_WIN%gcc}windres} -Isrc -o "$OUT/win/artscii.rc.o" src/artscii.rc

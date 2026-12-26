@@ -5,7 +5,7 @@
 | Command | |
 |---|---|
 | `./build.sh win` | `build/artscii.exe` packed, `build/artscii-plain.exe` not |
-| `PACK=0 ./build.sh win` | not packed |
+| `PACK=0 ./build.sh win` | not packed, with `--shot --bench --wav --listen` (1,600 bytes, not in the packed one) |
 | `PRESS="-t 120" ./build.sh win` | searches two minutes for better settings and prints them |
 | `build/press IN.exe OUT.exe -d build/win` | another program |
 
@@ -24,7 +24,7 @@ Virus scanners distrust programs that unpack themselves. `PACK=0` avoids that.
 
 | Bytes, 26 December 2026 | |
 |---|---:|
-| `artscii-plain.exe` | 152,576 |
+| `artscii-plain.exe` | 154,112 |
 | `artscii.exe` | 63,488 |
 | Limit | 65,536 |
 

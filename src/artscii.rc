@@ -1,21 +1,2 @@
-// artscii.rc - what Windows shows about the file: icon and version. About 1.3 KB of the exe.
-#include <winver.h>
+// artscii.rc - the icon of the file. A version block would cost 700 bytes that cannot be packed.
 1 ICON "artscii.ico"
-1 VERSIONINFO
-FILEVERSION 1,0,0,0
-PRODUCTVERSION 1,0,0,0
-FILEOS VOS_NT_WINDOWS32
-FILETYPE VFT_APP
-{
-    BLOCK "StringFileInfo" {
-        BLOCK "040904B0" {
-            VALUE "FileDescription", "artscii, a real-time demo in letters"
-            VALUE "FileVersion", "1.0"
-            VALUE "LegalCopyright", "MIT licence"
-            VALUE "OriginalFilename", "artscii.exe"
-            VALUE "ProductName", "artscii"
-            VALUE "ProductVersion", "1.0"
-        }
-    }
-    BLOCK "VarFileInfo" { VALUE "Translation", 0x409, 1200 }
-}

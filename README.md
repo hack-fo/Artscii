@@ -30,7 +30,7 @@ cd artscii && ./build.sh all
 | `./build.sh linux` | `build/artscii` |
 | `./build.sh all` | both |
 | `NOASM=1 ./build.sh ...` | plain C instead of `letters.asm` and `decode_hot.asm` |
-| `PACK=0 ./build.sh win` | not packed |
+| `PACK=0 ./build.sh win` | not packed; has the test switches |
 | `TITLE="TEXT" ./build.sh ...` | large text at the start; `\|` ends a line. Default: none |
 | `SIGN="TEXT" ./build.sh ...` | small text in the lower right corner. Default: none |
 | `EXTRAS=1 ./build.sh ...` | long show with Tórshavn and the canal; larger than 64 KB |
@@ -52,7 +52,7 @@ Own song, FLAC, MP3 or WAV:
 build/artscii song.flac
 ```
 
-The show starts eight bars before the first strong drop of the song. Beat and bars are found for music with a steady 120 to 180 beats a minute.
+The program finds beat, bars, parts and drops first ([docs/LISTEN.md](docs/LISTEN.md)). The show starts eight bars before the first strong drop. Songs without a clear beat start at second 0.
 
 | Switch | |
 |---|---|
@@ -62,9 +62,15 @@ The show starts eight bars before the first strong drop of the song. Beat and ba
 | `--sign TEXT` | small text in the lower right corner |
 | `--mute` | no sound |
 | `--threads N` | default: all cores |
+
+Test switches, in the Linux program and in the Windows program built with `PACK=0`:
+
+| Switch | |
+|---|---|
 | `--shot SECOND FILE.bmp` | one picture into a file |
 | `--bench [SECONDS]` | time per picture, scene by scene |
 | `--wav FILE.wav` | own track into a file |
+| `--listen SONG` | what the program finds in a song, JSON |
 | `--size WxH` | for `--shot` and `--bench`, default 1080x1920 |
 
 | Key | |
@@ -96,7 +102,8 @@ The show starts eight bars before the first strong drop of the song. Beat and ba
 | `src/engine.c`, `src/letters.asm` | light to letters, glow |
 | `src/music.c` | own track: [docs/MUSIC.md](docs/MUSIC.md) |
 | `src/decode*.c`, `src/decode_hot.asm` | FLAC, MP3, WAV |
-| `src/song.c` | beat, bars and drops of a song |
+| `src/listen.c` | beat, bars, parts and drops of a song: [docs/LISTEN.md](docs/LISTEN.md) |
+| `src/song.c` | plays the song; bar and levels at every moment |
 | `tools/press.c`, `src/unpress.asm` | packer and its unpacker: [docs/PRESS.md](docs/PRESS.md) |
 | `tools/words.c` | `TITLE` and `SIGN` into the program |
 | `src/world.c`, `data/world.bin` | map of Tórshavn: [docs/WORLD.md](docs/WORLD.md) |

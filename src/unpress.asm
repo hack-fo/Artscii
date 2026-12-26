@@ -73,7 +73,7 @@ TEXT:
         incbin  "press.res"             ; icon and version, not packed: the Explorer wants to see them
 %endif
         align   8,db 0
-        IMPORTTABLE                     ; the functions the program calls, by name, as in any other program
+        IMPORTTABLE                     ; the five functions this unpacker calls; the names of the others are packed
         align   16,db 0
 
 ; ------------------------------------------------------------------------------------------------ the unpacker
@@ -140,15 +140,26 @@ start:  sub     rsp,28h                 ; room that Windows wants to have on the
         cmp     rsi,rdi
         jb      .ptr
 
-        lea     rsi,[THUNKS]            ; Windows has looked up the functions already: copy its list to where the
-        lea     rdi,[rbx+IATPLACE-CODE] ; program has it
-%if IATLEN < 128
-        push    IATLEN
-        pop     rcx
-%else
-        mov     ecx,IATLEN
-%endif
-        rep movsq
+        lea     rsi,[OLD+NAMES]         ; the functions the program calls: the name of a library, the names of the functions,
+        lea     rdi,[rbx+IATPLACE-CODE] ; an empty name, the next library .. and two empty names at the end
+.dll:   mov     rcx,rsi
+        call    [pLoadLibraryA]
+        xchg    rbp,rax
+.over:  lodsb                           ; over the name, which is wiped: this memory has to be empty when the program starts
+        mov     byte [rsi-1],0
+        test    al,al
+        jnz     .over
+        cmp     [rsi],al
+        je      .last
+        mov     rdx,rsi
+        mov     rcx,rbp
+        call    [pGetProcAddress]
+        stosq
+        jmp     .over
+.last:  scasq                           ; there is an empty place between two libraries
+        inc     rsi
+        cmp     [rsi],al
+        jne     .dll
 
         mov     rcx,rbx                 ; from now on the code may be run and not be written
         mov     edx,CODELEN

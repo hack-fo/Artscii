@@ -50,7 +50,16 @@ double now(void) {
 }
 int cores(void) { SYSTEM_INFO s; GetSystemInfo(&s); return (int)s.dwNumberOfProcessors; }
 
-void sys_thread(void (*fn)(void *), void *arg) { CloseHandle(CreateThread(0, 0, (LPTHREAD_START_ROUTINE)(void *)fn, arg, 0, 0)); }
+// Windows hands over an argument in another register than our own functions expect it in (-mabi=sysv in build.sh),
+// so a thread begins in a function of Windows' kind. Never cast a function to give it to Windows: that hides the difference.
+static struct job { void (*fn)(void *); void *arg; } jobs[1024];
+static LONG started;
+static DWORD WINAPI begin(void *p) { struct job *j = p; j->fn(j->arg); return 0; }
+void sys_thread(void (*fn)(void *), void *arg) {
+    struct job *j = &jobs[InterlockedIncrement(&started) & 1023];
+    j->fn = fn; j->arg = arg;
+    CloseHandle(CreateThread(0, 0, begin, j, 0, 0));
+}
 void sys_sleep_on(volatile int *p, int seen) { WaitOnAddress(p, &seen, sizeof seen, INFINITE); }
 void sys_wake(volatile int *p) { WakeByAddressAll((void *)p); }
 

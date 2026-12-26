@@ -2,6 +2,7 @@
 // Knows nothing about Windows or Linux; those are platform_win.c and platform_linux.c.
 #include "app.h"
 #include "text.h"
+#include "song.h"
 #include <immintrin.h>
 
 int hud, want_window, want_gdi, want_mute, threads, song_rate = 48000;
@@ -17,7 +18,8 @@ static char *put(char *p, const char *s) { while (*s) *p++ = *s++; *p = 0; retur
 
 static char *num(char *p, double v, int digits, int decimals) {     // right-aligned to `digits` before the point
     char t[24];
-    int n = 0, unit = decimals == 2 ? 100 : decimals ? 10 : 1;
+    int n = 0, unit = 1;
+    for (int d = 0; d < decimals; d++) unit *= 10;
     if (v < 0) v = 0;
     if (v > 1e8) v = 1e8;
     unsigned u = (unsigned)(v * unit + .5);
@@ -210,8 +212,7 @@ void show_draw(double t, uint32_t *bgra, int pitch) {
     if (hud) rate_display(bgra, pitch, s->name);
 }
 
-// ---- test switches ----------------------------------------------------------------------------------------------
-static char report[8192];
+// ---- test switches: not in the packed program, which has to be small ----------------------------------------------
 #ifndef TITLE                                   // what build.sh was told
 #define TITLE ""
 #endif
@@ -219,6 +220,8 @@ static char report[8192];
 #define SIGN ""
 #endif
 
+#ifndef SMALLEST
+static char report[8192];
 // --bench: every act of the show for as long as it is, as fast as it goes. "least" is the number to compare on a busy machine.
 static int bench(double seconds) {
     uint32_t *bgra = mem((size_t)width * height * 4);
@@ -299,17 +302,50 @@ static int wav(const char *file) {
     return file_save(file, h, bytes + 44) ? 0 : 1;
 }
 
+// --listen: what the program hears in the song, as JSON. Beats, first beats of the bars and beginnings of the parts in seconds,
+// drops (the strongest first), how sure it is of beats and bars (.5 and more: it builds on them), milliseconds it took.
+static char *list(char *p, const char *name, int n) {
+    const Heard *h = song_heard();
+    p = put(p, name); p = put(p, "\": [");
+    for (int i = 0, k = 0; i < n; i++) {
+        const int j = *name != 'd' ? i : i ? i - (i <= h->best) : h->best;      // the best one, then the others
+        if (*name == 'd' && h->part[j].kind != PART_DROP) continue;
+        if (k++) p = put(p, ", ");
+        p = num(p, name[1] == 'e' ? h->beat[j] : *name == 'b' ? h->bar[j] : h->bar[h->part[j].bar], 0, 3);
+    }
+    return put(p, "], \"");
+}
+static int heard(void) {
+    static const Heard nothing;
+    const Heard *h = song_heard() ? song_heard() : &nothing;
+    char *text = mem((size_t)(h->beats + h->bars + 2 * h->parts) * 12 + 256), *p = put(text, "{\"");
+    p = list(p, "beats", h->beats); p = list(p, "bars", h->bars); p = list(p, "parts", h->parts); p = list(p, "drops", h->parts);
+    p = put(p, "sure\": {\"beat\": "); p = num(p, h->beat_sure, 0, 3); p = put(p, ", \"bar\": "); p = num(p, h->bar_sure, 0, 3);
+    p = put(p, "}, \"ms\": "); p = num(p, song_ms, 0, 1); put(p, "}\n");
+    say(text);
+    return 0;
+}
+
+#endif
+
 int app_main(int argc, char **argv) {
-    const char *shot_file = 0, *wav_file = 0, *title = TITLE, *sign = SIGN;
+    const char *title = TITLE, *sign = SIGN;
+#ifndef SMALLEST
+    const char *shot_file = 0, *wav_file = 0;
     double shot_t = 0, bench_s = 0;
-    int w = 1080, h = 1920;
+    int w = 1080, h = 1920, listen_only = 0;
+#endif
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i], *v = i + 1 < argc ? argv[i + 1] : "";
+#ifndef SMALLEST
         if (same(a, "--shot") && i + 2 < argc) { shot_t = number(&v); shot_file = argv[i + 2]; i += 2; }
         else if (same(a, "--bench")) { bench_s = number(&v); if (bench_s > 0) i++; else bench_s = 10; }
         else if (same(a, "--wav") && *v) { wav_file = v; i++; }
+        else if (same(a, "--listen") && *v) { own_song = argv[++i]; listen_only = 1; }
         else if (same(a, "--size") && *v) { w = (int)number(&v); if (*v) v++; h = (int)number(&v); i++; }
-        else if (same(a, "--threads") && *v) { threads = (int)number(&v); i++; }
+        else
+#endif
+        if (same(a, "--threads") && *v) { threads = (int)number(&v); i++; }
         else if (same(a, "--window")) want_window = 1;
         else if (same(a, "--gdi")) want_gdi = 1;
         else if (same(a, "--mute")) want_mute = 1;
@@ -324,10 +360,13 @@ int app_main(int argc, char **argv) {
                 "  --sign TEXT             the text small in the lower right corner\n"
                 "  --mute                  without sound\n"
                 "  --threads N             number of threads\n"
+#ifndef SMALLEST
                 "  --shot SECOND FILE.bmp  one picture into a file\n"
                 "  --bench [SECONDS]       how fast is it here?\n"
                 "  --wav FILE.wav          the music into a file\n"
+                "  --listen SONG           what the program hears in the song, as JSON\n"
                 "  --size WxH              size for --shot and --bench\n"
+#endif
                 "Keys: Esc end, F picture rate, W window or full screen, space pause, left and right other scenes\n");
             return 1;
         }
@@ -335,17 +374,21 @@ int app_main(int argc, char **argv) {
     }
     text_read(&text_title, 1, title);
     text_read(&text_sign, 0, sign);
-    if (w < 64 || h < 64 || w > 8192 || h > 8192) { w = 1080; h = 1920; }
     if (threads < 1) threads = cores();
     if (threads > 32) threads = 32;                                     // more only stand in each other's way
     pool_init(threads);
     fast_floats();
-    if (!shot_file && !wav_file && !bench_s) return -1;
-
+#ifndef SMALLEST
+    if (!shot_file && !wav_file && !bench_s && !listen_only) return -1;
+    if (w < 64 || h < 64 || w > 8192 || h > 8192) { w = 1080; h = 1920; }
     music_init(song_rate);
     if (own_song && !(song_rate = song_load(own_song))) { say(NO_SONG); return 1; }
+    if (listen_only) return heard();
     if (wav_file) return wav(wav_file);
     show_init();
     show_size(w, h);
     return shot_file ? shot(shot_t, shot_file) : bench(bench_s);
+#else
+    return -1;
+#endif
 }

@@ -50,10 +50,10 @@ COLD void frame(const Beat *q, int cols, int rows, float aspect) {
     }
 
     // From the middle outwards the tops leave. Each has its place on a ball; how far out it stands there runs round in waves: petals.
-    const float c = b - RISE, up = smooth1(0, 1, c), beat = hit(&d->kick, b, 7), shine = .26f + .24f * hit(&d->kick, b, 6);
+    const float c = b - RISE, up = smooth1(0, 1, c), beat = hit(&d->kick, b, 7), shine = .33f + .13f * hit(&d->kick, b, 5);
     for (int j = 0; c >= 0 && j < TOPS; j++) {
         const float no = (float)j / TOPS, g = smooth1(0, .55f, c - .55f * no), v = 1 - 2 * (no + .5f / TOPS), there = min1(1, c / .05f);
-        const float pop = 1 + .34f * sin1(TAU * (j % 13) / 13 + 2.2f * v - c * TAU * .75f) + .24f * beat;
+        const float pop = 1 + .34f * sin1(TAU * (j % 13) / 13 + 2.2f * v - c * TAU * .75f) + .16f * beat;
         float to = (j * 2.39996323f * (1 + .012f * sin1(c * 1.7f)) + 1.3f * c - col->a[j]) * (1 / TAU);
         float a = col->a[j] + (to - floor1(to) + 1) * TAU * g;                          // the way round, and once more
         float r = mix1(col->r[j], 1.75f * pop * sqrt1(1 - v * v), g), y = mix1(BASE + col->h[j] + .1f, .35f + 1.75f * pop * v, g) + 1.3f * sin1(PI * g);
@@ -80,7 +80,7 @@ COLD void frame(const Beat *q, int cols, int rows, float aspect) {
     Look k = stage_look();
     k.light[0] = -.6f; k.light[1] = .62f; k.light[2] = .35f; k.mid[1] = -1; k.reach = 7.5f;
     k.near = away - 4.2f; k.far = away + 6.5f; k.dark = .05f; k.gloss = .5f; k.halo = 4.5f; k.amb = .14f - .0864f * up;
-    k.floor = BASE - .3f; k.roof = 7.5f; k.mirror = 0; k.see = 26; k.shine = .6f + .5f * hit(&d->both, b, 6); k.expo = 1.75f;
+    k.floor = BASE - .3f; k.roof = 7.5f; k.mirror = 0; k.see = 26; k.shine = .6f + (.5f - .25f * up) * hit(&d->both, b, 6); k.expo = 1.75f;
     for (int i = 0; i < 3; i++) k.line[i] = PINK[i] * .8f;
     stage_show(&cam, &k);
 }

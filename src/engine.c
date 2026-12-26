@@ -43,7 +43,7 @@ COLD void draw_letter(int c, int w, int h, float *cover) {
     const unsigned char *p = drawn;
     for (int k = 33; k < c; k++) for (int n = *p++; n--; ) p += 1 + 2 * *p;
     for (int i = 0; i < w * h; i++) cover[i] = 0;
-    const float to_x = w / 123.3f, foot = h * .8f, to_y = h / (c >= 130 && c < 135 ? 246 : 204.8f);        // Á Í Ó Ú Ý lower, for the accent has to fit
+    const float to_x = w / 61.65f, foot = h * .8f, to_y = h / (c >= 130 && c < 135 ? 123 : 102.4f);        // Á Í Ó Ú Ý lower, for the accent has to fit
 
     // The heights where the outline runs level, from the top down; each goes to the nearest line of pixels.
     float level[24], to[24];
@@ -53,7 +53,7 @@ COLD void draw_letter(int c, int w, int h, float *cover) {
         int m = *q++;
         for (int i = 0; i < m; i++) {
             if (q[2 * i + 1] != q[2 * ((i + 1) % m) + 1]) continue;
-            float y = foot - (q[2 * i + 1] - 50) * to_y;
+            float y = foot - (q[2 * i + 1] - 25) * to_y;
             int at = levels;
             for (int k = 0; k < levels; k++) if (level[k] >= y - .02f) { at = k; break; }
             if (at < levels && level[at] < y + .02f) continue;
@@ -73,7 +73,7 @@ COLD void draw_letter(int c, int w, int h, float *cover) {
         int m = *p++;
         float X[256], Y[256];
         for (int i = 0; i < m; i++) {
-            float y = foot - (p[2 * i + 1] - 50) * to_y;
+            float y = foot - (p[2 * i + 1] - 25) * to_y;
             int k = 0;
             while (k < levels && level[k] < y) k++;
             if (!levels) ;
