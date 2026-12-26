@@ -53,7 +53,7 @@ build.bat
 
 Result: `out\artscii.exe`, `out\artscii-plain.exe`. If Visual Studio's C++ tools are installed, `build.bat` takes their linker, and the last two of the four installs are not needed. `build.bat full` works only with Visual Studio's C++ tools.
 
-Virus scanners may block the packed `artscii.exe`. `artscii-plain.exe` is the same program, not packed.
+Windows Defender lets the packed `artscii.exe` through (Dec 2026); other virus scanners: not tested. `artscii-plain.exe` is the same program, not packed.
 
 ## Build switches
 
@@ -213,8 +213,8 @@ Hearing it before it plays: 0.4 s on 4 threads ([docs/LISTEN.md](docs/LISTEN.md)
 | 22,502 broken FLAC, MP3 and WAV files | no crash, no access outside the memory of the file |
 | `./build.sh full`: .NET library inside | same picture, 1 moment |
 | `build.bat`, steps and messages, in Wine with stand-ins for `dotnet`, `gcc`, `lld-link` | yes |
-| `build.bat` with `lld-link` on Windows | **no** |
-| Windows Server 2025: `build.bat` with Microsoft's linker, pictures and music like Linux, window, full screen, own song, end; every push, [`build-csharp.yml`](.github/workflows/build-csharp.yml) | yes |
+| Windows Defender on Windows Server 2025: the packed and the plain program | nothing found |
+| Windows Server 2025: `build.bat` with Microsoft's linker and with `lld-link`, pictures and music like Linux, window, full screen, own song, end; every push, [`build-csharp.yml`](.github/workflows/build-csharp.yml) | yes |
 | Real graphics card, real sound card | **no** |
 
 ## Files
