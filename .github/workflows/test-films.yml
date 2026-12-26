@@ -1,0 +1,58 @@
+# Follows the install steps of README.md on fresh machines and draws pictures of two films, one of them with the flight engine.
+# The songs are not in the repository: a click track of the same length and tempo takes the place of one.
+name: films
+on:
+  push:
+    branches: [main]
+    paths: ['**.py', '**.cpp', '**.h', '**.json', 'requirements.txt', 'data/**', '.github/workflows/test-films.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  draw:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, python: '3.13' }
+          - { os: ubuntu-24.04, python: '3.12' }
+          - { os: windows-latest, python: '3.13' }
+          - { os: macos-latest, python: '3.13' }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Packages
+        run: python -m pip install -r requirements.txt imageio-ffmpeg==0.8.2
+      - name: Flight engine
+        run: python setup_engine.py
+      - name: Click track in place of the song
+        run: |
+          python - <<'END'
+          import subprocess, imageio_ffmpeg
+          kick = ".8*sin(2*PI*55*t)*exp(-14*mod(t,.6857143))"
+          snare = ".5*(2*random(0)-1)*exp(-20*mod(t+.3428571,.6857143))"
+          subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-y", "-v", "error", "-f", "lavfi", "-i", f"aevalsrc='{kick}+{snare}':s=44100:d=309.5", "-ac", "2", "songs/bareup.flac"], check=True)
+          END
+      - name: What can be drawn
+        run: python render.py list
+      - name: Without the flight engine
+        run: python render.py picture bareup_solo 20s
+      - name: With it
+        run: python render.py picture bareup_trip 5s 10s 27s
+      - name: Two seconds of film with sound
+        run: python render.py test bareup_trip
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: films-${{ matrix.os }}-${{ matrix.python }}
+          path: |
+            pictures
+            films
