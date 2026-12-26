@@ -190,6 +190,7 @@ strip:  mov     ebp,YP
         vminps  xmm2,xmm2,[Y(kOne)]     ; never brighter than 1
         vmulps  xmm3,xmm2,xmm2
         vmovaps [r11+LIGHT-GLOW],xmm3   ; for the glow of the next picture
+%ifdef SIGN
         ; the small line at the bottom right
         mov     eax,r11d
         sub     eax,[V(vSign)]
@@ -198,7 +199,9 @@ strip:  mov     ebp,YP
         jae     .plain
         movzx   r8d,byte [sSign+rax]
         vmovaps xmm2,[Y(kHalf)]
-.plain: ; set it: ink where the letter is, glow everywhere
+.plain:
+%endif
+        ; set it: ink where the letter is, glow everywhere
         imul    r8d,[V(vLetter)]
         add     r8d,[V(vAtlas)]
         vmovaps xmm6,[Y(kSoft)]         ; the glow has no edges: a dot keeps most of what its left neighbour had,

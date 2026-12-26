@@ -4,6 +4,8 @@
 
 ![1920x1080](docs/wide.jpg)
 
+![1080x1920](docs/upright.jpg)
+
 ## Needs
 
 | | |
@@ -26,7 +28,13 @@ git clone -b realtime-asm https://github.com/hack-fo/artscii.git
 cd artscii && nasm -f bin -I src/ -o artscii.exe src/intro.asm
 ```
 
-The result is the same file every time, byte for byte. With test switches:
+The result is the same file every time, byte for byte. No text in the picture. With your own line at the bottom right (ASCII, up to 87 characters, same file size):
+
+```bash
+nasm -f bin -DSIGN="'your text'" -I src/ -o artscii.exe src/intro.asm
+```
+
+With test switches:
 
 ```bash
 nasm -f bin -DTEST -I src/ -o artscii-test.exe src/intro.asm
@@ -52,16 +60,16 @@ Linux: `wine explorer /desktop=demo,1920x1080 artscii.exe`
 |---|---:|
 | Header, with 31 constants in its empty places | 512 |
 | Windows: 17 functions from 5 DLLs | 570 |
-| Data: shapes 96, voices and notes 108, other 72 | 276 |
+| Data: shapes 96, voices and notes 108, other 51 | 255 |
 | Shapes, movement, camera, light | 1,080 |
-| Rays, choice of letter, dots | 888 |
+| Rays, choice of letter, dots | 859 |
 | Glow | 74 |
-| Start: window, font, tables | 469 |
+| Start: window, font, tables | 457 |
 | Main loop | 146 |
 | Voices | 253 |
 | Echo, limiter, 16 bit | 62 |
 | Threads | 112 |
-| Fill up to a multiple of 512 | 166 |
+| Fill up to a multiple of 512 | 228 |
 
 ## How it works
 

@@ -10,16 +10,24 @@ cBar    dd      F(7.25e-8)              ; bars in 100 nanoseconds, at 174 beats 
 cStepX  dd      F(0.0022222)            ; how far two rays are apart
 cLeft   dd      F(-0.0044444)
 sStatic db      "static",0
-; the small line, counted from the space, because the first letter we have is the space
-%define SIGN    " artscii by hack.fo  "
-%strlen SIGNLEN SIGN
+; a small line at the bottom right, only with nasm -DSIGN="'your text'"; counted from the space, the first letter we have
+%ifdef SIGN
+%strcat LINE " ",SIGN,"  "
+%strlen SIGNLEN LINE
+%if SIGNLEN > 90
+%error the text of SIGN is longer than 87 letters
+%endif
 sSign:
 %assign i 1
 %rep SIGNLEN
-%substr c SIGN i
+%substr c LINE i
+%if c < 32 || c > 126
+%error SIGN: only the letters and signs of ASCII
+%endif
         db      c-32
 %assign i i+1
 %endrep
+%endif
 ; ------------------------------------------------------------------------------------------------ small tables
 bRoot   db      48,38,57,43                                     ; F, D flat, A flat, E flat: two bars each
 bMelody db      10,15,20,24,30,24,20,12

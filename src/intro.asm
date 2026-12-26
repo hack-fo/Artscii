@@ -207,9 +207,11 @@ start:  mov     ebp,WP
         mov     eax,[V(vRect+12)]
         cdq
         div     dword [V(vCH)]
+%ifdef SIGN
         imul    ecx,eax
         add     ecx,GLOW-16*SIGNLEN
         mov     [V(vSign)],ecx
+%endif
         inc     eax
         mov     [V(vRows)],eax
         add     eax,96                  ; above the picture there is room for 96 letters: the bitmap is its own font
