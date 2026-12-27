@@ -14,11 +14,11 @@ int    decode(const void *file, size_t bytes, float **stereo, long *frames, int 
 // If this is set, decode() calls it when about the first minute is there. The rest follows, much faster than it is listened to.
 extern void (*decode_begun)(const float *stereo, long frames, int rate);
 
-// The same music at another rate, while it plays: frames first.. of the endless row that begins with frame `start` of `in`;
-// after its last frame the first one follows. rate_new() takes memory with take(), 0 = there is none.
+// The same music at another rate, while it plays: frames first.. of the endless row `in`: after its last frame the first one follows.
+// rate_new() takes memory with take(), 0 = there is none.
 typedef struct { int from, to, steps, taps; float weight[]; } Rate;
 Rate  *rate_new(int from, int to);
-void   rate_play(const Rate *, const float *in, long frames, long start, int64_t first, float *out, long n);
+void   rate_play(const Rate *, const float *in, long frames, int64_t first, float *out, long n);
 
 // ---- inside ---------------------------------------------------------------------------------------------------------
 int decode_mp3(const uint8_t *file, size_t bytes, float **stereo, long *frames, int *rate);

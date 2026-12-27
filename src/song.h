@@ -21,12 +21,6 @@ extern float *song_before;                      // the samples of the song befor
 // four beats: in 3/4 the beats are right and the bar lines run across those of the song. Without a sure beat a bar is four seconds.
 // After the last second the file begins again.
 
-// -DCOMPOSED=60.5 builds a program for one song: its show is not made by director.c, it is the plan of show.c. It begins eight
-// bars before the bar at this second of the file; after the last second the file goes on with its beginning, up to that place.
-#ifndef COMPOSED
-#define COMPOSED 0
-#endif
-
 typedef struct Song Song;
 extern const Song *volatile own;                // the song that plays. NULL = the built-in music
 extern float song_ms;                           // milliseconds listen() took
@@ -34,7 +28,7 @@ const Heard *song_heard(const Song *);          // what listen() found: bars, pa
 double song_bar_of(const Song *, double second);        // second of the file -> bar of the show, as music_at() counts
 int   song_bars(const Song *);                  // the last bar of the show
 void  song_levels(const Song *, double second, float level[6]);     // second of the file -> Heard.level there, 0..1
-unsigned song_number(const Song *);             // belongs to this song; 0: a build with COMPOSED
+unsigned song_number(const Song *);             // belongs to this song; never 0
 struct Show *song_show(const Song *);           // what direct_song() made for it
 
 // ---- between music.c and song.c -------------------------------------------------------------------------------

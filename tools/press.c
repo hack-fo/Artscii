@@ -1,13 +1,14 @@
-// press.c - packs a finished Windows program into a much smaller one that unpacks itself. docs/PRESS.md explains how.
+// press.c - packs a finished Windows program into a much smaller one that unpacks itself. docs/PRESS.md: method, sizes, limits.
 //
 //   gcc -O3 -march=native -ffp-contract=off -fno-math-errno -o press tools/press.c -lm
-//   press in.exe out.exe [-t SECONDS]
+//   press in.exe out.exe
 //
-//   -t SECONDS   look for guessers that suit this one program better; what is found is printed as switches
-//                (-m -S -b -e -l) for the next time
-//   -r           leave out icon, version and manifest
-//   -v           tell more
-//   -s FILE      the unpacker (src/unpress.asm)      -d FOLDER  where the pieces go      -n FILE  nasm
+//   -t SECONDS   search for settings that suit this one program better; what is found is printed as switches for the next time:
+//   -m LIST      masks and looks of the guessers         -e -l -g -f NUMBER  how much they doubt, learn, weigh; last correction
+//   -b BITS      size of their memory, 25 = 134 MB       -p PRIME            how a situation becomes a place there
+//   -w           writes nothing, only says how many bytes code and data take, with a fraction: to compare two builds
+//   -r           leaves out the icon                    -v                  tells more
+//   -s FILE      the unpacker, src/unpress.asm           -d FOLDER           where the pieces go        -n FILE  nasm
 //
 // The packer guesses the next bit, notes how surprised it is, and learns. The unpacker has to make the very same guesses,
 // so every number here comes out exactly as there: plain float arithmetic, step by step in the same order, nothing that
@@ -48,60 +49,127 @@ static FILE *create(const char *name) {
 static void save(const char *name, const void *p, size_t n) { FILE *f = create(name); fwrite(p, 1, n, f); fclose(f); }
 
 // ---- the guessers -----------------------------------------------------------------------------------------------
-// N guessers, each looks at some of the last eight bytes (its mask) and counts what came next the last times it saw the same.
-// Four more say always the same. All answers are weighed and added; which weights count depends on the last bytes too.
-enum { MAXN = 24, MAXSETS = 8 };
-static struct { int n, sets, bits; float doubt, learn, weight; u32 prime; u8 mask[2][MAXN]; } M = {
-    16, 6, 25, .24f, .00096f, .2f, 0x2F0B4C47,
-    { { 0x00,0x80,0x40,0xc0,0x49,0x20,0x50,0x0e,0xa2,0x91,0xc4,0x30,0x60,0x90,0x88,0xa0 },             // for code
-      { 0xc0,0x10,0x80,0x40,0x84,0x00,0x54,0x83,0x60,0x50,0x98,0x31,0xa0,0x01,0xb0,0xe0 } } };          // for data
+// N guessers, each looks at some of sixteen bytes (its mask) and counts what came next the last times it saw the same. Four more
+// say always the same. All answers are weighed and added; which weights count depends on SETS of these bytes, too (looks).
+//
+//   0      what came the last time after the same two bytes      bit 0 of a mask
+//   1, 3..6  the last six bytes without the fifth, 6 = the last one
+//   2      what came the last time in the same field after the same opcode
+//   7      this byte as far as it is known: every mask has it
+//   8..11  field, opcode, ModRM, prefix of this instruction
+//   12..15 opcode, ModRM, prefix of the one before, and the opcode before that
+// For data 8 is the place inside a group of four bytes, 9..15 are 0.
+// In the list of looks the numbers are higher by one; 0 there is how many guessers see something new.
+enum { N = 24, SETS = 9, W = N + 4 };
+static struct { int bits; float doubt, learn, weight, fix; u32 prime; u16 mask[2][N]; u8 looks[SETS]; } M = {
+    25, .07872f, .00026f, .0768f, .032f, 0x2F0B4C47,
+    { { 0x60,0x40,0x118,0x121,0x3b28,0x148,0x140,0x1340,0xdf00,0x144,0x1100,0x62,             // for code
+        0x8300,0x100,0x1b04,0x30,0x300,0x70,0x104,0x7040,0x01,0x9304,0x9202,0x2700 },
+      { 0x160,0x140,0x20,0x60,0x70,0x08,0x10,0x2c,0x100,0x30,0x5c,0x101,                       // for data
+        0x2e,0x50,0x40,0x00,0x42,0x1c,0x7c,0x02,0x130,0x108,0x4e,0x22 } },
+    { 5,6,7,8,9,4,13,0,10 } };
 
 static float as_float(u32 i) { float f; memcpy(&f, &i, 4); return f; }
 static u32 as_bits(float f) { u32 i; memcpy(&i, &f, 4); return i; }
+static u32 swap(u32 v) { return v << 24 | (v << 8 & 0xff0000) | (v >> 8 & 0xff00) | v >> 24; }
 
-// The bits of a float, read as a whole number, are nearly its logarithm: 2^23 for every doubling, 1.0 is ONE_BITS.
-#define ONE_BITS 1065353216.f
-static float as_log(u32 bits) { return (float)(int32_t)bits - ONE_BITS; }
+// The bits of a float, read as a whole number, are nearly its logarithm: 2^23 for every doubling. The difference of two of them
+// is the logarithm of the odds after so many ones and zeros.
+static int logs[256];
+static void logs_init(void) { for (int i = 0; i < 256; i++) logs[i] = (int)as_bits((float)i + M.doubt); }
 
-// The weight every guesser starts with. The four that never change their mind say "one" once and "zero" three times, a third
-// as loud: together nothing. Their numbers are the bytes of the weight in another order, that is why it is chosen so.
-static float first_weight(void) { return as_float((as_bits(M.weight / (float)M.sets) & 0xffff0000) | 0x3f40); }
-static void constant(float *x) {
-    u32 w = as_bits(first_weight()), one = w << 24 | (w << 8 & 0xff0000) | (w >> 8 & 0xff00) | w >> 24, zero = one << 8 | one >> 24;
-    x[0] = as_log(one); x[1] = x[2] = x[3] = as_log(zero);
+// What comes behind an opcode: up to this one that. 0x20 = a ModRM byte, and so many bytes more; 0x80 = a second opcode byte, from
+// list 0 or 1 (behind 0F); 0xC0 = one byte of VEX before it, 0xE0 = two. Good enough for what compilers write; a wrong guess
+// costs a few bits. Up to 3F only the last three bits count, for ADD, OR .. CMP are all alike; 0F lands on 7.
+static const u8 list0[] = { 0x03,0x20, 0x04,0x01, 0x06,0x04, 0x07,0x81, 0x57,0x80, 0x68,0x20, 0x69,0x24, 0x6D,0x21, 0x7F,0x01, 0x80,0x21, 0x81,0x24, 0x83,0x21, 0x8F,0x20, 0xA7,0x00, 0xB4,0x01, 0xBF,0x04, 0xC1,0x21, 0xC3,0x00, 0xC4,0xE0, 0xC5,0xC1, 0xC6,0x21, 0xC7,0x24, 0xDE,0xC0, 0xE5,0xC0, 0xE9,0x04, 0xF4,0x01, 0xF5,0x01, 0xF6,0x21, 0xFF,0x20 };
+static const u8 list1[] = { 0x6F,0x20, 0x72,0x02, 0x7F,0x20, 0x8F,0x04, 0xC1,0x20, 0xC7,0x21, 0xFF,0x20 };
+static void follow(u8 *w, u8 c) {
+    int k = w[8];
+    if (k >= 0x80 && k & 0x40) { w[11] = c; k = k & 0x20 ? 0xC0 | (c & 3) : k & ~0x40; }
+    else if (k >= 0x80 || !k) {
+        w[9] = c;
+        const u8 *l = k & 3 ? list1 : list0;
+        if ((k & 3) == 3) c = 0xC6;                                     // every opcode behind 0F 3A is like this one
+        if (!(k & 3) && c < 0x40) c &= 7;
+        while (c > *l) l += 2;
+        k = l[1];
+    } else if (k & 0x20) {
+        w[10] = c;
+        k -= 0x20;
+        if (c < 0xC0) k += ((c & 7) == 4) + (c & 0x80 || (c < 0x40 && (c & 7) == 5) ? 4 : c >> 6);
+    } else k--;
+    if (!k) { memmove(w + 11, w + 8, 5); memset(w + 8, 0, 3); }          // the next instruction
+    w[8] = (u8)k;
+}
+// Before every byte: what the guessers look at. `at` = its place in the program, 0 = from the beginning.
+typedef struct { u8 fresh, w[16], *two, *op, after[2 << 16]; } Look;
+static void look(Look *l, const u8 *to, u32 at, int part) {
+    if (part) l->w[8] = at & 3; else follow(l->w, to[-1]);
+    l->op = l->after + (l->w[8] | l->w[9] << 8);
+    l->two = l->after + (65536 | to[-2] | to[-1] << 8);
+    memcpy(l->w, to - 7, 7);
+    l->w[0] = *l->two;
+    l->w[7] = 1;                            // a one in front of the bits shows when all eight are there
+    l->w[2] = *l->op;
+}
+// Where a guesser keeps what it knows about this situation. That is asked twice for every byte; the three bits that come next only
+// change the last step, so that four answers lie side by side.
+static inline u32 home(u32 mask, const u8 *w) {
+    u32 h = mask |= 0x80;
+    for (int i = 15; mask; i--, mask = mask << 1 & 0xffff) if (mask >> 15) h = (h ^ w[i]) * M.prime;
+    return h;
+}
+typedef struct { u8 n[2]; u16 check; } Count;                           // zeros and ones in this situation, and the rest of its number
+static inline void count(Count *q, int bit) {
+    if (q->n[bit] < 255) q->n[bit]++;
+    q->n[bit ^ 1] = (u8)(q->n[bit ^ 1] + 7) >> 3;                       // the other kind counts an eighth from now on
+}
+static inline Count *find(Count *table, u32 h, int bits, u32 known, u8 *fresh) {
+    Count *q = table + (h >> (32 - bits) ^ known);
+    if (q->check != (u16)h) { *q = (Count) { { 0, 0 }, (u16)h }; ++*fresh; }
+    return q;
 }
 
-// The logarithm of the odds after n1 ones and n0 zeros. The unpacker divides with the old floating point unit, which may
-// be set to 53 or to 64 bits. That could only matter in the last rounding, and here is made sure that it does not.
-static float odds(int n1, int n0) {
-    double a = (double)M.doubt + n1, b = (double)M.doubt + n0;
-    float q = (float)(a / b);
-#if defined __x86_64__ && !defined _MSC_VER
-    if ((float)((long double)a / (long double)b) != q) fail("%d : %d is rounded differently on some machines; take another -e", n1, n0);
-#endif
-    return as_log(as_bits(q));
+// ---- weighing ---------------------------------------------------------------------------------------------------
+// Every sum is made in the order in which the unpacker makes it. The four that never change their mind say yes, no, yes, no, together
+// nothing; their number is the bytes of the first weight in another order, that is why that is chosen so.
+typedef float Four __attribute__((vector_size(16)));
+enum { NODES = 32 };                        // at the end something is added that depends on this byte, the field and the sum itself
+typedef struct { Four weight[(SETS + 1) * 256][W / 4], y[W / 4], *used[SETS]; int fixes[NODES * 65540], *fix; } Scales;
+static float first_weight(void) { return as_float((as_bits(M.weight / SETS) & 0xffff0000) | 0x8000); }
+static void scales_init(Scales *s) {
+    const float f = first_weight();
+    for (int i = 0; i < (SETS + 1) * 256; i++) for (int j = 0; j < W / 4; j++) s->weight[i][j] = (Four) { f, f, f, f };
+    memset(s->fixes, 0, sizeof s->fixes);
 }
-enum { FEW = 512 };
-static float few[FEW][FEW];                 // one of the counts is always small, so nearly everything can be computed before
-static void few_init(void) { for (int a = 0; a < FEW; a++) for (int b = 0; b < FEW; b++) if (a <= 4 || b <= 4) few[a][b] = odds(a, b); }
-static inline float odds_fast(int a, int b) { return a >= 0 && b >= 0 && a < FEW && b < FEW && (a <= 4 || b <= 4) ? few[a][b] : odds(a, b); }
-
-// Where a guesser keeps what it knows about this situation. The known bits of this byte only change the last step, so that
-// all eight questions about one byte lie close together: that alone makes the unpacker three times as fast.
-static inline u32 place(u32 mask, const u8 *now, int bits) {
-    u32 h = mask << 24;
-    const u8 *p = now;
-    for (; mask; mask = mask << 1 & 255) { p--; if (mask >> 7) h = (h ^ *p) * M.prime; }
-    return h >> (32 - bits) ^ *now;
+static inline float weigh(Scales *s, const int *x, const Look *l) {
+    Four sum = { 0 };
+    const float yes = (float)(int)swap(as_bits(first_weight()));
+    s->y[0] = (Four) { yes, -yes, yes, -yes };
+    for (int i = 1; i < W / 4; i++, x += 4) s->y[i] = (Four) { (float)x[0], (float)x[1], (float)x[2], (float)x[3] };
+    for (int k = SETS - 1; k >= 0; k--) {
+        Four *w = s->used[k] = s->weight[(k + 1) * 256 + (&l->fresh)[M.looks[k]]];
+        for (int i = W / 4 - 1; i >= 0; i--) sum += w[i] * s->y[i];
+    }
+    const float f = (sum[0] + sum[1]) + (sum[2] + sum[3]);
+    if (!(fabsf(f) < 520000000.f)) fail("a guess left all bounds; take a smaller -l");
+    const int v = (int)lrintf(f);
+    s->fix = s->fixes + (l->w[7] | l->w[8] << 8) * NODES + (v >> 24);
+    const float odd = as_float((u32)(v + s->fix[0] + s->fix[1] + 0x3f800000));
+    return odd / (odd + 1.f);
 }
-static inline void count(u16 *q, int bit) { q[bit]++; q[bit ^ 1] = (u16)(q[bit ^ 1] + 3) >> 2; }       // the other kind counts a quarter from now on
+static inline void learn(Scales *s, float wrong) {
+    const float f = wrong * (-M.learn / 8388608.f);
+    const Four much = { f, f, f, f };
+    for (int k = 0; k < SETS; k++) for (int i = 0; i < W / 4; i++) s->used[k][i] += much * s->y[i];
+    const int v = (int)lrintf(wrong * (M.fix * 8388608.f));
+    s->fix[0] -= v; s->fix[1] -= v;
+}
 
 // ---- arithmetic coder ------------------------------------------------------------------------------------------
 // The packed file is one long binary number between 0 and 1. Every bit narrows the range where it may lie.
 typedef struct { u8 *bit; long n, room; u64 low; u32 range; } Out;
 typedef struct { const u8 *p; u32 range, code, at; } In;
-static int clamp;                           // 1 = never be quite sure. Costs nine bytes in the unpacker, so only if it has to be
-static int too_sure;                        // something happened that a guess had ruled out
 
 static void carry(Out *o) { long i = o->n; do i--; while (o->bit[i]++); for (; i < o->n; i++) o->bit[i] &= 1; o->low &= 0xffffffff; }
 static void out_bit(Out *o) {
@@ -111,14 +179,12 @@ static void out_bit(Out *o) {
     o->range <<= 1;
 }
 static u32 cut(u32 range, float p) {
-    u32 c = (u32)(int64_t)((float)(int64_t)range * p);
-    return clamp ? c - (c >> 20) + 1 : c;
+    return ((u32)((float)((range - 2) >> 12) * p) << 12) + 1;           // however sure we are, both parts are at least 1
 }
 static void out(Out *o, int bit, float p) {
-    if (too_sure) return;
     while (!(o->range >> 31)) out_bit(o);
     u32 c = cut(o->range, p);
-    if (c > o->range || (bit ? !c : c == o->range)) { too_sure = 1; return; }
+    if (c >= o->range) fail("quite sure, and that must not be");
     if (bit) o->range = c;
     else { o->low += c; o->range -= c; }
     if (o->low >> 32) carry(o);
@@ -147,131 +213,143 @@ static u8 *out_end(Out *o, size_t *bytes) {
 
 // ---- one piece, exactly as the unpacker does it -----------------------------------------------------------------
 // Packs (o) or unpacks (in) n bytes at `to`, or only looks what they would cost. `cost` gets the bits every byte takes.
-static double run(u8 *to, long n, const u8 *mask, Out *o, In *in, float *cost) {
-    static u16 *table;
-    static float weights[MAXSETS * 256 * (MAXN + 4)];
+static double run(u8 *to, u32 at, long n, int part, Out *o, In *in, float *cost) {
+    static Count *table;
+    static Scales s;
     static int room;
-    const int N = M.n, S = M.sets, W = N + 4;
-    const float learn = M.learn / 8388608.f, first = first_weight();
-    float x[MAXN + 4], *w[MAXSETS];
-    double sum = 0;
-    u32 at[MAXN] = { 0 };
-    int last = 0;
     if (room < M.bits) { free(table); table = malloc((size_t)4 << (room = M.bits)); }
     if (!table) fail("not enough memory");
     memset(table, 0, (size_t)4 << M.bits);
-    for (int i = 0; i < S * 256 * W; i++) weights[i] = first;
-    constant(x);
+    scales_init(&s);
+    Look *l = calloc(1, sizeof *l);
+    Count *was[N];
+    for (int i = 0; i < N; i++) was[i] = table;
+    double sum = 0;
+    int bit = 0;
     for (long pos = 0; pos < n; pos++) {
         const u8 whole = to[pos];
+        u32 h[N], known = 16;
         float bits = 0;
-        to[pos] = 1;                        // a one in front of the bits shows when all eight are there
+        look(l, to + pos, at + (u32)pos, part);
         for (int b = 7; b >= 0; b--) {
+            int x[N];
+            if (known & 16) { known = 1; for (int i = 0; i < N; i++) h[i] = home(M.mask[part][i], l->w); }
+            l->fresh = N - 1;
             for (int i = N - 1; i >= 0; i--) {
-                count(table + 2 * (size_t)at[i], last);
-                at[i] = place(mask[i], to + pos, M.bits);
-                const u16 *q = table + 2 * (size_t)at[i];
-                x[4 + i] = odds_fast((int16_t)q[1], (int16_t)q[0]);
+                count(was[i], bit);
+                const Count *q = was[i] = find(table, h[i], M.bits, known, &l->fresh);
+                x[i] = logs[q->n[1]] - logs[q->n[0]];
             }
-            float s[4] = { 0 };
-            for (int k = S - 1; k >= 0; k--) {
-                w[k] = weights + (k * 256 + to[pos + k + 1 - S]) * W;
-                for (int i = N; i >= 0; i -= 4) for (int j = 0; j < 4; j++) s[j] += w[k][i + j] * x[i + j];
-            }
-            float f = (s[0] + s[1]) + (s[2] + s[3]) + ONE_BITS;
-            if (!(f > 0 && f < 2147480000.f)) fail("a guess left all bounds; take a smaller -l");
-            const float odd = as_float((u32)lrintf(f)), p = odd / (odd + 1.f);
-            int bit = whole >> b & 1;
+            const float p = weigh(&s, x, l);
+            bit = whole >> b & 1;
             if (in) bit = in_bit(in, p);
             else if (o) out(o, bit, p);
-            float likely = bit ? p : 1 - p;
-            bits -= log2f(likely > 1e-9f ? likely : 1e-9f);
-            const float e = (p - (float)bit) * -learn;
-            for (int k = 0; k < S; k++) for (int i = 0; i < W; i++) w[k][i] += e * x[i];
-            to[pos] = (u8)(to[pos] << 1 | bit);
-            last = bit;
+            const float likely = bit ? p : 1 - p;
+            bits -= log2f(likely > 1e-6f ? likely : 1e-6f);
+            learn(&s, p - (float)bit);
+            l->w[7] = (u8)(l->w[7] << 1 | bit);
+            known = known << 1 | (u32)bit;
         }
+        *l->op = *l->two = to[pos] = l->w[7];
         if (cost) cost[pos] = bits;
         sum += bits;
     }
+    free(l);
     return sum / 8;
 }
 
 // ---- which guessers? --------------------------------------------------------------------------------------------
-// What a guesser says does not depend on the others, only what it is worth in their company. So the answers of the present
-// ones are kept, one of them is replaced by another, and the better company stays.
-static float *answers(const u8 *p, long n, u32 mask) {
-    const int bits = M.bits - 4;            // its share of the memory
-    static u16 *table;
-    float *x = malloc(sizeof *x * 8 * (size_t)n), *o = x;
+// What a guesser says does not depend on the others, only what it is worth in their company. So the answers of the present ones are
+// kept, one of them is replaced by another, and the better company stays. A trial ends as soon as it is clearly worse.
+enum { STEPS = 32 };
+typedef struct { const u8 *p; long n; int part; u8 (*w)[16]; int *x[N], *other; double cost[STEPS + 1], trial[STEPS + 1]; } Trial;
+static void answers(const Trial *t, u32 mask, int *x, long from, long to) {     // 1 = something new
+    static Count *table;
+    const int bits = M.bits > 22 ? 22 : M.bits;                         // its share of the memory
     if (!table) table = malloc((size_t)4 << 22);
-    memset(table, 0, (size_t)4 << bits);
-    for (long i = 0; i < n; i++) {
-        u8 b[9] = { 0 };
-        for (int k = 0; k < 8; k++) b[k] = i + k >= 8 ? p[i + k - 8] : 0;
-        const u32 home = place(mask, b + 8, bits);
-        b[8] = 1;
-        for (int j = 7; j >= 0; j--) {
-            u16 *q = table + 2 * (size_t)(home ^ b[8]);
-            const int bit = p[i] >> j & 1;
-            *o++ = odds_fast((int16_t)q[1], (int16_t)q[0]);
-            count(q, bit);
-            b[8] = (u8)(b[8] << 1 | bit);
-        }
-    }
-    return x;
-}
-static double worth(const u8 *p, long n, float **x) {                   // the same sums as in run(), without the counting
-    static float w[MAXSETS * 256 * (MAXN + 4)];
-    const int N = M.n, S = M.sets, W = N + 4;
-    const float learn = M.learn / 8388608.f;
-    double sum = 0, part = 1;
-    for (int i = 0; i < S * 256 * W; i++) w[i] = first_weight();
-    float a[MAXN + 4], *v[MAXSETS];
-    constant(a);
-    for (long i = 0, t = 0; i < n; i++) {
-        u32 c = 1;
-        for (int j = 7; j >= 0; j--, t++) {
-            float s[4] = { 0 };
-            for (int k = 0; k < N; k++) a[4 + k] = x[k][t];
-            for (int k = 0; k < S; k++) {
-                v[k] = w + (k * 256 + (int)(k ? i >= k ? p[i - k] : 0 : (u8)c)) * W;
-                for (int g = 0; g < W; g += 4) for (int h = 0; h < 4; h++) s[h] += v[k][g + h] * a[g + h];
+    if (!from) memset(table, 0, (size_t)4 << bits);
+    x += 8 * from;
+    for (long i = from; i < to; i++) {
+        u8 w[16], fresh;
+        memcpy(w, t->w[i], 16);
+        for (int half = 4; half >= 0; half -= 4) {
+            const u32 h = home(mask, w);
+            for (u32 known = 1; known < 16;) {
+                Count *q = find(table, h, bits, known, &fresh);
+                const int bit = t->p[i] >> (half + 3 - (known > 1) - (known > 3) - (known > 7)) & 1;
+                *x++ = q->n[0] | q->n[1] ? logs[q->n[1]] - logs[q->n[0]] : 1;
+                count(q, bit);
+                known = known << 1 | (u32)bit;
             }
-            float f = s[0] + s[1] + s[2] + s[3] + ONE_BITS;
-            float odd = as_float((u32)lrintf(f < 9e8f ? 9e8f : f > 1.23e9f ? 1.23e9f : f)), q = odd / (odd + 1.f);
-            const int bit = p[i] >> j & 1;
-            part *= bit ? q : 1 - q;
-            if (part < 1e-200) { sum -= log2(part); part = 1; }
-            const float e = (q - (float)bit) * -learn;
-            for (int k = 0; k < S; k++) for (int g = 0; g < W; g++) v[k][g] += e * a[g];
-            c = c * 2 + (u32)bit;
+            w[7] = (u8)(16 | t->p[i] >> 4);
         }
     }
-    return (sum - log2(part)) / 8;
 }
-static void search(const u8 *p, long n, u8 *mask, double time) {
-    static u32 dice = 1;
-    const double stop = seconds() + time;
-    float *x[MAXN];
-    long tries = 0;
-    for (int i = 0; i < M.n; i++) x[i] = answers(p, n, mask[i]);
-    double best = worth(p, n, x), was = best;
-    while (seconds() < stop) {
-        dice = dice * 1664525 + 1013904223;
-        int i = (int)((dice >> 24) % (u32)M.n), used = 0;
-        u32 m = dice >> 13 & 3 ? mask[(dice >> 15 & 255) % (u32)M.n] ^ 1u << (dice >> 10 & 7) : dice >> 16 & 255;      // a neighbour, or anything
-        for (int k = 0; k < M.n; k++) used |= mask[k] == m;
-        if (used) continue;
-        float *old = x[i], *other = answers(p, n, m);
-        x[i] = other;
-        double now = worth(p, n, x);
-        tries++;
-        if (now < best) { best = now; mask[i] = (u8)m; free(old); }
-        else { x[i] = old; free(other); }
+// What everything costs with t->other instead of the answers of guesser `in_place`, or more than is allowed: then it stopped.
+static double worth(Trial *t, int in_place, u32 mask, int compare) {
+    static Scales s;
+    static Look l;
+    double sum = 0;
+    const long step = (t->n + STEPS - 1) / STEPS;
+    scales_init(&s);
+    for (long i = 0; i < t->n; i++) {
+        if (i % step == 0) {
+            t->trial[i / step] = sum;
+            if (compare && sum > t->cost[i / step] + 48) return 1e9;    // six bytes
+            if (in_place >= 0) answers(t, mask, t->other, i, i + step < t->n ? i + step : t->n);
+        }
+        memcpy(l.w, t->w[i], 16);
+        for (long b = 8 * i; b < 8 * i + 8; b++) {
+            int x[N];
+            l.fresh = N - 1;
+            for (int k = 0; k < N; k++) { x[k] = (k == in_place ? t->other : t->x[k])[b]; l.fresh += x[k] == 1; }
+            const float p = weigh(&s, x, &l);
+            const int bit = t->p[i] >> (7 - (b & 7)) & 1;
+            sum -= log2f((bit ? p : 1 - p) + 1e-7f);
+            learn(&s, p - (float)bit);
+            l.w[7] = (u8)(l.w[7] << 1 | bit);
+        }
     }
-    printf("  other guessers: %.0f -> %.0f bytes after %ld tries\n", was, best, tries);
-    for (int i = 0; i < M.n; i++) free(x[i]);
+    return sum;
+}
+static u32 dice(u32 sides) { static u32 d = 1; d = d * 1664525 + 1013904223; return (d >> 8) % sides; }
+static void search(const u8 *mem, u32 at, long n, int part, double time) {
+    Trial t = { .p = mem + at, .n = n, .part = part };
+    u16 *mask = M.mask[part];
+    u8 *looks = M.looks;
+    Look *l = calloc(1, sizeof *l);
+    t.w = malloc(16 * (size_t)n);
+    t.other = malloc(32 * (size_t)n);
+    for (long i = 0; i < n; i++) { look(l, t.p + i, at + (u32)i, part); memcpy(t.w[i], l->w, 16); *l->op = *l->two = t.p[i]; }
+    for (int i = 0; i < N; i++) answers(&t, mask[i], t.x[i] = malloc(32 * (size_t)n), 0, n);
+    double best = worth(&t, -1, 0, 0), was = best;
+    long tries = 0;
+    memcpy(t.cost, t.trial, sizeof t.cost);
+    for (const double stop = seconds() + time; seconds() < stop; tries++) {
+        int i = -1, used = 0;
+        u32 m = 0, k = dice(SETS), old = looks[k];
+        if (part || dice(8)) {              // another mask: one bit of a present one changed, two bits, or anything
+            i = (int)dice(N);
+            m = dice(6) ? mask[dice(N)] ^ 1u << dice(16) : dice(65536) & dice(65536);
+            if (!dice(4)) m ^= 1u << dice(16);
+            m &= part ? 0x17f : 0xff7f;
+            for (int j = 0; j < N; j++) used |= mask[j] == m;
+        } else {                            // another byte that chooses weights, for the code; the data takes the same
+            const u32 v = dice(17);
+            for (int j = 0; j < SETS; j++) used |= looks[j] == v;
+            if (!used) looks[k] = (u8)v;
+        }
+        if (used) continue;
+        const double now = worth(&t, i, m, 1);
+        if (now < best) {
+            best = now;
+            memcpy(t.cost, t.trial, sizeof t.cost);
+            if (i >= 0) { int *x = t.x[i]; t.x[i] = t.other; t.other = x; mask[i] = (u16)m; }
+        } else looks[k] = (u8)old;
+    }
+    printf("  other guessers: %.0f -> %.0f bytes after %ld tries\n", was / 8, best / 8, tries);
+    for (int i = 0; i < N; i++) free(t.x[i]);
+    free(t.other); free(t.w); free(l);
 }
 
 // ---- the program that is to be packed ---------------------------------------------------------------------------
@@ -288,9 +366,9 @@ static void wipe(u32 at, size_t n) { if (at + n <= image_size) memset(image + at
 
 // What has to be packed, and in which pieces: code, data, perhaps something that is packed already, the rest of the data.
 static u32 code, code_end, data, data_end, raw, raw_end, end, limit, mark = 1;
+static double piece(u8 *mem, u32 from, u32 to, int part, Out *o, In *in) { return run(mem + from, from, to - from, part, o, in, 0); }
 static double total(void) {
-    return run(image + code, code_end - code, M.mask[0], 0, 0, 0) + run(image + data, (raw ? raw : data_end) - data, M.mask[1], 0, 0, 0)
-        + (raw ? run(image + raw_end, data_end - raw_end, M.mask[1], 0, 0, 0) : 0);
+    return piece(image, code, code_end, 0, 0, 0) + piece(image, data, raw ? raw : data_end, 1, 0, 0) + (raw ? piece(image, raw_end, data_end, 1, 0, 0) : 0);
 }
 
 static void read_program(const char *name, size_t *len) {
@@ -403,6 +481,7 @@ static void mark_pointers(void) {
 // ---- what the packed program does not need inside: the resources stay outside, where Windows can see them, and nobody
 // reads the lists for debuggers and for stepping back out of functions after a crash
 static u8 *resources;
+enum { RESPLACE = 4096 + 68 };                                         // in the new program: behind the table of imports
 static void take_out(void) {
     if (dir[RESOURCES].size) {
         u32 todo[256] = { 0 }, base = dir[RESOURCES].at;
@@ -413,7 +492,7 @@ static void take_out(void) {
             for (int i = 0, c = R16(resources + d + 12) + R16(resources + d + 14); i < c; i++) {
                 u32 to = R32(resources + d + 16 + 8 * i + 4);
                 if (to >> 31) { if (n < 256) todo[n++] = to & 0x7fffffff; }
-                else { u32 v = R32(resources + to) - base + 4096; memcpy(resources + to, &v, 4); }      // they come first in the new .text
+                else { u32 v = R32(resources + to) - base + RESPLACE; memcpy(resources + to, &v, 4); }
             }
         }
         wipe(base, dir[RESOURCES].size);
@@ -432,45 +511,58 @@ static void take_out(void) {
 }
 
 // ---- calls and variables ----------------------------------------------------------------------------------------
-// Behind E8 (call), E9 (jump) and the bytes 05 0D 15 .. 3D (an instruction uses a variable) stands how far away the target
-// is. Its place in the program is the better number, because it is the same from everywhere. Such bytes also stand where
-// they mean something else; that costs a little and does no harm, as long as the way back is exact.
-static int is_ref(u8 b) { return (b & 0xfe) == 0xe8 || (b & 0xc7) == 5; }
-static int refs(u32 below) {                                            // from the end to the start; 0 = this limit does not work here
-    for (u32 i = code_end; i > code; i--)
-        if (is_ref(image[i - 1])) {
-            u32 a = R32(image + i), t = a + i - code;
-            if (t < below) memcpy(image + i, &t, 4);
-            else if (a < below) return 0;                               // the unpacker would take it for a place
-        }
-    return 1;
+// Behind E8 (call) and the bytes 05 0D 15 .. 3D (an instruction uses a variable) stands how far away the target is. Its place in
+// the program is the better number, because it is the same from everywhere; and it is written with the highest byte first, for
+// that one is guessed best. Compilers put the constants of a program down in the order in which it uses them, so a place a little
+// behind the last one of these is only written as that step. Such bytes also stand where they mean something else; that costs a
+// little and does no harm, as long as the way back is exact: `places` is added so that no other number behind such a byte looks
+// like a place.
+enum { NEAR = 64 };
+static u32 places, first;                                               // first: where the constants begin
+static int is_ref(u8 b) { return b == 0xe8 || (b & 0xc7) == 5; }
+// Writes the places if `places` is not 0; -1 = that does not work here. Otherwise how many steps there would be.
+static int refs(void) {
+    int steps = 0;
+    for (u32 i = code + 1, last = first; i <= code_end; i++) {
+        if (!is_ref(image[i - 1])) continue;
+        const u32 a = R32(image + i), t = a + i - code, step = t - last;
+        if (t >= NEAR && t < limit && i + 4 <= code_end) {
+            if (step < NEAR) { last = t; steps++; }
+            if (places) { const u32 v = swap((step < NEAR ? step : t) + places); memcpy(image + i, &v, 4); }
+            i += 4;
+        } else if (places && swap(a) - places < limit) return -1;       // the unpacker would take it for a place
+    }
+    return steps;
 }
-static void unrefs(u8 *p) {                                             // and back, from the start to the end
-    for (u32 i = code + 1; i <= code_end; i++)
-        if (is_ref(p[i - 1])) { u32 a = R32(p + i); if (a < limit) { a -= i - code; memcpy(p + i, &a, 4); } }
+static void unrefs(u8 *p) {
+    for (u32 i = code + 1, last = first; i <= code_end; i++) {
+        if (!is_ref(p[i - 1])) continue;
+        u32 a = swap(R32(p + i)) - places;
+        if (a < NEAR) a = last += a;
+        if (a < limit) { a -= i - code; memcpy(p + i, &a, 4); i += 4; }
+    }
 }
-static void rewrite_calls(int choose) {
-    size_t n = code_end - code + 8;
-    u8 *kept = malloc(n), *best = 0;
-    double least = 0;
+static void rewrite_calls(void) {
+    const size_t n = code_end - code;
+    u8 *kept = malloc(n);
     memcpy(kept, image + code, n);
-    for (u32 l = image_size, k = 0; l < 0x10000000 && k < (choose ? 4 : 1); l += l / 3 + 4096) {
-        if (refs(l) && R64(image + code_end) == R64(kept + n - 8)) {
-            double c = choose ? run(image + code, code_end - code, M.mask[0], 0, 0, 0) : 0;
-            if (!best || c < least) { if (!best) best = malloc(n); memcpy(best, image + code, n); limit = l; least = c; }
-            k++;
-        }
+    limit = image_size;
+    int most = 0;
+    u32 best = 0;
+    for (first = data - code; first < data_end - code; first += 4) { const int k = refs(); if (k > most) { most = k; best = first; } }
+    first = best;
+    for (places = 1 << 24; refs() < 0; places += 1 << 24) {
+        if (places >> 24 == 255) fail("found no way to rewrite the calls");
         memcpy(image + code, kept, n);
     }
-    if (!best) fail("found no way to rewrite the calls");
-    memcpy(image + code, best, n);
+    free(kept);
 }
 
 // ---- is there a piece that is packed already? Where guessing costs more than copying, it is copied.
 static void find_packed(void) {
     float *cost = malloc(sizeof *cost * (data_end - data));
     double here = 0, best = 60;                                         // the extra steps cost about this many bytes
-    run(image + data, data_end - data, M.mask[1], 0, 0, cost);
+    run(image + data, data, data_end - data, 1, 0, 0, cost);
     for (u32 i = data, from = data; i < data_end; i++) {
         here += cost[i - data] / 8 - 1;
         if (here < 0) { here = 0; from = i + 1; }
@@ -481,76 +573,74 @@ static void find_packed(void) {
 }
 
 static void tune(double time) {
-    search(image + code, code_end - code, M.mask[0], time * .75);
-    search(image + data, (raw ? raw : data_end) - data, M.mask[1], time * .25);
+    search(image, code, code_end - code, 0, time * .8);
+    search(image, data, (raw ? raw : data_end) - data, 1, time * .2);
     double best = total(), was = best, t;
-    for (int k = 1; k <= MAXSETS; k++) { int old = M.sets; if (k == old || abs(k - old) > 1) continue; M.sets = k; if ((t = total()) < best) best = t; else M.sets = old; }
     for (int k = 0; k < 8; k++) {
-        float *v = k & 1 ? &M.doubt : &M.learn, old = *v;
-        *v = roundf(old * (k & 2 ? .8f : 1.25f) * 1e5f) / 1e5f;
-        few_init();
-        if ((t = total()) < best) best = t; else { *v = old; few_init(); }
+        float *v = (float *[]) { &M.learn, &M.fix, &M.weight, &M.doubt }[k / 2], old = *v;
+        *v = roundf(old * (k & 1 ? .8f : 1.25f) * 1e5f) / 1e5f;
+        logs_init();
+        if ((t = total()) < best) best = t; else { *v = old; logs_init(); }
     }
-    printf("  other settings: %.0f -> %.0f bytes\n  for the next time: -S %d -b %d -e %g -l %g -m ", was, best, M.sets, M.bits, M.doubt, M.learn);
-    for (int i = 0; i < 2 * M.n; i++) printf("%s%02x", i == M.n ? "," : "", M.mask[i / M.n][i % M.n]);
-    puts("");
+    printf("  other settings: %.0f -> %.0f bytes\n  for the next time: -e %g -l %g -g %g -f %g -m ", was, best, M.doubt, M.learn, M.weight, M.fix);
+    for (int i = 0; i < 2 * N; i++) printf("%x,", M.mask[i / N][i % N]);
+    for (int i = 0; i < SETS; i++) printf("%x%s", M.looks[i], i < SETS - 1 ? "," : "\n");
 }
 
 // ---- the numbers for unpress.asm --------------------------------------------------------------------------------
 static void write_numbers(int with_resources) {
     FILE *f = create("press.inc");
-    fprintf(f, "%%define N %d\n%%define SETS %d\n%%define BITS %d\n%%define PRIME 0%xh\n%%define CLAMP %d\n", M.n, M.sets, M.bits, M.prime, clamp);
-    fprintf(f, "%%define DOUBTS __float32__(%.9g)\n%%define LEARN __float32__(%.9g)\n%%define WEIGHT __float32__(%.9g)\n%%define MASKS ", M.doubt, -M.learn / 8388608.f, first_weight());
-    for (int i = 0; i < 2 * M.n; i++) fprintf(f, "%s%d", i ? "," : "", M.mask[i / M.n][i % M.n]);
-    fprintf(f, "\n%%define ENTRY 0%xh\n%%define CODE 0%xh\n%%define CODELEN %u\n%%define GAP %u\n", R32(opt + 16), code, code_end - code, data - code_end);
+    fprintf(f, "%%define N %d\n%%define SETS %d\n%%define BITS %d\n%%define PRIME 0%xh\n", N, SETS, M.bits, M.prime);
+    fprintf(f, "%%define DOUBTS __float32__(%.9g)\n%%define LEARNING __float32__(%.9g)\n%%define FIXING __float32__(%.9g)\n%%define WEIGHT __float32__(%.9g)\n",
+        M.doubt, -M.learn / 8388608.f, M.fix * 8388608.f, first_weight());
+    for (int k = 0; k < 2; k++) {
+        fprintf(f, "%%define MASKS%d ", k);
+        for (int i = 0; i < N; i++) fprintf(f, "%s%d", i ? "," : "", M.mask[k][i] | 0x80);
+        fputc('\n', f);
+    }
+    fprintf(f, "%%define LOOKING ");
+    for (int i = 0; i < SETS; i++) fprintf(f, "%s%d", i ? "," : "", M.looks[i]);
+    fputc('\n', f);
+#define LIST(k) fprintf(f, "%%define LISTS%d ", k); for (size_t i = 0; i < sizeof list##k; i++) fprintf(f, "%s%d", i ? "," : "", list##k[i]); fputc('\n', f);
+    LIST(0) LIST(1)
+    fprintf(f, "%%define ENTRY 0%xh\n%%define CODE 0%xh\n%%define CODELEN %u\n%%define GAP %u\n", R32(opt + 16), code, code_end - code, data - code_end);
     fprintf(f, "%%define DATALEN %u\n%%define RAWLEN %u\n%%define TAILLEN %u\n", (raw ? raw : data_end) - data, raw_end - raw, raw ? data_end - raw_end : 0);
-    fprintf(f, "%%define LIMIT 0%xh\n%%define MARK %u\n%%define IMAGESIZE 0%xh\n%%define IATPLACE 0%xh\n", limit, mark, end, iat);
+    fprintf(f, "%%define PLACES 0%xh\n%%define NEAR %d\n%%define FIRST 0%xh\n%%define LIMIT 0%xh\n%%define MARK %u\n%%define IMAGESIZE 0%xh\n%%define IATPLACE 0%xh\n", places, NEAR, first, limit, mark, end, iat);
     fprintf(f, "%%define WINDOWS %d,%d\n%%define SUBSYSTEM %d\n%%define STACK %llu\n%%define STACKNOW %llu\n", R16(opt + 48), R16(opt + 50), R16(opt + 68), (unsigned long long)R64(opt + 72), (unsigned long long)R64(opt + 80));
-    fprintf(f, "%%define RESSIZE %u\n%%define RESPLACE %d\n", with_resources ? dir[RESOURCES].size : 0, with_resources ? 4096 : 0);
-
-    // What Windows itself looks up: only what the unpacker calls.
-    static const char *const own[] = { "VirtualAlloc", "VirtualFree", "VirtualProtect", "LoadLibraryA", "GetProcAddress", 0 };
-    fprintf(f, "%%define NAMES 0%xh\n%%macro IMPORTTABLE 0\nTHUNKS:\n", names);
-    for (int k = 0; own[k]; k++) fprintf(f, "p%s: dq own%d-BASE-2\n", own[k], k);
-    fprintf(f, "dq 0\nTHUNKEND:\nIMPORTS: dd 0,0,0,dll-BASE,THUNKS-BASE\ntimes 5 dd 0\nIMPEND:\n");
-    // In front of every name there should be a guess where in the library the function is. A wrong one does no harm,
-    // Windows looks for the name then, so the last two bytes of what stands before it have to do.
-    for (int k = 0; own[k]; k++) fprintf(f, "own%d: db \"%s\",0\n", k, own[k]);
-    fprintf(f, "dll: db \"kernel32.dll\",0\n");
-    fprintf(f, "%%endmacro\n");
+    fprintf(f, "%%define RESSIZE %u\n%%define RESPLACE %d\n", with_resources ? dir[RESOURCES].size : 0, with_resources ? RESPLACE : 0);
+    fprintf(f, "%%define NAMES 0%xh\n", names);
     fclose(f);
 }
 
-static void read_masks(const char *v) {                                 // -m code,data in hexadecimal
-    int part = 0, n[2] = { 0, 0 };
-    for (; *v; v++) {
-        if (*v == ',') { part = 1; continue; }
-        char two[3] = { v[0], v[1], 0 };
-        if (n[part] < MAXN) M.mask[part][n[part]++] = (u8)strtoul(two, 0, 16);
-        if (!*++v) break;
+static void read_masks(const char *v) {                                 // -m: masks for code, for data, looks; hexadecimal, commas between
+    for (int i = 0; i < 2 * N + SETS; i++) {
+        char *e;
+        const u32 m = (u32)strtoul(v, &e, 16);
+        if (e == v || (i < 2 * N ? m > 0xffff : m > 16)) fail("-m wants %d numbers", 2 * N + SETS);
+        if (i < 2 * N) M.mask[i / N][i % N] = (u16)m; else M.looks[i - 2 * N] = (u8)m;
+        v = e + (*e == ',');
     }
-    if (n[0] != n[1] || n[0] % 4 || !n[0]) fail("-m wants two lists of the same length, 8, 12, 16..");
-    M.n = n[0];
 }
 
 int main(int argc, char **argv) {
     const char *in_name = 0, *out_name = 0, *source = "src/unpress.asm", *nasm = "nasm";
     double time = 0;
-    int verbose = 0, with_resources = 1;
+    int verbose = 0, with_resources = 1, weigh_only = 0;
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i], *v = i + 1 < argc ? argv[i + 1] : "";
         if (*a != '-') { if (!in_name) in_name = a; else out_name = a; continue; }
         switch (a[1]) {
         case 'v': verbose = 1; continue;
         case 'r': with_resources = 0; continue;
+        case 'w': weigh_only = 1; continue;
         case 's': source = v; break;
         case 'd': folder = v; break;
         case 'n': nasm = v; break;
         case 't': time = atof(v); break;
         case 'e': M.doubt = (float)atof(v); break;
         case 'l': M.learn = (float)atof(v); break;
-        case 'w': M.weight = (float)atof(v); break;
-        case 'S': M.sets = atoi(v); break;
+        case 'g': M.weight = (float)atof(v); break;
+        case 'f': M.fix = (float)atof(v); break;
         case 'b': M.bits = atoi(v); break;
         case 'p': M.prime = (u32)strtoul(v, 0, 16) | 1; break;
         case 'm': read_masks(v); break;
@@ -559,7 +649,7 @@ int main(int argc, char **argv) {
         i++;
     }
     if (!out_name) fail("press in.exe out.exe [-t SECONDS] [-r] [-v]");
-    if (M.sets < 1 || M.sets > MAXSETS || (M.bits && (M.bits < 18 || M.bits > 26))) fail("-S 1..%d, -b 18..26", MAXSETS);
+    if (M.bits < 18 || M.bits > 26) fail("-b 18..26");
     {   // some compilers put a * b + c into one step with one rounding, which the unpacker does not have
         volatile float a = 1.f + 1.f / 4096, b = a * a;
         if (a * a - b != 0) fail("compile me with -ffp-contract=off");
@@ -586,13 +676,10 @@ int main(int argc, char **argv) {
     u8 *want = malloc(image_size);                                      // what has to stand there before the pointers are set
     memcpy(want, image, image_size);
 
-    few_init();
-    int choose_bits = !M.bits;
-    if (choose_bits) M.bits = 24;                                       // 64 MB while it unpacks
-    rewrite_calls(time > 0);
+    logs_init();
+    rewrite_calls();
     find_packed();
-    double c24 = choose_bits ? total() : 0;
-    if (choose_bits) { M.bits = 25; if (total() > c24 * .996) M.bits = 24; }       // 128 MB, if that helps
+    if (weigh_only) { printf("%.1f\n", total()); return 0; }
     if (time > 0) tune(time);
 
     // ---- pack, in the order in which it is unpacked: the first guesses look at what stands in front
@@ -600,29 +687,24 @@ int main(int argc, char **argv) {
     u8 *mem = malloc(image_size + 4096);
     const u32 part_end = raw ? raw : data_end;
     double c_code, c_data;
-    for (;; clamp = 1) {
-        memset(mem, 0, image_size + 4096);
-        too_sure = 0; o.n = 0; o.low = 0; o.range = 1;
-        memcpy(mem + code, image + code, code_end - code);
-        c_code = run(mem + code, code_end - code, M.mask[0], &o, 0, 0);
-        memcpy(mem + data, image + data, data_end - data);
-        c_data = run(mem + data, part_end - data, M.mask[1], &o, 0, 0);
-        if (raw) c_data += run(mem + raw_end, data_end - raw_end, M.mask[1], &o, 0, 0);
-        if (!too_sure) break;
-        if (clamp) fail("this program cannot be packed; take a smaller -l");
-    }
+    memset(mem, 0, image_size + 4096);
+    o.range = 1;
+    memcpy(mem + code, image + code, code_end - code);
+    c_code = piece(mem, code, code_end, 0, &o, 0);
+    memcpy(mem + data, image + data, data_end - data);
+    c_data = piece(mem, data, part_end, 1, &o, 0);
+    if (raw) c_data += piece(mem, raw_end, data_end, 1, &o, 0);
     u8 *stream = out_end(&o, &packed);
     if (verbose) {
         printf("  code %u -> %.0f bytes, data %u -> %.0f, copied as it is %u, pointers %ld, functions %d\n", code_end - code, c_code, data_end - data - (raw_end - raw), c_data, raw_end - raw, pointers, funcs);
-        printf("  %d + 4 guessers, %d sets of weights, %d MB of memory%s\n", M.n, M.sets, 4 << M.bits >> 20, clamp ? ", never quite sure" : "");
     }
 
     // ---- unpack again and compare
     memset(mem, 0, image_size + 4096);
     In in = { stream, 1, 0, 0 };
-    run(mem + code, code_end - code, M.mask[0], 0, &in, 0);
-    run(mem + data, part_end - data, M.mask[1], 0, &in, 0);
-    if (raw) { memcpy(mem + raw, image + raw, raw_end - raw); run(mem + raw_end, data_end - raw_end, M.mask[1], 0, &in, 0); }
+    piece(mem, code, code_end, 0, 0, &in);
+    piece(mem, data, part_end, 1, 0, &in);
+    if (raw) { memcpy(mem + raw, image + raw, raw_end - raw); piece(mem, raw_end, data_end, 1, 0, &in); }
     unrefs(mem);
     if (memcmp(mem, want, image_size)) { u32 i = 0; while (mem[i] == want[i]) i++; fail("unpacking gives something else at %x", i); }
 

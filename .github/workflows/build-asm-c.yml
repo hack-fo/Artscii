@@ -1,4 +1,5 @@
-# Builds the programs on a real Windows with build.bat, lets them run there and keeps programs, pictures and times.
+# Builds the programs on a real Windows with build.bat: packed, the same not packed, the long show, and a program for one song with a
+# plan, a title and a signature of its own. Lets them run there and keeps programs, pictures and times.
 name: assembler + C version
 on: [push, workflow_dispatch]
 permissions:
@@ -16,50 +17,116 @@ jobs:
         shell: cmd
         run: |
           gcc --version
-          call build.bat || exit /b 1
           mkdir result
+          set EXTRAS=1
+          call build.bat || exit /b 1
+          copy build\artscii.exe result\artscii-extras.exe
+          set EXTRAS=
+          call build.bat || exit /b 1
           copy build\artscii.exe result\artscii.exe
           copy build\artscii-plain.exe result\artscii-plain.exe
-          set PACK=0
-          call build.bat || exit /b 1
-          copy build\artscii.exe result\artscii-test.exe
 
       # A window program does not make the shell wait and has no console: Start-Process waits and catches the text.
       - name: Pictures, music, times
         shell: pwsh
         run: |
-          foreach ($run in @(
-              @('cube', '--shot 12 result\cube.bmp'),
-              @('flower', '--size 1920x1080 --shot 75 result\flower.bmp'),
-              @('track', '--wav track.wav'),                            # the own track; then the same file as somebody's own song
-              @('listen', '--listen track.wav'),
-              @('song', '--shot 20 result\song.bmp track.wav'),
-              @('bench', '--bench 10'),
-              @('bench-1-thread', '--bench 10 --threads 1'))) {
-            $p = Start-Process result\artscii-test.exe $run[1] -Wait -PassThru -RedirectStandardOutput "result\$($run[0]).txt"
-            Write-Host "$($run[0]): exit code $($p.ExitCode)"
-            Get-Content "result\$($run[0]).txt"
-            if ($p.ExitCode -ne 0) { exit 1 }
+          mkdir work | Out-Null
+          foreach ($kind in 'artscii', 'artscii-plain') {
+            foreach ($run in @(
+                @('cube', '--shot 12 work\cube-KIND.bmp'),
+                @('plan', '--plan data\show.txt --shot 12 work\plan-KIND.bmp'),         # the same picture as `cube`
+                @('flower', '--size 1920x1080 --shot 75 work\flower-KIND.bmp'),
+                @('mirrors', '--size 1920x1080 --shot 80 work\mirrors-KIND.bmp --title TEXT --sign windows'),
+                @('track', '--wav work\track-KIND.wav'),                       # the own track; then the same file as somebody's own song
+                @('listen', '--listen work\track-KIND.wav'),
+                @('song', '--shot 20 work\song-KIND.bmp work\track-KIND.wav'),
+                @('bench', '--bench 10'),
+                @('bench-1-thread', '--bench 10 --threads 1'))) {
+              $p = Start-Process "result\$kind.exe" $run[1].Replace('KIND', $kind) -Wait -PassThru -RedirectStandardOutput "result\$($run[0])-$kind.txt"
+              Write-Host "$kind $($run[0]): exit code $($p.ExitCode)"
+              if ($run[0] -ne 'listen') { Get-Content "result\$($run[0])-$kind.txt" }
+              if ($p.ExitCode -ne 0) { exit 1 }
+            }
+            if ((Get-FileHash "work\track-$kind.wav").Hash -ne 'EA0443A5B779BAE0A28020AEB557783D3ED5C3C977ACE755527C5EBA518E7DA5') { Write-Host "$kind`: the own track is not the same as on Linux"; exit 1 }
+            if ((Get-FileHash "work\plan-$kind.bmp").Hash -ne (Get-FileHash "work\cube-$kind.bmp").Hash) { Write-Host "$kind`: data\show.txt is not the show of the own track"; exit 1 }
+            $heard = Get-Content "result\listen-$kind.txt" | ConvertFrom-Json
+            Write-Host "$kind heard $($heard.beats.Count) beats, $($heard.bars.Count) bars, drops at $($heard.drops)"
           }
-          Get-FileHash track.wav, result\*.bmp | Format-Table Hash, Path
+          foreach ($file in 'cube', 'flower', 'mirrors', 'song') {
+            if ((Get-FileHash "work\$file-artscii.bmp").Hash -ne (Get-FileHash "work\$file-artscii-plain.bmp").Hash) { Write-Host "$file is not the same packed and not packed"; exit 1 }
+            Copy-Item "work\$file-artscii.bmp" "result\$file.bmp"
+          }
+          $p = Start-Process result\artscii-extras.exe '--shot 200 result\town.bmp' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { exit 1 }
+          Get-FileHash result\*.bmp | Format-Table Hash, Path
+          Get-ChildItem result\*.exe | Format-Table Name, Length
+
+      # README.md, "For your song": the show as a plan file, another plan, the program with everything inside. The song: the own track.
+      - name: Program for one song
+        shell: cmd
+        run: |
+          mkdir result\song
+          copy work\track-artscii.wav result\song\song.wav
+          result\artscii.exe --acts result\song\song.wav > work\acts.txt || exit /b 1
+          type work\acts.txt
+          result\artscii.exe --plan work\acts.txt --acts result\song\song.wav > work\again.txt || exit /b 1
+          fc work\acts.txt work\again.txt || exit /b 1
+          > plan.txt echo tower 6.5 gbr
+          >> plan.txt echo whirl 20s
+          >> plan.txt echo cube+16 16 brg
+          set "SONG=song.wav"
+          set "PLAN=plan.txt"
+          set "TITLE=MY|SONG"
+          set "SIGN=100%% mine"
+          call build.bat || exit /b 1
+          copy build\artscii.exe result\song\artscii-song.exe
+          rem started without a word it has to do what the usual program does with all the switches
+          result\song\artscii-song.exe --acts > work\built-in.txt || exit /b 1
+          result\artscii.exe --plan plan.txt --title "MY|SONG" --acts result\song\song.wav > work\switches.txt || exit /b 1
+          type work\built-in.txt
+          fc work\built-in.txt work\switches.txt || exit /b 1
+          findstr /b "tower" work\built-in.txt || exit /b 1
+          for %%t in (2 12 40) do (
+            result\song\artscii-song.exe --shot %%t work\built-in-%%t.bmp || exit /b 1
+            result\artscii.exe --plan plan.txt --title "MY|SONG" --sign "100%% mine" --shot %%t work\switches-%%t.bmp result\song\song.wav || exit /b 1
+            fc /b work\built-in-%%t.bmp work\switches-%%t.bmp || exit /b 1
+            copy work\built-in-%%t.bmp result\song-%%t.bmp
+          )
+          rem a wrong line: its number, and the end; the build ends there, too
+          > work\wrong.txt echo tower 8
+          >> work\wrong.txt echo towr 8
+          result\artscii.exe --plan work\wrong.txt --acts > work\message.txt && exit /b 1
+          findstr /b /c:"Plan, line 2 is wrong." work\message.txt || exit /b 1
+          set "PLAN=work\wrong.txt"
+          call build.bat > work\build.txt && exit /b 1
+          findstr /b /c:"Plan, line 2 is wrong." work\build.txt || exit /b 1
+          exit /b 0
 
       # The window itself, on the desktop of the machine: does it open, does it stay alive, what does it look like, does it close?
       - name: Window
         shell: pwsh
         run: |
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-          foreach ($run in @(@('artscii', '--window --rate'), @('artscii-plain', '--window --rate'), @('artscii', ''), @('artscii', '--window --rate track.wav'))) {
+          $n = 0
+          foreach ($run in @(
+              @('artscii', '--window --rate'), @('artscii-plain', '--window --rate'), @('artscii-extras', '--window --rate'),
+              @('artscii', ''), @('artscii', '--window --rate --gdi'),
+              @('artscii', '--window --rate work\track-artscii.wav'),
+              @('artscii', '--window --rate --plan plan.txt work\track-artscii.wav'), @('song\artscii-song', '--window --rate'))) {
+            $n++
             $p = Start-Process "result\$($run[0]).exe" "$($run[1]) --sign windows" -PassThru
             Start-Sleep 12
             $all = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
             $picture = New-Object System.Drawing.Bitmap $all.Width, $all.Height
             [System.Drawing.Graphics]::FromImage($picture).CopyFromScreen($all.Location, [System.Drawing.Point]::Empty, $all.Size)
-            $picture.Save("$pwd\result\$($run[0]) $($run[1].Replace('--', '')).png")
+            $picture.Save("$pwd\result\window-$n-$(Split-Path $run[0] -Leaf).png")
             if ($p.HasExited) { Write-Host "$run ended by itself, exit code $($p.ExitCode)"; exit 1 }
             $p.CloseMainWindow() | Out-Null
             if (-not $p.WaitForExit(5000)) { Write-Host "$run does not close"; $p.Kill(); exit 1 }
-            Write-Host "$run was running after 12 seconds and closed, exit code $($p.ExitCode)"
+            if ($p.ExitCode -ne 0) { Write-Host "$run closed with exit code $($p.ExitCode)"; exit 1 }
+            Write-Host "$n $run was running after 12 seconds and closed"
           }
+          Remove-Item result\song\song.wav                                   # 23 MB, not needed in the result
 
       - uses: actions/upload-artifact@v7
         if: always()

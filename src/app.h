@@ -40,6 +40,7 @@ void  mem_part(int part);                       // from now on mem() takes from 
 void *take(size_t bytes);                       // zeroed as well, but give() returns it to the system; 0 = there is not so much
 void  give(void *);
 void *file_load(const char *path, size_t *bytes);       // give() it back; 64 bytes of 0 follow the file; 0 = there is none
+char *beside(const char *name);                 // the path of a file in the folder of this program
 void  say(const char *text);                    // console, or a box when there is none
 int   file_save(const char *path, const void *data, size_t bytes);
 int   cores(void);

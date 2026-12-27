@@ -10,7 +10,7 @@
 | | every 10 ms: loudness of bass, body, air, lead; kick; snare |
 | | how sure: beat 0..1, bar 0..1 |
 
-See what it hears: `artscii --listen SONG` (Linux build, or Windows with `PACK=0`).
+See what it hears: `artscii --listen SONG`.
 
 ## Steps
 

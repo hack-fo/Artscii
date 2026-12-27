@@ -1,0 +1,14 @@
+# The built-in show as a plan: docs/PLAN.md
+# scene  bars  colours
+cube       16
+knot        4
+tunnel      4
+whirl       8
+tower       8
+knot        4  brg     # the break
+tunnel      4  brg
+whirl       8  brg     # the second drop
+mirrors     4
+mirrors     4  grb
+tower       8  grb     # half time
+cube+16    16          # the finale

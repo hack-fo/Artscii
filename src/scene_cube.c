@@ -12,6 +12,7 @@
 //
 // Only the places of the 27 are worked out here; light, shadows, room and mirror are those of the stage.
 #include "stage.h"
+#include "director.h"
 
 enum { GOLDEN = 1 };                                            // 0: the room stays blue to the end
 enum { BARS = 32, N = 27, HITS = 400 };
@@ -66,6 +67,7 @@ COLD void listen(const Beat *q, float b) {
     music_at(q->t, &x); music_at(other, &y);
     float speed = (x.bar - y.bar) / (float)(q->t - other), length = music_length();
     if (speed < .1f || speed > 2) speed = .725f;
+    speed *= act_time.pace;
     double start = q->t - b / speed, off = start - D.start;
     if (!D.speed || off > .05 || off < -.05 || length != D.length) {
         D.start = start; D.speed = speed; D.length = length;

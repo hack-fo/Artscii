@@ -74,7 +74,7 @@ void say(const char *text) {
 }
 
 static WCHAR *wide(const char *s) { static WCHAR w[2048]; return MultiByteToWideChar(CP_UTF8, 0, s, -1, w, 2048) ? w : L""; }
-static char *narrow(const WCHAR *w) { char *s = mem(MAX_PATH * 4); WideCharToMultiByte(CP_UTF8, 0, w, -1, s, MAX_PATH * 4 - 1, 0, 0); return s; }
+static char *narrow(const WCHAR *w) { char *s = mem(2048); WideCharToMultiByte(CP_UTF8, 0, w, -1, s, MAX_PATH * 4 - 1, 0, 0); return s; }
 
 int file_save(const char *path, const void *data, size_t bytes) {
     DWORD n = 0;
@@ -100,6 +100,15 @@ void *file_load(const char *path, size_t *bytes) {
     CloseHandle(f);
     *bytes = (size_t)size.QuadPart;
     return all;
+}
+
+char *beside(const char *name) {
+    WCHAR w[MAX_PATH];
+    GetModuleFileNameW(0, w, MAX_PATH);
+    char *s = narrow(w), *end = s;
+    for (char *p = s; *p; p++) if (*p == '\\') end = p + 1;
+    while ((*end++ = *name++)) ;
+    return s;
 }
 
 // The show goes on with the music it has until the first minute of the new song is ready.
@@ -205,6 +214,7 @@ static void play(void) {
         if (!playing) {
             double t = clock_at(now());
             IAudioClient_Start(card);
+            if (seen != sound_order) continue;                          // a key meanwhile: what the card has is from the old place
             clock_set(t, 1);
             loud(0, 1, 4);
             playing = 1;

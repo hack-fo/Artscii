@@ -79,6 +79,13 @@ void *file_load(const char *path, size_t *bytes) {
     return all;
 }
 
+char *beside(const char *name) {
+    char *s = mem(8192), *p = s + readlink("/proc/self/exe", s, 4096);
+    while (p > s && p[-1] != '/') p--;
+    strcpy(p, name);
+    return s;
+}
+
 #ifndef CARD
 #define CARD 48000                                                      // what nearly every sound card under Linux runs at
 #endif

@@ -10,7 +10,7 @@
 #include "text.h"
 #include "vec.h"
 
-enum { CUTS = 4096, ACTS = 1024, MOST = 1 << 17 };            // borders, acts, strokes: enough for hours
+enum { CUTS = 4096, ACTS = 1024, MOST = 1 << 16, FULL = 1 << 16 };         // borders, acts of the director, strokes, acts of a plan: enough for hours
 #define DESIGN .7273f                           // bars a second of the music the scenes were made for
 
 // ---------------------------------------------------------------- the strokes
@@ -22,11 +22,11 @@ enum { CUTS = 4096, ACTS = 1024, MOST = 1 << 17 };            // borders, acts, 
 // A whole bar without a kick, or without a snare: soft ones on their places, so that nothing on the stage ever stands still.
 typedef struct Show {                           // all that is made for one song
     int strokes, bars;                          // how many strokes, how many bars
-    int acts, opening, soft;                    // soft: no beat, the scenes come out of the dark and go back into it
-    float end;                                  // the last sound
-    Act plan[2 * ACTS + 1];
-    struct { float pace, age; } speed[2 * ACTS + 1];            // see director.h
-    Stroke *stroke, all[MOST];
+    int first, acts, opening, soft;             // the acts that play begin with `first`. soft: no beat, the scenes come out of the dark and go back into it
+    float end;                                  // the last sound; 0: the built-in music, always light
+    Act plan[FULL];
+    struct { float pace, age; } speed[FULL];    // see director.h
+    Stroke stroke[MOST];
 } Show;
 enum { SOFT = 4 };                              // bit 0: kick, 1: snare; times SOFT: half as hard
 
@@ -42,11 +42,9 @@ static void strokes_of(Show *w, const Song *own, const Heard *h) {
     Beat x;
     if (!own) music_at(length - .01, &x);
     w->bars = (own ? song_bars(own) : (int)x.bar) + 1;
-    w->stroke = w->all;
     int strokes = 0;
     const int sure = own ? h->sure : HEARD_BARS, grid = !own || (sure == HEARD_BARS && h->metre == 4), steps = !own ? w->bars * 16 : grid ? h->beats * 4 - 4 : h->steps;
     float last[3] = { -9, -9, -9 }, before = -9, real[2] = { -9, -9 };      // bars: the last one kept of each kind, the one before that of `any`; the last that was no made-up one
-    int was_at = 0, cut = 0;
     for (int i = 0; i < steps; i++) {
         float t = i * .01f;
         if (!own) t = i * (length / steps);
@@ -54,11 +52,6 @@ static void strokes_of(Show *w, const Song *own, const Heard *h) {
         float bar = own ? (float)song_bar_of(own, t) : i / 16.f, now_[6], was[6], hit_[2] = { 0, 0 }, high = 0;
         if (grid) bar = floor1(bar * 16 + .5f) / 16;
         const int at = (int)(bar * 16);
-        if (COMPOSED > 0 && at < was_at - 16) {                 // the show begins in the middle: what came before this place belongs to its end
-            cut = strokes;
-            last[0] = last[1] = last[2] = before = real[0] = real[1] = -9;
-        }
-        was_at = at;
         level_at(own, t - .020f, was);
         for (int j = 0; j < (grid ? 5 : 1); j++) {
             level_at(own, t - .006f + j * .012f, now_);
@@ -83,14 +76,13 @@ static void strokes_of(Show *w, const Song *own, const Heard *h) {
             last[k] = bar;
             out |= (is & (k + 1) && !roll ? 1 : 2) << 2 * k;
         }
-        if (out && strokes < MOST / 2) w->all[strokes++] = (Stroke){ bar, out };
+        if (out && strokes < MOST) w->stroke[strokes++] = (Stroke){ bar, out };
     }
-    if (COMPOSED > 0) for (int i = 0; i < cut; i++) w->all[strokes + i] = w->all[i];
-    w->stroke += cut; w->strokes = strokes;
+    w->strokes = strokes;
 }
 
 // ---------------------------------------------------------------- the plan
-extern const Scene scene_title, scene_cube, scene_knot, scene_tunnel;
+extern const Scene scene_title, scene_cube, scene_tunnel;
 enum { CUBE = 1, KNOT, TUNNEL, TOWER, CALM = 0, MIDDLE, BUILD, STRONG };   // the numbers of scene_list; how strong an act is
 // For every scene of scene_list: how well it fits a calm act, one in the middle, a build-up, a strong one;
 // and the order of the colours (engine_turned) it takes in mood 1 and in mood 2; mood 0 is as it was painted. "": never by itself.
@@ -225,14 +217,91 @@ static void plan_of(Show *w, const Song *own, const Heard *h) {
     }
 }
 
+// ---------------------------------------------------------------- a show set by hand
+Act plan_line[PLAN_MOST];
+int plan_lines;
+
+#ifdef EXTRAS
+enum { ROUNDS = 2 };                            // the built-in show is two rounds of the track long
+#else
+enum { ROUNDS = 1 };
+#endif
+static double bar_of(const Song *s, double t) { return s ? song_bar_of(s, t) : t * (88 / music_length()); }
+
+double second_of(const Song *s, double bar) {                   // halve until found: the bars only ever grow
+    double a = 0, z = s ? song_length(s) : ROUNDS * music_length();
+    while (z - a > 1e-4) { const double m = (a + z) / 2; if (bar_of(s, m) < bar) a = m; else z = m; }
+    return z;
+}
+
+// The acts from bar `bar` on, over and over: what lies between two bars goes into the plan. The acts are those of the show that is there
+// without a plan, or the one with the number `only`. The answer: where the next part of that show begins; the tunnel is one part with the knot.
+static float copy(Show *w, int only, float bar, float at, float to) {
+    for (int i = only; bar < to || (!only && w->plan[i].scene == &scene_tunnel); ) {
+        const Act *p = w->plan + i;
+        const float a = max1(at, bar), z = min1(to, bar + p->bars);
+        if (a > at && z > a && a > to - 1.9f) {                 // too short to be seen: the act before goes on, slower
+            const float bars = w->plan[w->acts - 1].bars;
+            w->speed[w->acts - 1].pace *= bars / (w->plan[w->acts - 1].bars = bars + z - a);
+        } else if (z > a) {
+            w->speed[w->acts] = w->speed[i];
+            w->plan[w->acts++] = (Act){ p->scene, p->from + (a - bar) * w->speed[i].pace, z - a, p->turned };
+        }
+        bar += p->bars;
+        if (!only && ++i == w->first) i = 0;
+    }
+    return bar;
+}
+
+// The lines of the plan, over and over, up to the end of the music. A scene goes bar by bar with the music; in an act that is longer
+// it goes slower, down to a seventh of that (as the director has it), or plays several times. The words of --title lie over what the plan begins with.
+COLD void by_hand(Show *w, const Song *own) {
+    const float end = own ? w->bars : 88 * ROUNDS, words = w->plan->scene == &scene_title ? w->plan->bars : 0;
+    float at = 0, to;
+    double off = 0;
+    if (own) seconds = song_length(own) / end;
+    w->first = w->acts;
+    copy(w, 0, 0, 0, words);
+    for (int i = 0; at < end; at = to) {
+        const Act *l = plan_line + i;
+        const Scene *s = l->scene;
+        const float free = max1(at, words);
+        if (++i >= plan_lines) i = !plan_line->scene;           // the first line only says where the others begin
+        to = l->bars ? at + l->bars : copy(w, 0, 0, 1e9f, free + 1.9f);
+        if (l->bars < 0) {
+            const double due = second_of(own, at) + off - l->bars;
+            to = (float)bar_of(own, due);
+            if (!w->soft) to = floor1(to * 4 + .5f) / 4;        // on the beat; what that moves counts for the next act, so that it does not add up
+            off = due - second_of(own, to);
+        } else off = 0;
+        to = max1(to, at + .2f);                                // the last bar may last longer than the song: seconds stand still there
+        if (to > end - .1f) to = end;                           // what is left is no act: --acts rounds the bars
+        int only = 0;
+        if (s) {
+            const float rest = s->bars - l->from;
+            float bars = to - at;
+            const int acts = w->acts;
+            while (bars > 7 * rest) bars = floor1(bars * .5f + .5f);
+            w->acts = only = FULL - 1;
+            act(w, s, l->from, l->from + min1(rest, bars), bars, bars, l->turned, 9);
+            w->acts = acts;
+        }
+        copy(w, only, only ? at : 0, free, to);
+    }
+}
+
 Show *direct_song(const Song *own) {
     Show *w = take(sizeof *w);
     const Heard *h = own ? song_heard(own) : 0;
     if (!w) return 0;
     strokes_of(w, own, h);
-    if (!own || !song_number(own)) return w;
-    number = song_number(own) & 0xffff;
-    if (h->parts) plan_of(w, own, h); else opening(w);
+    seconds = 1;
+    if (!own) for (; w->acts < show_acts; w->acts++) w->plan[w->acts] = show_plan[w->acts], w->speed[w->acts].pace = w->speed[w->acts].age = 1;     // the built-in show, just as it is
+    else {
+        number = song_number(own) & 0xffff;
+        if (h->parts) plan_of(w, own, h); else opening(w);
+    }
+    if (plan_lines) by_hand(w, own);
     return w;
 }
 
@@ -240,22 +309,18 @@ Show *direct_song(const Song *own) {
 struct ActTime act_time = { 0, 1, 1 };
 Stroke *stroke;
 int strokes, stroke_bars;
-static const Show *on;
+static Show *on;
 static int fresh;                                               // the plan has just taken the place of the opening
 
 void direct(void) {
     static const Song *last = (const Song *)1;
-    static const Act *composed;                                 // the plan of show.c
-    static int composed_acts, opened;
-    static Show *built_in;
+    static int opened;
     const Song *s = own;
     if (s == last) return;
     last = s;
-    if (!composed) composed = show_plan, composed_acts = show_acts;
-    if (!s && !built_in) built_in = direct_song(0);
-    if (!(on = s ? song_show(s) : built_in)) { strokes = 0; return; }      // no memory
+    if (!(on = s ? song_show(s) : direct_song(0))) { strokes = 0; return; }     // no memory
     stroke = on->stroke; strokes = on->strokes; stroke_bars = on->bars;
-    show_acts = on->acts ? on->acts : composed_acts; show_plan = on->acts ? on->plan : composed;
+    show_acts = on->acts - on->first; show_plan = on->plan + on->first;
     fresh = opened && !on->opening; opened = on->opening;
 }
 
@@ -264,12 +329,12 @@ void act_on(const Act *p, float from, Beat *b) {
     static float at, ahead, then;                               // bars of the scene: where it is, how far the opening was ahead of the plan; since which second
     float slip = 0;
     act_time.pace = act_time.age = engine_light = 1;
-    if (on && on->acts) {
+    if (on) {
         const float pace = act_time.pace = on->speed[p - on->plan].pace, is = p->from + (b->bar - from) * pace;
         act_time.age = on->speed[p - on->plan].age;
         float up = min1(b->t, on->end - b->t);
         if (on->soft) up = min1(up, 5 * min1(b->bar - from, from + p->bars - b->bar));
-        engine_light = smooth1(0, 1, up);
+        if (on->end) engine_light = smooth1(0, 1, up);
         // The opening goes over into the first act without a jump: what it was ahead is made up for little by little
         if (fresh) ahead = at - is, then = b->t;
         if (p->scene != before || b->t < then) ahead = 0;

@@ -1,7 +1,7 @@
 # How a song gets its show
 
 `src/director.c` makes the show for a song from what `src/listen.c` heard in it ([LISTEN.md](LISTEN.md)). It uses the scenes of the built-in show.
-The built-in track plays the plan of `src/show.c` as it was composed.
+The built-in track plays the plan of `src/show.c` as it was composed. A show set by hand: [PLAN.md](PLAN.md).
 
 | In | Out |
 |---|---|
@@ -20,7 +20,7 @@ Same file, same show: on any number of cores, with any rate of the sound card, o
 | beat only | on the beat next to the greatest change of loudness, 2 s around the border at most | beat by beat | hard and soft, where they are heard | no | yes |
 | no beat | at the greatest change of loudness; out of the dark and back into it | slowly, on a guessed count | all soft | no | no |
 
-No part found, or under about two seconds: the composed plan.
+No part found: the scene of the first moment plays to the end.
 
 ## Before the whole song is heard
 
@@ -78,7 +78,7 @@ Points, 0 to 9, times .35:
 ## 3. Colours
 
 A song has two of three moods: one for strong acts and the cube, one for the rest. Mood 0 is as painted; for 1 and 2 every scene has its own order of
-red, green and blue (`kinds`, `moods` in `director.c`; `order` in `light_and_choose()`, `engine.c`), chosen by eye.
+red, green and blue (`kinds`, `moods` in `director.c`; `engine_orders` in `engine.c`), chosen by eye.
 
 | Mood | Cube | Knot, tunnel | Tower | Whirlpool | Mirrors |
 |---|---|---|---|---|---|
@@ -91,13 +91,9 @@ red, green and blue (`kinds`, `moods` in `director.c`; `order` in `light_and_cho
 | | |
 |---|---|
 | Rule | at most three flashes in any second, whatever the song does |
-| A flash | within 1/15 s a quarter of the picture gains a tenth of full light or more, in linear light (WCAG 2.3.1, ITU-R BT.1702) |
-| How | `hold()` in `engine.c` knows the light of 28 fields before the picture is shown, within .007 of the pixels on the screen. After the third flash the light is held just below the next one until the first is 1.05 s old |
-
-## One composed show for one song
-
-`DEFS="-DCOMPOSED=60.5" ./build.sh all`: the program plays the plan of `show.c` for a song. Second 60.5 of the file is the drop, bar 8 of the plan; the show begins
-eight bars earlier, and after the last second the file goes on with its beginning.
+| A flash | within 1/15 s a quarter of 28 fields more gain a tenth of full light than lose as much, in linear light (after WCAG 2.3.1, ITU-R BT.1702). What only moves is not counted |
+| How | `hold()` in `engine.c` knows the light of 28 fields before the picture is shown, within .01 of the pixels on the screen. After the third flash the light is held just below the next one until the first is 1.05 s old: down to .3 of itself, further only if the picture would still be brighter than the one before |
+| Back | at most 3 % more light a picture |
 
 ## Checked
 
@@ -113,9 +109,10 @@ eight bars earlier, and after the last second the file goes on with its beginnin
 | .. knot and tunnel as one | 14, 25, 35; shortest 7.5, longest 62 |
 | different songs, different scenes or colours | 131 shows for 134 songs |
 | first scene | whirlpool 64, tower 63, mirrors 7 |
-| same plan at 44.1, 48 and 96 kHz | 13 of 13, every act and stroke |
-| full-picture flashes in any second, counted from the finished pixels in linear light, in 28 and in 112 fields | at most 3. 540x960: 21 songs, 40 to 50 s each, the built-in show, the beginnings of 7 songs before their plan. 1080x1920 and 1920x1080: 3 songs each, 20 to 25 s of the hardest, half of the built-in show |
-| Linux and Windows (Wine) | 13 songs: the same beats, bars, parts to the last digit; 5 moments of 4 songs: every pixel the same |
+| sound card at 44.1, 48 and 96 kHz: same plan | 13 of 13, every act and stroke |
+| flashes in any second, counted from the finished pixels in linear light, in 28 and in 112 fields | at most 3. The built-in show and 3 songs in full, 540x960, 960x540, 1080x1920, 1920x1080; 20 songs, 45 s each, 540x960 |
+| single pictures darker than .6 of the ones before and after | none in the same runs |
+| Linux and Windows (Wine) | 13 songs: the same beats, bars, parts to the last digit; 22 moments of 4 songs: the same picture, in the tunnel up to 3 points by 1 of 255 |
 | 80 broken and strange files (cut, damaged, silent, 1 s, constant level, not a number), whole program with address and overflow checks | no errors |
 
 | Time, one core of a 2.3 GHz Xeon, busy machine | |

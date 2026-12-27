@@ -360,7 +360,8 @@ int decode_mp3(const uint8_t *file, size_t bytes, float **stereo, long *frames, 
     m.band = t.band[r == 8 ? 6 : r > 5 ? 5 : r];
     m.skip = (long)late;
     m.total = (long)m.count * m.size - m.skip - (early > DELAY ? (long)early - DELAY : 0);
-    if (seen > bytes / 4 && m.total > 0 && m.total <= LONGEST && (m.out = take((size_t)m.total * 8))) {
+    // a song, if from the first to the last frame at least a quarter is frames: around them may lie pictures of any size
+    if (m.count && seen > (list[m.count - 1].head - list[0].head) / 4 && m.total > 0 && m.total <= LONGEST && (m.out = take((size_t)m.total * 8))) {
         tables();
         in_order((m.count + GROUP - 1) / GROUP, group, &m, m.out, m.total, *rate);
     }

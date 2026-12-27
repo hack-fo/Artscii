@@ -1,6 +1,6 @@
 # artscii, real time: assembler + C
 
-`artscii.exe`: 65,536 bytes, limit 65,536 ([docs/64K.md](docs/64K.md)). Own track and seven scenes inside; plays FLAC, MP3, WAV. No text in the picture unless you ask for it.
+`artscii.exe`: 60,416 bytes, limit 65,536 ([docs/64K.md](docs/64K.md)). Own track and seven scenes inside; plays FLAC, MP3, WAV. No text in the picture unless you ask for it.
 
 ## Needs
 
@@ -26,7 +26,7 @@ cd artscii && ./build.sh all
 
 | Command | Result |
 |---|---|
-| `./build.sh win` | `build/artscii.exe`; the same program not packed: `build/artscii-plain.exe` |
+| `./build.sh win` | `build/artscii.exe`, packed; `build/artscii-plain.exe`, the same program not packed |
 | `./build.sh linux` | `build/artscii` |
 | `./build.sh all` | both |
 
@@ -38,7 +38,7 @@ winget install BrechtSanders.WinLibs.POSIX.UCRT
 winget install NASM.NASM
 ```
 
-In a new command window:
+In a new command window (`cmd`, not PowerShell):
 
 ```bat
 git clone -b realtime-asm-c https://github.com/hack-fo/artscii.git
@@ -48,69 +48,103 @@ build.bat
 
 Result: `build\artscii.exe`, `build\artscii-plain.exe`.
 
-Virus scanners may block the packed `artscii.exe`. `artscii-plain.exe` is the same program, not packed.
+If a virus scanner blocks the packed program: `artscii-plain.exe`.
 
-## Build switches
+## For your song
 
-Linux: `TITLE="JÓL" SIGN="hack.fo" ./build.sh all`. Windows: `set "TITLE=JÓL"`, `set "SIGN=hack.fo"`, then `build.bat`. The other switches the same way.
-
-| Switch | |
-|---|---|
-| `TITLE=TEXT` | built-in `--title`. Default: none |
-| `SIGN=TEXT` | built-in `--sign`. Default: none |
-| `PACK=0` | not packed; has the test switches |
-| `PRESS="-t 120"` | searches two minutes for better packing |
-| `EXTRAS=1` | long show with Tórshavn and the canal, 163,328 bytes |
-| `DEFS="-DCOMPOSED=60.5"` | the built-in show for one song, with its drop at second 60.5 of the file; `build.sh` only |
-| `NOASM=1` | plain C instead of `letters.asm` and `decode_hot.asm`; `build.sh` only |
-| `OUT=dir` | other output folder; `build.sh` only |
-
-## Run
-
-Own track:
-
-```bash
-build/artscii
-```
-
-Own song, FLAC, MP3 or WAV:
+Play it:
 
 ```bash
 build/artscii song.flac
 ```
 
-Windows: `artscii.exe`, `artscii.exe song.flac`, or drop a song on the window. The song plays at once, from second 0. The program hears all of it while it plays, .2 to .5 s for songs up to 5 min, and makes a show for it; the same song always gets the same one ([docs/DIRECTOR.md](docs/DIRECTOR.md)). How often beats and bars are right: [docs/LISTEN.md](docs/LISTEN.md#how-good).
+The show the program makes, as a plan file; change lines, look again ([docs/PLAN.md](docs/PLAN.md)):
+
+```bash
+build/artscii --acts song.flac > plan.txt
+build/artscii --plan plan.txt song.flac
+```
+
+Your own program: started without a song it plays the `song.flac` beside it, with your show and your words:
+
+```bash
+SONG=song.flac PLAN=plan.txt TITLE="MY|SONG" ./build.sh all
+cp song.flac build
+build/artscii
+```
+
+Windows; `cmd` does not wait for the first command, `plan.txt` is complete after about a second:
+
+```bat
+build\artscii.exe --acts song.flac > plan.txt
+```
+```bat
+build\artscii.exe --plan plan.txt song.flac
+```
+```bat
+set "SONG=song.flac"
+set "PLAN=plan.txt"
+set "TITLE=MY|SONG"
+build.bat
+copy song.flac build
+build\artscii.exe
+```
+
+| | Default | Set by hand |
+|---|---|---|
+| How long a scene plays | from the parts of the song | `PLAN`, `--plan`: bars, seconds, or up to the next part |
+| Song in the exe | no | no; it lies beside it. Not there: the own track plays |
+
+## Build switches
+
+`build.sh`: before the command, `SIGN="hack.fo" ./build.sh all`. `build.bat`: `set "SIGN=hack.fo"`, then `build.bat`; it stays set in this command window until `set SIGN=`.
+
+| Switch | |
+|---|---|
+| `SONG=NAME` | started without a song, the program plays the file of this name in its own folder |
+| `PLAN=FILE` | built-in `--plan`; a relative name is seen from the project folder. A wrong line ends the build |
+| `TITLE=TEXT` | built-in `--title`. Default: none |
+| `SIGN=TEXT` | built-in `--sign`. Default: none |
+| `PACK=0` | not packed |
+| `PRESS="-t 120"` | searches two minutes for better packing |
+| `EXTRAS=1` | long show with Tórshavn and the canal, 155,648 bytes |
+| `NOASM=1` | plain C instead of `letters.asm` and `decode_hot.asm`, 63,488 bytes; `build.sh` only |
+| `OUT=dir` | other output folder, seen from the project folder; `build.sh` only |
+
+## Run
+
+`artscii` or `artscii.exe`: own track. `artscii song.flac`, or drop a song on the window (Windows): FLAC, MP3 or WAV.
+
+The song plays at once, from second 0. The program hears all of it while it plays, .2 to .5 s for songs up to 5 min, and makes a show for it; the same song always gets the same one ([docs/DIRECTOR.md](docs/DIRECTOR.md)). How often beats and bars are right: [docs/LISTEN.md](docs/LISTEN.md#how-good).
 
 WAV: 8, 16, 24, 32 bits; 32 and 64-bit float. All files: 8 to 400 kHz, one second or more. A song dropped while another one is still being heard is ignored.
 
 | Switch | |
 |---|---|
+| `--plan FILE` | your own show: [docs/PLAN.md](docs/PLAN.md) |
 | `--title TEXT` | large text in the first three bars; `\|` ends a line; up to 80 letters |
 | `--sign TEXT` | small text in the lower right corner; up to 240 letters |
 | `--window` | window instead of full screen |
 | `--rate` | show pictures per second |
 | `--mute` | no sound |
-| `--threads N` | default: all cores |
+| `--threads N` | 1 to 32. Default: all cores |
+| `--gdi` | Windows: picture to the screen without Direct3D |
+| `--acts` | the show as a plan file; behind `#` the second where the act begins |
+| `--shot SECOND FILE.bmp` | one picture into a file |
+| `--bench [SECONDS]` | time per picture, scene by scene |
+| `--wav FILE.wav` | the music into a file |
+| `--listen SONG` | what the program finds in a song, JSON |
+| `--size WxH` | for `--shot` and `--bench`; W and H 64 to 8192; default 1080x1920 |
 
-Letters for both texts: A–Z a–z 0–9, all ASCII signs, Á Ð Í Ó Ú Ý Æ Ø á ð í ó ú ý æ ø. The title shows small letters as large ones. Others are left out. Long texts become smaller and break into lines. `--title ""` and `--sign ""` switch a built-in text off.
+Letters for both texts: A–Z a–z 0–9, all ASCII signs, Á Ð Í Ó Ú Ý Æ Ø á ð í ó ú ý æ ø. The title shows small letters as large ones. Others are left out. Long texts become smaller and break into lines. `--title ""`, `--sign ""`, `--plan ""` switch off what is built in.
 
 | Key | |
 |---|---|
 | Esc | end |
 | F | rate |
-| W | window / full screen |
+| W | window / full screen; Windows also Alt+Enter |
 | Space | pause |
 | Left, Right | other scene |
-
-Test switches, in the Linux program and in `artscii.exe` built with `PACK=0`:
-
-| Switch | |
-|---|---|
-| `--shot SECOND FILE.bmp` | one picture into a file |
-| `--bench [SECONDS]` | time per picture, scene by scene |
-| `--wav FILE.wav` | the music into a file |
-| `--listen SONG` | what the program finds in a song, JSON |
-| `--size WxH` | for `--shot` and `--bench`, default 1080x1920 |
 
 ## Show
 
@@ -140,25 +174,26 @@ Built-in track: `src/show.c`, 88 bars of 1.38 s, 2:01, then from the start again
 
 ## Size
 
-`artscii.exe`, 26 December 2026. Used: 65,178 bytes; files are multiples of 512. Another compiler than GCC 13 may need more: read the last line of the build.
+`artscii.exe`, 27 December 2026, GCC 13.3. Used: 60,397 bytes; files are multiples of 512. Other compilers: [docs/PRESS.md](docs/PRESS.md).
 
 | Part, packed | Bytes |
 |---|---:|
-| hears songs: `listen.c`, `song.c` | 8,300 |
-| makes the show for a song: `director.c` | 2,100 |
-| scenes | 13,100 |
-| 3D stage: `stage.c`, `vec.h` | 7,400 |
-| letters, glow, flashes: `engine.c`, `letters.asm` | 5,500 |
-| window, sound, threads, start: `platform_win.c`, `main.c`, `pool.c`, `rt.c` | 6,300 |
-| FLAC, MP3, WAV: `decode*` | 6,500 |
-| own track: `music.c`, `tone.h` | 4,300 |
+| hears songs: `listen.c`, `song.c` | 8,200 |
+| makes the show for a song: `director.c` | 2,600 |
+| scenes | 11,300 |
+| 3D stage: `stage.c`, `vec.h` | 5,700 |
+| letters, glow, flashes: `engine.c`, `letters.asm` | 4,900 |
+| window, sound, threads, start: `platform_win.c`, `main.c`, `pool.c`, `rt.c` | 5,900 |
+| FLAC, MP3, WAV: `decode*` | 5,800 |
+| own track: `music.c`, `tone.h` | 3,600 |
 | texts: `text.c`, without `scene_title.c` | 400 |
+| code the compiler shares between files | 400 |
 | letter shapes | 2,700 |
-| other tables | 6,200 |
-| names of 68 Windows functions | 600 |
-| unpacker, header, icon, table for Windows | 1,800 |
+| other tables | 6,400 |
+| names of 69 Windows functions | 600 |
+| unpacker, header, icon, table for Windows | 2,100 |
 
-Title and signature: 2,100 of these bytes (title scene 1,080, `text.c` 430, its dot letters 210, Faroese letter shapes 380), without their lines in `engine.c` and `main.c`.
+Title and signature: 1,500 of these bytes (title scene 950, `text.c` 390, its dot letters 190), without their letter shapes and their lines in `engine.c` and `main.c`.
 
 ## Speed
 
@@ -181,23 +216,31 @@ Four threads, Windows Server 2025 on GitHub's machine, 1080x1920: average 1.9, w
 
 | | |
 |---|---|
-| Linux, X11 (Xvfb), 150 s: start, keys, window size, end | yes; memory 28 MB from 65 s to 145 s |
-| `artscii.exe` with Wine 9: start, keys, window size, end, FLAC, MP3, WAV | yes; memory 284 MB from 75 s to 145 s |
-| Same picture Linux/Windows, assembler/C, own track, 5 moments; Linux/Windows, 4 songs, 5 moments | yes, every pixel |
+| Linux, X11 (Xvfb): start, keys, window and full screen, FLAC, plan, end; 300 s without a key | yes; memory 28 MB from 90 s to 300 s |
+| `artscii.exe` with Wine 9: start, keys, window size, end, FLAC, MP3, WAV | yes; memory 243 MB after 75 s, 253 MB after 145 s |
+| End with Wine 9 on a busy machine, 90 times | 3 times code 139: Wine stops a thread that is just ending and fails itself. The version before: 1 of 47 |
+| Same picture Linux/Windows (Wine, packed), own track and 4 songs, 110 moments; assembler/C, own track, 6 moments | yes; in 4 of the 9 pictures of the tunnel 1 to 3 points by 1 of 255 |
 | Same music Linux/Windows | yes, every sample |
-| `build.bat` with GCC 16.2 for Windows, in Wine | yes |
-| Flashes in any second, linear light, counted from the pixels: 21 songs and own track at 540x960, 4 of the hardest and own track at 1080x1920 or 1920x1080 | at most 3 |
+| `build.bat` with GCC 16.2 for Windows, in Wine; also with `SONG`, `PLAN`, `TITLE`, `SIGN`, `EXTRAS` | yes |
+| Flashes in any second, linear light, counted from the pixels in 28 and in 112 fields, in two ways: own track and 3 songs in full, 540x960, 960x540, 1080x1920, 1920x1080; 20 songs, 45 s each, 540x960 | at most 3 |
 | 18 songs dropped on the window one after the other, some while another was loading, with Wine | yes; memory 283 to 345 MB, the same in every round |
 | Song dropped at 1080x1920, four cores of a 2.3 GHz Xeon, 6 songs of 2 to 5 min | plays after .1 s, its show after .2 to .45 s; pictures meanwhile 5 to 8 ms, worst 18 |
 | 80 broken and strange files, checks for addresses and overflow; 27,000 more for the decoders | no harm |
-| Windows Server 2025: `build.bat`, start, window, full screen, own song, end; every push, [`build-asm-c.yml`](.github/workflows/build-asm-c.yml) | yes |
+| Windows Server 2025, every push, [`build-asm-c.yml`](.github/workflows/build-asm-c.yml): `build.bat`, start, window, full screen, own song, end | 26 December 2026: yes. With this packer, plan files and `SONG`: not yet |
+| 64 plan files, right, wrong, empty, 30 MB, binary, Windows line ends (`test/plan.sh`): Linux with checks for addresses and overflow; Wine | every wrong line named, no harm |
+| `data/show.txt` with the own track, 12 moments | every pixel as without it |
+| Shows of 136 songs written with `--acts` and read with `--plan` | the same acts; 4 songs: the last one .01 or .02 bars longer or shorter |
+| Acts of 5 s and of 1 s from beginning to end, 3 songs of 3 to 5 min | every cut within .2 s of its place |
+| Flashes with 8 hard plans (acts of one second, of one bar in changing colours, one short piece over and over), own track and 3 songs, 40 to 60 s each, 540x960; own track and 1 song, 960x540 | at most 3; once 4 by one of the two ways of counting |
+| MP3 with a picture or other data before or after the music, up to 5 times as large: 4 songs, 9 kinds each | the same show as without |
 | Real graphics card, real sound card | **no** |
 
 ## Files
 
 | File | |
 |---|---|
-| `src/show.c` | the plan: which scene, from which bar, how many bars |
+| `src/show.c` | the plan of the built-in track: which scene, from which bar, how many bars |
+| `data/show.txt` | the same as a plan file: [docs/PLAN.md](docs/PLAN.md) |
 | `src/scene_*.c` | one scene each |
 | `src/stage.c` | 3D shapes, light, shadow, mirror floor |
 | `src/engine.c`, `src/letters.asm` | light to letters, glow, flashes |
@@ -206,14 +249,14 @@ Four threads, Windows Server 2025 on GitHub's machine, 1080x1920: average 1.9, w
 | `src/decode*.c`, `src/decode_hot.asm` | FLAC, MP3, WAV |
 | `src/listen.c` | beat, bars, parts and drops of a song: [docs/LISTEN.md](docs/LISTEN.md) |
 | `src/song.c` | plays the song; bar and levels at every moment |
-| `src/director.c` | makes the show for a song: [docs/DIRECTOR.md](docs/DIRECTOR.md) |
+| `src/director.c` | makes the show for a song: [docs/DIRECTOR.md](docs/DIRECTOR.md); or from a plan file |
 | `src/platform_win.c`, `src/platform_linux.c` | window, sound, files, clock |
 | `src/world.c`, `data/world.bin` | map of Tórshavn, only with `EXTRAS=1`: [docs/WORLD.md](docs/WORLD.md) |
 | `tools/press.c`, `src/unpress.asm` | packer and its unpacker: [docs/PRESS.md](docs/PRESS.md) |
-| `tools/words.c` | `TITLE` and `SIGN` into the program |
+| `tools/words.c` | `TITLE`, `SIGN`, `SONG` and the text of `PLAN` into the program |
 | `tools/glyphs.py` | letter shapes from the font file; not needed for building |
 | `tools/curves.py` | the numbers for sine, exponential, logarithm, arc tangent in `vec.h`; not needed for building |
-| `test/*.c` | tests; how to build and run: first lines of each |
+| `test/*` | tests; how to build and run: first lines of each |
 
 ## Licence
 

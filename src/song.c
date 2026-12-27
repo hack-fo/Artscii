@@ -8,13 +8,13 @@
 #define PACE .25
 struct Song {
     const float *pcm;
-    long frames, start;                             // where the show begins, in frames
+    long frames;
     int rate;                                       // of the file
     Rate *card;                                     // from there to the rate of the sound card
     unsigned mark;                                  // see song_number()
     const Heard *heard;
     float *number;                                  // of every beat: bars since the first one
-    double zero, turn;                              // number of bar 0 of the show; bars of a whole round
+    double zero;                                    // number of bar 0 of the show
     struct Show *show;
 };
 const Song *volatile own;
@@ -79,24 +79,17 @@ static void hear_and_play(const float *pcm, long frames, int rate, int all) {
             for (int i = a; i < z; i++) s->number[i] = bar + (float)(i - a) / (z < h->beats ? z - a : 4);
         }
 
-    // A song begins with its first second. Only in a build with COMPOSED: eight bars before the bar at that second
-    const double length = (double)frames / rate;
-    double from = 0;
-    if (COMPOSED > 0) for (int i = 8; i < h->bars; i++) if (h->bar[i] < COMPOSED + .5) from = h->bar[i - 8];
-    s->start = (long)(from * rate + .5);
-    s->zero = from > 0 ? bar_at(s, from) : whole(bar_at(s, 0) + .1);      // a song that begins with a part of a bar begins inside of bar 0
-    // After the last second the file begins again. The bars go on counting upwards there, by whole phrases
-    s->turn = (whole(bar_at(s, length) - bar_at(s, 0)) + 8) / 8 * 8;
+    s->zero = whole(bar_at(s, 0) + .1);             // a song that begins with a part of a bar begins inside of bar 0
     s->show = direct_song(s);
-    if (!all || COMPOSED > 0) paused = 0, clock_set(0, 0);         // first the clock: the new song is never asked for a second of the old one
+    if (!all) paused = 0, clock_set(0, 0);         // first the clock: the new song is never asked for a second of the old one
     publish(s);
-    if (!all || COMPOSED > 0) sound_order++;
+    if (!all) sound_order++;
 }
 void song_start(const float *pcm, long frames, int rate) { hear_and_play(pcm, frames, rate, 0); }
 void song_analyse(const float *pcm, long frames, int rate) { hear_and_play(pcm, frames, rate, 1); }
 
 const Heard *song_heard(const Song *s) { return s->heard; }
-unsigned song_number(const Song *s) { return COMPOSED > 0 ? 0 : s->mark; }
+unsigned song_number(const Song *s) { return s->mark; }
 struct Show *song_show(const Song *s) { return s->show; }
 
 // ---- what music.c asks for -------------------------------------------------------------------------------------------
@@ -107,7 +100,7 @@ void song_render(const Song *s, float *stereo, int64_t first, long frames) {
     static float fade = 1;
     if (first != expected) fade = 0;                // the beginning, or a jump: fade in over a third of a second
     expected = first + frames;
-    rate_play(s->card, s->pcm, s->frames, s->start, first, stereo, frames);
+    rate_play(s->card, s->pcm, s->frames, first, stereo, frames);
     for (; frames--; stereo += 2) {
         stereo[0] *= fade; stereo[1] *= fade;
         fade = smaller(1, fade + 3.f / song_rate);
@@ -120,8 +113,7 @@ float *song_before;
 static float *now_playing;
 static void begun(const float *pcm, long frames, int rate) {
     if (!(song_rate = card_rate())) song_rate = rate;
-    if (frames < rate || COMPOSED > 0) return;      // shorter than a second is no song; the composed show has to know its first second
-    song_start(pcm, frames, rate);
+    if (frames >= rate) song_start(pcm, frames, rate);     // shorter than a second is no song
 }
 int song_load(const char *path) {
     float *pcm = 0;
@@ -138,12 +130,11 @@ int song_load(const char *path) {
     return 1;
 }
 
-static double show_bar(const Song *s, double t, int round) {
-    double bar = bar_at(s, t) + (round ? s->turn : 0) - s->zero;
+double song_bar_of(const Song *s, double second) {
+    const double bar = bar_at(s, second) - s->zero;
     return bar > 0 ? bar : 0;
 }
-double song_bar_of(const Song *s, double second) { return show_bar(s, second, second * s->rate + .5 < s->start); }
-int song_bars(const Song *s) { return (int)song_bar_of(s, (double)(s->start ? s->start : s->frames) / s->rate - .01); }
+int song_bars(const Song *s) { return (int)song_bar_of(s, (double)s->frames / s->rate - .01); }
 
 // Between two steps of 10 ms. The picture of the sound hears an attack a little before it comes: .3 steps.
 void song_levels(const Song *s, double second, float level[6]) {
@@ -156,16 +147,13 @@ void song_levels(const Song *s, double second, float level[6]) {
 }
 
 void song_at(const Song *s, double t, Beat *b) {
-    double length = (double)s->frames / s->rate, in_file, bar;
+    const double length = (double)s->frames / s->rate;
     t -= whole(t / length) * length;
-    in_file = t + (double)s->start / s->rate;
-    const int round = in_file >= length;
-    if (round) in_file -= length;
-    bar = show_bar(s, in_file, round);
+    const double bar = song_bar_of(s, t);
     b->t = (float)t; b->bar = (float)bar; b->k = (float)(t / length);
     b->beat = (float)(bar * 4 - whole(bar * 4));
     float v[6];
-    song_levels(s, in_file, v);
+    song_levels(s, t, v);
     b->low = v[0]; b->mid = v[1]; b->high = v[2]; b->kick = v[3]; b->snare = v[4]; b->lead = v[5];
     b->all = smaller(1, .35f * v[0] + .25f * v[1] + .2f * v[2] + .15f * v[5] + .25f * larger(v[3], v[4]));
 }

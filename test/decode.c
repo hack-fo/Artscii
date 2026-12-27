@@ -134,7 +134,7 @@ int main(int argc, char **argv) {
             float *other = take(960 * 8);
             for (int i = 0; r && i < 20; i++) {                             // round the end, the beginning, anywhere
                 const int64_t first = (int64_t)(frames * (any(2) ? 1 : 1e-6 * (double)any(3000000))) * r->to / r->from;
-                rate_play(r, pcm, frames, any(4) ? 0 : (long)any((size_t)frames), first > 480 ? first - 480 : 0, other, 960);
+                rate_play(r, pcm, frames, first > 480 ? first - 480 : 0, other, 960);
                 for (int k = 0; k < 1920; k++) sum += other[k];
             }
             give(other); give(r); give(pcm);

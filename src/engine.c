@@ -20,6 +20,7 @@ static const char family[8][LEVELS + 1] = {
     " ....::++**xxooOO0@@", " ...,~:;;***xxooXXX#", " ....::!!||[[]III##H", " ``````..---::::+++=" };
 
 int engine_turned;
+const char engine_orders[] = "rgb brg grb bgr gbr";           // for each engine_turned: what red, green and blue of the scene are shown as
 float engine_light = 1;
 float step_ms[3];                                               // scene, choosing letters, setting letters: milliseconds of the last picture
 
@@ -254,9 +255,7 @@ static void light_and_choose(void *ctx, int y) {
     double t0 = now();
     for (int i = 0; i < stride * SY; i += 8) _mm256_store_ps(field.m + y * SY * stride + i, F(0));
     Field f = field;
-    static const char order[][3] = { { 0, 1, 2 }, { 2, 0, 1 }, { 1, 0, 2 }, { 2, 1, 0 }, { 1, 2, 0 } };       // the first three: show.c
-    float *plane_[3] = { field.r, field.g, field.b };
-    f.r = plane_[(int)order[engine_turned][0]]; f.g = plane_[(int)order[engine_turned][1]]; f.b = plane_[(int)order[engine_turned][2]];
+    for (int k = 0; k < 3; k++) (&f.r)[k] = (&field.r)[('r' - engine_orders[engine_turned * 4 + k]) >> 3];      // r 0, g 1, b 2
     j->scene->rows(j->beat, &f, y * SY, y * SY + SY);
     double t1 = now();
 
@@ -288,7 +287,7 @@ static void light_and_choose(void *ctx, int y) {
 }
 
 // The tone curve: linear light 0..infinity to the 255 steps of the screen, times 128.
-static float dim;                                               // see hold()
+static float dim, brake;                                        // see hold(): engine_light times the brake
 VEC f8 tone(f8 t) { t = t * dim; return vmin(t * mad(t, F(.0625f), F(1)) / (t + 1.f), F(1)) * (254.5f * 128); }
 
 // ---- never more than three flashes a second, whatever a scene does and whatever song plays
@@ -296,7 +295,7 @@ VEC f8 tone(f8 t) { t = t * dim; return vmin(t * mad(t, F(.0625f), F(1)) / (t + 
 // Three in the last second: until the first of them is a second old, the light is held just below the next one.
 enum { FIELDS = 28, FLASHES = 3 };
 #define RISE .10f
-#define SURE .0125f                                             // more than fields_() is off (.007 at most), against the pixels on the screen
+#define SURE .0125f                                             // more than fields_() is off (.010 at most), against the pixels on the screen
 
 static void glow_down(void *ctx, int y) {                       // the glow on the line above row y
     (void)ctx;
@@ -312,8 +311,9 @@ static void glow_down(void *ctx, int y) {                       // the glow on t
 }
 
 VEC float sum8(f8 a) { __m128 b = _mm_add_ps(_mm256_castps256_ps128(a), _mm256_extractf128_ps(a, 1)); b = _mm_hadd_ps(b, b); return _mm_cvtss_f32(_mm_hadd_ps(b, b)); }
-static void fields_(float *v) {                                 // light of the fields, 0..1, as the screen will show them with this `dim`
+static float fields_(float *v) {                                // light of the fields, 0..1, as the screen will show them with this `dim`; and of all together
     const float w = width / (4.f * cw), h = height / (7.f * ch);    // size of a field in cells
+    float all = 0;
     for (int f = 0; f < FIELDS; f++) {
         const float x0 = f % 4 * w, x1 = x0 + w, y0 = f / 4 * h, y1 = y0 + h;
         float sum = 0;
@@ -333,8 +333,9 @@ static void fields_(float *v) {                                 // light of the 
             }
             sum += sum8(grey * part);
         }
-        v[f] = sum / (w * h);
+        all += v[f] = sum / (w * h);
     }
+    return all;
 }
 
 #define RISES(f) (up[f] < 2 && v[f] - lo[f] >= RISE - SURE && (up[f] < 1 || v[f] > hi[f]))
@@ -342,7 +343,8 @@ static void hold(double t) {
     static float lo[FIELDS], hi[FIELDS], rose[FIELDS], fell[FIELDS];    // when a field last rose or fell by a tenth, and what it was between
     static signed char up[FIELDS];                              // 2: it rose. 1: perhaps; on the screen it may be a little less, and can still do it. -1: perhaps it fell
     static double was, flash[FLASHES] = { -9, -9, -9 };
-    float v[FIELDS];
+    static float before;                                        // light of the last picture
+    float v[FIELDS], light;
     if (t < was || t > was + 1) {                               // the music begins again: what was a moment ago still is
         const double jump = t - was - .01;
         for (int i = 0; i < FLASHES; i++) flash[i] += jump;
@@ -352,9 +354,10 @@ static void hold(double t) {
     int fallen = 0;                                             // fields that lost their light again since the last flash
     for (int f = 0; f < FIELDS; f++) fallen += fell[f] > (float)flash[FLASHES - 1];
     const int same = t - flash[FLASHES - 1] < .062 && fallen < FIELDS / 4, full = !same && t - flash[0] < 1.05;    // the last flash is still coming up; that was the last one for now
-    for (dim = engine_light; ; dim *= .9f) {
+    for (brake = brake ? min1(1, brake * 1.03f) : 1; ; brake *= .9f) {      // the light comes back in small steps, or that would be a flash itself
         int most = 0;
-        fields_(v);
+        dim = engine_light * brake;
+        light = fields_(v);
         for (float ago = .008f; ago < .06f; ago += .0165f) {    // what falls at the same time counts against it
             int n = 0;
             for (int f = 0; f < FIELDS; f++) {
@@ -368,8 +371,9 @@ static void hold(double t) {
             for (int i = 0; !same && i < FLASHES; i++) flash[i] = i + 1 < FLASHES ? flash[i + 1] : t;
             break;
         }
-        if (dim < .02f) break;
+        if (brake < .3f && light <= before) break;              // a black picture is worse than a flash
     }
+    before = light;
     for (int f = 0; f < FIELDS; f++) {
         if (RISES(f)) {
             up[f] = 1; rose[f] = (float)t; hi[f] = v[f];

@@ -3,7 +3,7 @@
 ; tools/press.c packs a finished program, writes its numbers into press.inc and calls nasm with this file. The new
 ; program is an ordinary one with two sections: .text, that may be read and run, and .bss, empty memory that may be read
 ; and written. The unpacker writes the old program into .bss and then asks Windows to make its code runnable and no longer
-; writable, so no memory is ever both. docs/PRESS.md tells the whole story in plain words.
+; writable, so no memory is ever both. docs/PRESS.md: method, sizes, limits.
 
 %ifnidn __OUTPUT_FORMAT__, bin          ; the build of the plain program also comes by here: nothing in it for that
 %ifidn __OUTPUT_FORMAT__, elf64
@@ -23,7 +23,9 @@ IMAGE   equ BASE + UP(PAGE+TEXTSIZE,PAGE)       ; the place for the old program:
 
 ; ------------------------------------------------------------------------------------------------ header
 section head start=0 vstart=BASE align=1
-        db      "MZ"
+HEAD:   db      "MZ"
+; The numbers for the unpacker lie where Windows does not look: here and behind the header, up to byte 512.
+LIST0:  db      LISTS0                  ; what comes behind an opcode; tools/press.c says what the numbers mean
         times   60-($-$$) db 0
         dd      64                      ; where the new header is
         db      "PE",0,0
@@ -58,27 +60,58 @@ SECTS:  db      ".text",0,0,0
         dd      IMAGESIZE,IMAGE-BASE,0,0,0,0,0
         dd      0C0000080h              ; empty; read, write
 
-; The header has to be 512 bytes long. Numbers for the unpacker live in the rest of it.
-        align   16,db 0
-ONE:    times   4 dd 1.0
-RATE:   times   4 dd LEARN              ; how much is learnt from a wrong guess
-DOUBT:  dd      DOUBTS                  ; what we have "seen" before we have seen anything
-MASK:   db      MASKS                   ; which of the last eight bytes each guesser looks at: N for the code, N for the data
+FIX:    dd      FIXING                  ; .. from the sum of all guesses
+LEARN:  dd      LEARNING                ; how much is learnt from a wrong guess
+MASK:   dw      MASKS0                  ; the code: which of sixteen bytes (.byte) each guesser looks at
+MASKD:  dw      MASKS1                  ; the data
         times   FILE-($-$$) db 0
+%define DATABIT ((MASKD-HEAD) & ~(MASK-HEAD) & 127)     ; bits that only the second place has; the next line fails if there is none
+        times   -!DATABIT db 0
 
 ; ------------------------------------------------------------------------------------------------ what Windows reads
 section .text start=FILE vstart=BASE+PAGE align=1
 TEXT:
+; The five functions this unpacker calls; the names of the others are packed. In front of a name there should be a guess where in
+; the library the function is. A wrong one does no harm, so the last two bytes of what stands there have to do.
+THUNKS:
+%macro  WINAPI 1-*
+%rep %0
+p%1:    dq      n%1-BASE-2
+%rotate 1
+%endrep
+IMPORTS: dq     0                       ; ends the list above, and has to be 0 here as well
+THUNKEND: dd    0,LIBRARY-BASE,THUNKS-BASE
+        dq      0                       ; an empty one ends this list; the resources begin with the rest of it
 %if RESSIZE
-        incbin  "press.res"             ; icon and version, not packed: the Explorer wants to see them
+        times   RESPLACE-PAGE-($-$$) db 0
+        incbin  "press.res"             ; icon, not packed: the Explorer wants to see it
+%else
+        times   12 db 0
 %endif
-        align   8,db 0
-        IMPORTTABLE                     ; the five functions this unpacker calls; the names of the others are packed
-        align   16,db 0
+IMPEND  equ     IMPORTS+40
+%rep %0
+n%1:    db      %str(%1),0
+%rotate 1
+%endrep
+LIBRARY: db     "kernel32.dll",0
+%endmacro
+        WINAPI  VirtualAlloc,VirtualFree,VirtualProtect,LoadLibraryA,GetProcAddress
 
 ; ------------------------------------------------------------------------------------------------ the unpacker
 ; ebp, r13d, r14d: the arithmetic decoder: how wide its range is, where in it the packed number lies, how many bits are read
-; rdi: the byte that is being written.  r12: the masks.  rdx: the memory of the guessers, below it their weights
+; rdi: the byte that is being written.  r12: the masks.  ecx: the last bit.  rdx: the memory of the guessers:
+;   -BELOW  weights                          0    what they say
+;   -KEYS   the situations they are in now   SEEN where they looked last
+;   -17     how many of these are new        OVER what they counted, 4 bytes for every situation (r8); behind that the
+;   -16     what they look at (.byte)             corrections of the sum, and what came after what
+KEYS    equ     17 + 4*N
+GAPS    equ     UP(KEYS,16)
+SEEN    equ     4*(N+4)
+BELOW   equ     GAPS + (SETS+1)*256*4*(N+4)
+OVER    equ     UP(BELOW+SEEN+4*N,64)-BELOW
+FIXES   equ     OVER + (4 << BITS)
+AFTER   equ     FIXES + (4*32 << 16)
+MEMORY  equ     BELOW + AFTER + (2 << 16)
 %macro  LENGTH 1                        ; r15d is 0 when a piece is done
 %if %1 < 65536
         mov     r15w,%1
@@ -99,7 +132,7 @@ start:  sub     rsp,28h                 ; room that Windows wants to have on the
 %if GAP
         add     rdi,GAP                 ; on to the data
 %endif
-        add     r12,N
+        add     r12,MASKD-MASK
         LENGTH  DATALEN
         call    unpack
 %if RAWLEN
@@ -110,39 +143,50 @@ start:  sub     rsp,28h                 ; room that Windows wants to have on the
         call    unpack
 %endif
 
-; Calls and jumps say how far away their target is, and so do most instructions that use a variable. The packer wrote
-; down the place itself instead, because that is the same number every time. Here it becomes a distance again.
+; Calls say how far away their target is, and so do most instructions that use a variable. The packer wrote down the place
+; itself instead, because that is the same number every time, highest byte first; and only the step from the last one if that is
+; small, for the constants stand in the order in which they are used. Here it becomes a distance again.
         lea     rbx,[OLD+CODE]
-        mov     rsi,rbx
+        push    rbx
+        pop     rsi
         mov     ecx,CODELEN
+        mov     ebp,FIRST
 .look:  lodsb
-        xor     al,0E8h
-        cmp     al,1
-        jbe     .place                  ; E8 call, E9 jump
+        cmp     al,0E8h
+        je      .place                  ; a call
         and     al,0C7h
-        cmp     al,0C5h
+        cmp     al,5
         jne     .no                     ; 05 0D 15 .. 3D: a variable, seen from here
 .place: mov     eax,[rsi]
-        cmp     eax,LIMIT
+        bswap   eax
+        sub     eax,PLACES
+        cmp     eax,NEAR
+        jae     .far
+        add     eax,ebp                 ; a step
+        mov     ebp,eax
+.far:   cmp     eax,LIMIT
         jae     .no                     ; not a place inside the program
         sub     eax,esi
         add     eax,ebx
         mov     [rsi],eax
+        lodsd
+        sub     ecx,4
 .no:    loop    .look
 
 ; Pointers in the data were written as places inside the program, with a mark in the upper half.
-.ptr:   cmp     dword [rsi+4],MARK
+.ptr:   lodsd
+        cmp     dword [rsi],MARK
         jne     .none
-        mov     eax,[rsi]
         add     rax,rbx
-        mov     [rsi],rax
-.none:  lodsq
+        mov     [rsi-4],rax
+.none:  lodsd
         cmp     rsi,rdi
         jb      .ptr
 
         lea     rsi,[OLD+NAMES]         ; the functions the program calls: the name of a library, the names of the functions,
         lea     rdi,[rbx+IATPLACE-CODE] ; an empty name, the next library .. and two empty names at the end
-.dll:   mov     rcx,rsi
+.dll:   push    rsi
+        pop     rcx
         call    [pLoadLibraryA]
         xchg    rbp,rax
 .over:  lodsb                           ; over the name, which is wiped: this memory has to be empty when the program starts
@@ -151,17 +195,20 @@ start:  sub     rsp,28h                 ; room that Windows wants to have on the
         jnz     .over
         cmp     [rsi],al
         je      .last
-        mov     rdx,rsi
-        mov     rcx,rbp
+        push    rsi
+        pop     rdx
+        push    rbp
+        pop     rcx
         call    [pGetProcAddress]
         stosq
         jmp     .over
 .last:  scasq                           ; there is an empty place between two libraries
-        inc     rsi
+        lodsb                           ; and an empty name
         cmp     [rsi],al
         jne     .dll
 
-        mov     rcx,rbx                 ; from now on the code may be run and not be written
+        push    rbx                     ; from now on the code may be run and not be written
+        pop     rcx
         mov     edx,CODELEN
         push    20h
         pop     r8
@@ -174,7 +221,7 @@ start:  sub     rsp,28h                 ; room that Windows wants to have on the
 ; and remembers what came next the last times it saw the same. The guesses are weighed; the weights are learnt too.
 unpack: pop     qword [rsp+20h]
         xor     ecx,ecx
-        mov     edx,BELOW + (4 << BITS)
+        mov     edx,MEMORY
         mov     r8d,3000h
         push    4
         pop     r9
@@ -185,45 +232,146 @@ unpack: pop     qword [rsp+20h]
         mov     eax,WEIGHT
         mov     ecx,(SETS+1)*256*(N+4)
         rep stosd
-        bswap   eax                     ; four more guessers that always say the same: one that it is a one, three that
-        stosd                           ; it is a zero, each a third as loud. The packer has chosen the last digits of
-        rol     eax,8                   ; the weight so that its bytes in another order are these numbers.
-        times 3 stosd
-        lea     rdx,[rdi+8*N]           ; next come what the others say, and where they look
+        sub     rdi,-GAPS
+        push    rdi
+        pop     rdx
+        bswap   eax                     ; four more guessers that always say the same: yes, no, yes, no. The packer has chosen the
+        stosd                           ; last digits of the weight so that its bytes in another order are this number
+        neg     eax
+        stosd
+        neg     eax
+        stosd
+        neg     eax
+        stosd
         pop     rdi
-        fld     dword [DOUBT]
-        movaps  xmm5,[ONE]
-        movaps  xmm7,[RATE]
-        cvtdq2ps xmm6,xmm5              ; the bits of 1.0, read as a whole number: 127 * 2^23
-.byte:  inc     byte [rdi]              ; a one in front of the bits shows when all eight are there
-.bit:   push    N-1
+        mov     eax,DOUBTS              ; what we have "seen" before we have seen anything
+        movd    xmm4,eax
+        unpcklps xmm4,xmm4
+        xorps   xmm7,xmm7
+        lea     r8,[rdx+OVER]
+        mov     r11b,16                 ; .next_bit starts with a new half
+
+; What the guessers look at, sixteen bytes: what came last after the same two bytes; the last six, but instead of the second of them
+; what came last in the same field after the same opcode; this byte so far; field, opcode, ModRM, prefix; the same of the instruction
+; before; the opcode before that. For data the field is the place inside a group of four bytes, and the seven behind it stay 0.
+.byte:  mov     bl,[rdi-1]
+        mov     eax,edi
+        and     al,3
+        test    r12b,DATABIT            ; code or data?
+        jnz     short .field
+        mov     al,[rdx-8]
+        lea     rsi,[LIST0]
+        test    al,al
+        js      .vex
+        jz      .opcode
+        test    al,20h
+        jnz     .modrm
+        dec     eax                     ; one byte less to come
+        jmp     .done
+.vex:   btr     eax,6
+        jnc     .opcode
+        mov     [rdx-5],bl
+        test    al,20h
+        jz      .done
+        and     bl,3                    ; the first of two bytes says which list
+        lea     eax,[rbx-40h]
+        jmp     .done
+.opcode: mov    [rdx-7],bl
+        and     al,3
+        jz      .first
+        lea     rsi,[LIST1]
+        cmp     al,3
+        jne     .find
+        mov     bl,0C6h                 ; 0F 3A: every opcode is like this one, with one byte behind the ModRM byte
+.first: cmp     bl,40h
+        jae     .find
+        and     bl,7
+.find:  lodsw
+        cmp     bl,al
+        ja      .find
+        mov     al,ah
+        jmp     .done
+.modrm: mov     [rdx-6],bl
+        sub     al,20h
+        cmp     bl,0C0h
+        jae     .done                   ; only registers
+        mov     ah,7
+        and     ah,bl
+        sub     ah,4
+        jnz     .nosib
+        inc     eax
+.nosib: add     bl,bl
+        jc      .byte4                  ; four bytes of distance
+        js      .byte1
+        dec     ah
+        jnz     .done
+.byte4: add     al,3
+.byte1: inc     eax
+.done:  test    al,al
+        jnz     short .field
+        shl     qword [rdx-8],24        ; the next instruction
+.field: mov     [rdx-8],al
+        movzx   esi,word [rdx-8]
+        lea     r9,[rdx+rsi+AFTER]      ; what came the last time in this field after this opcode?
+        movzx   esi,word [rdi-2]
+        lea     r10,[rdx+rsi+AFTER+10000h]      ; .. and after these two bytes?
+        mov     rax,[rdi-7]
+        mov     al,[r10]
+        mov     [rdx-16],rax
+        mov     al,[r9]
+        mov     [rdx-14],al
+        inc     byte [rdx-9]            ; a one in front of the bits shows when all eight are there
+.next_bit: test r11b,16
+        jz      .bit
+        push    N-1
         pop     rbx
-.model: movzx   eax,byte [r12+rbx]
-        mov     esi,eax
-        bswap   esi                     ; every mask is its own start, so no two guessers share a memory
-        mov     r8,rdi
+.guesser: movzx eax,word [r12+rbx*2]
+        mov     esi,eax                 ; every mask is its own start, so no two guessers share a memory
+        mov     r11,rdx
         jmp     .next
-.mix:   xor     sil,[r8]
+.mix:   xor     sil,[r11]
         imul    esi,esi,PRIME
-.next:  dec     r8
-        add     al,al
+.next:  dec     r11
+        add     ax,ax
         jc      .mix                    ; this byte counts
         jnz     .next
+        mov     [rdx+rbx*4-KEYS],esi
         shr     esi,32-BITS
-        xor     sil,[rdi]               ; what is known of this byte: only the last step, so all of it lies close together
-        mov     eax,[rdx+rbx*4-4*N]     ; where it looked for the bit before
-        mov     [rdx+rbx*4-4*N],esi
-        lea     eax,[rcx+rax*2]         ; rcx = that bit
-        inc     word [rdx+rax*2]        ; seen once more,
-        xor     al,1
-        add     word [rdx+rax*2],3      ; and what it saw of the other kind counts only a quarter from now on
-        shr     word [rdx+rax*2],2
-        fld     st0
-        fiadd   word [rdx+rsi*4+2]      ; ones
-        fld     st1
-        fiadd   word [rdx+rsi*4]        ; zeros
-        fdivp
-        fstp    dword [rdx+rbx*4-8*N]
+        prefetcht0 [r8+rsi*4]           ; all four answers; the memory can look for those of all guessers at once
+        dec     ebx
+        jns     .guesser
+        push    1
+        pop     r11
+.bit:   push    N-1
+        pop     rbx
+        mov     [rdx-17],bl
+.model: mov     esi,[rdx+rbx*4+SEEN]    ; where it looked for the bit before. rcx = that bit
+        lea     rsi,[r8+rsi*4]
+        add     rsi,rcx
+        add     byte [rsi],1            ; seen once more, up to 255 times
+        sbb     byte [rsi],0
+        xor     rsi,1
+        add     byte [rsi],7            ; and what it saw of the other kind counts only an eighth from now on
+        shr     byte [rsi],3
+        mov     esi,[rdx+rbx*4-KEYS]
+        mov     eax,esi
+        shr     esi,32-BITS
+        xor     sil,r11b                ; the next bits of this byte: only the last step, so four answers lie side by side
+        mov     [rdx+rbx*4+SEEN],esi
+        lea     rsi,[r8+rsi*4]
+        cmp     [rsi+2],ax              ; the rest of the number tells whether this is the same situation
+        je      .known
+        shl     eax,16
+        mov     [rsi],eax               ; no: nothing seen yet
+        inc     byte [rdx-17]
+.known: movd    xmm0,[rsi]              ; zeros, ones
+        punpcklbw xmm0,xmm7
+        punpcklwd xmm0,xmm7
+        cvtdq2ps xmm0,xmm0
+        addps   xmm0,xmm4
+        pshufd  xmm1,xmm0,1             ; the bits of a float, read as a whole number, are nearly its logarithm: the difference
+        psubd   xmm1,xmm0               ; is the logarithm of the odds
+        movd    [rdx+rbx*4+16],xmm1
         dec     ebx
         jns     .model
 
@@ -231,11 +379,22 @@ unpack: pop     qword [rsp+20h]
         call    weigh                   ; xmm0 = sum of weight * logarithm of the odds
         haddps  xmm0,xmm0
         haddps  xmm0,xmm0
-        addps   xmm0,xmm6
-        cvtps2dq xmm0,xmm0              ; and back: the odds that the next bit is a one
+        cvtss2si eax,xmm0
+        movzx   esi,word [rdx-9]        ; this byte, field, and how large the sum is: what had to be added in such cases?
+        shl     esi,5
+        mov     ebx,eax
+        sar     ebx,24
+        add     esi,ebx
+        lea     rsi,[rdx+rsi*4+FIXES]
+        add     eax,[rsi]
+        add     eax,[rsi+4]
+        mov     ebx,3F800000h           ; 1.0
+        movd    xmm5,ebx
+        add     eax,ebx
+        movd    xmm0,eax                ; and back: the odds that the next bit is a one
         movaps  xmm1,xmm0
-        addps   xmm1,xmm5
-        divps   xmm0,xmm1               ; the probability
+        addss   xmm1,xmm5
+        divss   xmm0,xmm1               ; the probability
 
         jmp     .full
 .read:  bt      [STREAM],r14d
@@ -244,15 +403,13 @@ unpack: pop     qword [rsp+20h]
         add     ebp,ebp
 .full:  test    ebp,ebp
         jns     .read
-        cvtsi2ss xmm1,rbp
+        lea     eax,[rbp-2]
+        shr     eax,12
+        cvtsi2ss xmm1,eax
         mulss   xmm1,xmm0
-        cvttss2si rax,xmm1              ; the range is cut in two parts, as large as they are likely
-%if CLAMP
-        mov     esi,eax
-        shr     esi,20
-        sub     eax,esi
+        cvttss2si eax,xmm1              ; the range is cut in two parts, as large as they are likely
+        shl     eax,12
         inc     eax                     ; however sure we are, both parts are at least 1
-%endif
         xchg    eax,ebp
         cmp     r13d,ebp
         jb      .one
@@ -261,55 +418,65 @@ unpack: pop     qword [rsp+20h]
         xchg    eax,ebp
 .one:   sbb     ecx,ecx                 ; -1 = one, 0 = zero
         jnc     .zero
-        subps   xmm0,xmm5
-.zero:  mulps   xmm0,xmm7               ; how wrong was the guess?
-        movaps  xmm3,xmm0
+        subss   xmm0,xmm5
+.zero:  movaps  xmm3,xmm0               ; how wrong was the guess?
+        mulss   xmm3,[LEARN]
+        shufps  xmm3,xmm3,0
+        mulss   xmm0,[FIX]
+        cvtss2si eax,xmm0
+        sub     [rsi],eax
+        sub     [rsi+4],eax
         call    weigh
         neg     ecx
-        rcl     byte [rdi],1
-        jnc     .bit
-        inc     rdi
+        lea     r11d,[rcx+r11*2]
+        rcl     byte [rdx-9],1
+        jnc     .next_bit
+        mov     al,[rdx-9]
+        mov     [r9],al
+        mov     [r10],al
+        stosb
         dec     r15d
         jnz     .byte
 
-        fstp    st0
         pop     rcx
         xor     edx,edx
         mov     r8d,8000h
         call    [pVirtualFree]
         jmp     [rsp+20h]
 
-; Which weights count depends on the last bytes: one set for this byte so far, one for the byte before, and so on; the
-; weights of all sets are added. First every weight learns (xmm3 = how much and in which direction), then it is used.
+; Which weights count depends on some of the sixteen bytes: a set for each of them, and the weights of all sets are added.
+; First every weight learns (xmm3 = how much and in which direction), then it is used.
 weigh:  xorps   xmm0,xmm0
         push    SETS
         pop     rbx
-.set:   movzx   eax,byte [rdi+rbx-SETS]
+.set:   lea     rsi,[LOOKS-1]
+        movzx   eax,byte [rsi+rbx]
+        movzx   eax,byte [rdx+rax-17]
         mov     ah,bl
         imul    eax,eax,4*(N+4)
         lea     rsi,[rdx+rax-BELOW]
-        push    4*(N+4)
+        push    4*N
         pop     rax
-.four:  cvtdq2ps xmm1,[rdx+rax-8*N-32]  ; the bits of a float, read as a whole number, are nearly its logarithm
-        subps   xmm1,xmm6
+.four:  cvtdq2ps xmm1,[rdx+rax]
         movaps  xmm2,xmm1
         mulps   xmm2,xmm3
-        addps   xmm2,[rsi+rax-16]
-        movaps  [rsi+rax-16],xmm2
+        addps   xmm2,[rsi+rax]
+        movaps  [rsi+rax],xmm2
         mulps   xmm2,xmm1
         addps   xmm0,xmm2
         sub     eax,16
-        jnz     .four
+        jns     .four
         dec     ebx
         jnz     .set
         ret
 CODEEND:
-BELOW   equ     16 + 8*N + (SETS+1)*256*4*(N+4)
 
 ; ------------------------------------------------------------------------------------------------ the packed bytes
 %if RAWLEN
 RAW:    incbin  "press.raw"
 %endif
+LIST1:  db      LISTS1                  ; .. after 0F
+LOOKS:  db      LOOKING                 ; which of the sixteen bytes choose the weights, plus one; 0 = how many guessers see something new
 STREAM: incbin  "press.bin"
 TEXTSIZE equ    $-TEXT
         align   FILE,db 0

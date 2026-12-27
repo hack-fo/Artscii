@@ -142,11 +142,11 @@ Rate *rate_new(int from, int to) {
     return r;
 }
 
-void rate_play(const Rate *r, const float *in, long frames, long start, int64_t first, float *out, long n) {
+void rate_play(const Rate *r, const float *in, long frames, int64_t first, float *out, long n) {
     float edge[2 * MOST_TAPS];
     for (; n--; first++, out += 2) {
         const int64_t at = first * r->from;
-        const long from = (long)((at / r->to + start) % frames) - r->taps / 2 + 1;
+        const long from = (long)(at / r->to % frames) - r->taps / 2 + 1;
         const float *w = r->weight + (size_t)(at % r->to * r->steps / r->to) * (unsigned)(2 * r->taps), *p = in + 2 * from;
         if (from < 0 || from + r->taps > frames) {                          // round the end
             for (int j = 0; j < 2 * r->taps; j++) edge[j] = in[(from + j / 2 + frames) % frames * 2 + (j & 1)];

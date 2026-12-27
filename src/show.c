@@ -36,7 +36,8 @@ void show_title(void) { plan[0].bars = plan[1].from = 3; plan[1].bars = 13; }
 
 const Scene *const scene_list[] = { &scene_title, &scene_cube, &scene_knot, &scene_tunnel, &scene_tower, &scene_whirl, &scene_mirrors,
 #ifdef EXTRAS
-    &scene_trip, &scene_torshavn
+    &scene_trip, &scene_torshavn,
 #endif
+    0, 0                            // for the words of a plan file that are no scene: plan_read() in main.c
 };
-const int scene_count = sizeof scene_list / sizeof *scene_list;
+const int scene_count = sizeof scene_list / sizeof *scene_list - 2;

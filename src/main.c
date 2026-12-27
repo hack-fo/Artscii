@@ -46,6 +46,71 @@ static double number(const char **s) {
     }
 }
 
+// ---- a plan file: docs/PLAN.md -----------------------------------------------------------------------------------
+#ifdef EXTRAS
+#define SCENES "title cube knot tunnel tower whirl mirrors trip torshavn auto"
+#else
+#define SCENES "title cube knot tunnel tower whirl mirrors auto"         // as in scene_list, and one more
+#endif
+
+static const char *blank(const char *p) {       // on to the next word of the line, or to its end
+    while (*p <= ' ' && *p != '\n') p++;                                // \r, too, and the three signs that some editors put first: they are below 0
+    if (*p == '#') while (*p != '\n') p++;
+    return p;
+}
+
+static int which(const char **s, const char *list) {                    // the number of the word in the list, and behind it; if it is not there, `s` stays
+    for (int n = 0; ; n++) {
+        const char *p = *s;
+        while (*list > ' ' && *p == *list) p++, list++;
+        if (*list <= ' ') { *s = blank(p); return n; }
+        while (*list > ' ') list++;
+        if (!*list++) return n + 1;
+    }
+}
+
+static float value(const char **s) {            // seconds are below 0
+    float v = (float)number(s);
+    if (**s == 's') v = -v, ++*s;
+    *s = blank(*s);
+    return v;
+}
+
+static __attribute__((cold, noinline)) int plan_read(const char *p, size_t bytes) {     // then stands a \n
+    static char message[400];
+    int line = 0;
+    if (!p) { say("Cannot read the plan.\n"); return 0; }
+    const char *const end = p + bytes;
+    for (int wrong = 0; !wrong; p++) {
+        if (p > end) return 1;
+        line++;
+        p = blank(p);
+        if (*p == '\n') continue;
+        Act *l = plan_line + plan_lines++;
+        const int k = which(&p, SCENES);
+        const Scene *s = l->scene = scene_list[k];
+        wrong = k > scene_count || plan_lines == PLAN_MOST;
+        if (*p == '+' && s && p[-1] > ' ') {
+            p++;
+            const double from = number(&p);
+            l->from = (float)from;
+            wrong |= p[-1] <= '.' || from >= s->bars || from != (int)from;        // no number there, or no whole one
+            p = blank(p);
+        }
+        if (*p == '*') p = blank(p + 1);
+        else if (*p >= '0' && *p <= '9') {
+            const int bars = (int)(l->bars = value(&p));
+            wrong |= !bars || (unsigned)(bars + 9999) > 2 * 9999;
+        }
+        if (s && *p != '\n') l->turned = which(&p, engine_orders);
+        wrong |= *p != '\n';
+    }
+    put(num(put(message, "Plan, line "), line, 0, 0), " is wrong.\nSCENE+BAR LENGTH COLOURS # comment\nSCENE: " SCENES "\n"
+        "LENGTH: 1 to 9999 bars, 1s = second, * = up to the next part\nCOLOURS: rgb brg grb bgr gbr\n");
+    say(message);
+    return 0;
+}
+
 // ---- which scene ------------------------------------------------------------------------------------------------
 // The bars of the show are counted through: the music begins again after its last second, the show goes on.
 static double bar_at(double t) { Beat b; music_at(t, &b); return b.bar; }
@@ -61,11 +126,9 @@ static const Act *act_at(double bar, double *start) {
     return p;
 }
 
-static double time_of(double bar) {                                     // the bars only ever grow: halve until found
-    double len = music_length(), n = floor_(bar / round_()), a = 0, b = len;
-    bar -= n * round_();
-    while (b - a > 1e-4) { double m = (a + b) / 2; if (bar_at(m) < bar) a = m; else b = m; }
-    return n * len + b;
+static double time_of(double bar) {
+    const double n = floor_(bar / round_());
+    return n * music_length() + second_of(own, bar - n * round_());
 }
 
 static double jump(double t, int by) {                                  // where the act before or after this one starts
@@ -212,15 +275,17 @@ void show_draw(double t, uint32_t *bgra, int pitch) {
     if (hud) rate_display(bgra, pitch, s->name);
 }
 
-// ---- test switches: not in the packed program, which has to be small ----------------------------------------------
+// ---- test switches ------------------------------------------------------------------------------------------------
 #ifndef TITLE                                   // what build.sh was told
 #define TITLE ""
 #endif
 #ifndef SIGN
 #define SIGN ""
 #endif
+#ifndef PLAN
+#define PLAN ""
+#endif
 
-#ifndef SMALLEST
 static char report[8192];
 // --bench: every act of the show for as long as it is, as fast as it goes. "least" is the number to compare on a busy machine.
 static int bench(double seconds) {
@@ -326,69 +391,98 @@ static int heard(void) {
     return 0;
 }
 
-#endif
+// --acts: the show of this music as a plan file, with the second where every line begins.
+static int acts(void) {
+    direct();
+    char *text = mem((size_t)show_acts * 80 + 64), *p = put(text, "");
+    double bar = 0;
+    for (const Act *a = show_plan; a < show_plan + show_acts; bar += a++->bars) {
+        char *line = p;
+        if (!a->bars) continue;
+        p = put(p, a->scene->name);
+        if (a->from >= 1) p = num(put(p, "+"), floor_(a->from), 0, 0);
+        while (p - line < 12) *p++ = ' ';
+        const double from = bar ? time_of(bar) : 0, last = time_of(bar + a->bars) - from;
+        if (a->bars < 1) p = put(num(p, last < 1 ? 1 : last, 4, 1), "s");               // a plan file has no shorter ones
+        else p = num(p, a->bars, 4, a->bars == (int)a->bars ? 0 : 2);
+        while (p - line < 20) *p++ = ' ';
+        for (int k = 0; k < 3; k++) *p++ = engine_orders[4 * a->turned + k];
+        p = put(p, "   # "); p = num(p, from, 4, 1); p = put(p, "\n");
+    }
+    say(text);
+    return 0;
+}
 
 int app_main(int argc, char **argv) {
-    const char *title = TITLE, *sign = SIGN;
-#ifndef SMALLEST
+    const char *title = TITLE, *sign = SIGN, *plan = PLAN "\n";
+    size_t bytes = sizeof PLAN - 1;                                     // of the plan
     const char *shot_file = 0, *wav_file = 0;
     double shot_t = 0, bench_s = 0;
-    int w = 1080, h = 1920, listen_only = 0;
-#endif
+    int w = 1080, h = 1920, listen_only = 0, acts_only = 0;
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i], *v = i + 1 < argc ? argv[i + 1] : "";
-#ifndef SMALLEST
         if (same(a, "--shot") && i + 2 < argc) { shot_t = number(&v); shot_file = argv[i + 2]; i += 2; }
         else if (same(a, "--bench")) { bench_s = number(&v); if (bench_s > 0) i++; else bench_s = 10; }
         else if (same(a, "--wav") && *v) { wav_file = v; i++; }
         else if (same(a, "--listen") && *v) { own_song = argv[++i]; listen_only = 1; }
+        else if (same(a, "--acts")) acts_only = 1;
         else if (same(a, "--size") && *v) { w = (int)number(&v); if (*v) v++; h = (int)number(&v); i++; }
-        else
-#endif
-        if (same(a, "--threads") && *v) { threads = (int)number(&v); i++; }
+        else if (same(a, "--threads") && *v) { threads = (int)number(&v); i++; }
         else if (same(a, "--window")) want_window = 1;
         else if (same(a, "--gdi")) want_gdi = 1;
         else if (same(a, "--mute")) want_mute = 1;
         else if (same(a, "--rate")) hud = 1;
         else if (same(a, "--title")) { title = v; i++; }
         else if (same(a, "--sign")) { sign = v; i++; }
+        else if (same(a, "--plan")) {
+            char *file = 0;
+            plan = "\n"; bytes = 0;                                     // --plan "": none, although one is built in
+            if (*v && (plan = file = file_load(v, &bytes))) file[bytes] = '\n';
+            i++;
+        }
         else if (a[0] == '-' && a[1] == '-') {
             say("artscii [song]            the show, full screen, with the song you give it or with its own\n"
                 "  --window                in a window\n"
                 "  --rate                  with the picture rate (key F)\n"
                 "  --title TEXT            first the text in large letters, | ends a line\n"
                 "  --sign TEXT             the text small in the lower right corner\n"
+                "  --plan FILE             your own show\n"
                 "  --mute                  without sound\n"
                 "  --threads N             number of threads\n"
-#ifndef SMALLEST
                 "  --shot SECOND FILE.bmp  one picture into a file\n"
                 "  --bench [SECONDS]       how fast is it here?\n"
                 "  --wav FILE.wav          the music into a file\n"
                 "  --listen SONG           what the program hears in the song, as JSON\n"
+                "  --acts                  the show as a plan file\n"
                 "  --size WxH              size for --shot and --bench\n"
-#endif
                 "Keys: Esc end, F picture rate, W window or full screen, space pause, left and right other scenes\n");
             return 1;
         }
         else own_song = argv[i];
     }
+    if (!plan_read(plan, bytes)) return 1;
+#ifdef SONG                                     // the song of this build, if it lies beside the program
+    if (!own_song) {
+        char *path = beside(SONG);
+        void *file = file_load(path, &bytes);
+        if (file) own_song = path;
+        give(file);
+    }
+#endif
     text_read(&text_title, 1, title);
     text_read(&text_sign, 0, sign);
     if (threads < 1) threads = cores();
     if (threads > 32) threads = 32;                                     // more only stand in each other's way
     pool_init(threads);
     fast_floats();
-#ifndef SMALLEST
-    if (!shot_file && !wav_file && !bench_s && !listen_only) return -1;
+    if (!shot_file && !wav_file && !bench_s && !listen_only && !acts_only) return -1;
     if (w < 64 || h < 64 || w > 8192 || h > 8192) { w = 1080; h = 1920; }
     music_init(song_rate);
     if (own_song && !song_load(own_song)) { say(NO_SONG); return 1; }
     if (listen_only) return heard();
     if (wav_file) return wav(wav_file);
     show_init();
+    if (acts_only) return acts();
     show_size(w, h);
     return shot_file ? shot(shot_t, shot_file) : bench(bench_s);
-#else
-    return -1;
-#endif
 }
