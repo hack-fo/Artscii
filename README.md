@@ -2,6 +2,18 @@
 
 `artscii.exe`: 64,000 bytes, limit 65,536 ([docs/64K.md](docs/64K.md)). Own track and seven scenes inside; plays FLAC, MP3, WAV. No text in the picture unless you ask for it. Machine code by NativeAOT, no .NET library inside.
 
+## Recordings
+
+`artscii.exe` running live with the whole song, 30 seconds each, 1080x1920, 60 pictures a second. Picture and sound were recorded in Wine 9 while the program ran, then lined up: the stand-in sound card was up to 0.16 s late.
+
+| File | Song | Part |
+|---|---|---|
+| [`and_you_thought`](demo/csharp_and_you_thought.mp4) | Bare Up - And You Thought | 3:04.5 to 3:34.5 |
+| [`fuck_my_computer`](demo/csharp_fuck_my_computer.mp4) | Ninajirachi - Fuck My Computer (Frost Children Remix) | 2:04.1 to 2:34.1 |
+| [`if_you_come_down`](demo/csharp_if_you_come_down.mp4) | Ilya Gadaev, It Alone, safetypleace - If you come down | 2:16 to 2:46 |
+
+The music belongs to its artists; the MIT licence is for the code.
+
 ## Needs
 
 | | |
@@ -53,7 +65,7 @@ build.bat
 
 Result: `out\artscii.exe`, `out\artscii-plain.exe`. If Visual Studio's C++ tools are installed, `build.bat` takes their linker, and the last two of the four installs are not needed. `build.bat full` works only with Visual Studio's C++ tools.
 
-Virus scanners: this version not tested. Windows Defender found nothing in the version of 26 December 2026. `artscii-plain.exe` is the same program, not packed.
+Virus scanners: Windows Defender found nothing (27 December 2026); others not tested. `artscii-plain.exe` is the same program, not packed.
 
 ## For your song
 
@@ -259,8 +271,7 @@ A song plays .1 to .2 s after it was dropped, its show is there after .25 to .7 
 | 14,596 broken FLAC, MP3 and WAV files | no crash, no access outside the memory of the file |
 | `./build.sh full`: .NET library inside | same picture, 2 moments; with `--plan`, 1 moment |
 | `build.bat`, steps and messages, in Wine with stand-ins for `dotnet`, `gcc`, `lld-link` | yes |
-| This version on real Windows | **no** |
-| Version of 26 December 2026 on Windows Server 2025, [`build-csharp.yml`](.github/workflows/build-csharp.yml): `build.bat` with Microsoft's linker and with `lld-link`, pictures and music like Linux, window, full screen, own song, end; Windows Defender, packed and plain | yes; nothing found |
+| Windows Server 2025, every push, [`build-csharp.yml`](.github/workflows/build-csharp.yml): `build.bat` with Microsoft's linker and with `lld-link`, pictures and music like Linux, plan file, a program for one song, window, full screen, own song, end; Windows Defender, packed and plain | yes; nothing found |
 | Real graphics card, real sound card | **no** |
 
 ## Files
