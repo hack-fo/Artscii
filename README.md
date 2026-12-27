@@ -273,6 +273,7 @@ A song plays .1 to .2 s after it was dropped, its show is there after .25 to .7 
 | .. at 30, 75, 100 and 120, own track, 540x960; at 165 and 240, 5 stretches of 30 to 42 s | at most 3 |
 | .. at uneven moments (pictures missing, up to 4 ms early or late, 4 to 25 ms apart, up to 2 s late), 36 stretches of 30 to 40 s, own track, a song, a hard plan | at most 3 in 34; 4 in one of the three ways in 2 |
 | .. key Right pressed 25 to 98 times in 14 to 30 s, plans with acts of one bar: 10 runs in a window (X11); 72 computed ones, jumps forward and back | at most 3 |
+| .. .. computed at 144 pictures a second, 48 runs | at most 3 in 46; in 2 one rise is counted twice by one or two of the three ways |
 | .. with 76 random plans, acts of 1 s to 4 bars in changing colours, own track and 32 songs, 40 s each, 540x960, 960x540, 1080x608 | at most 3 |
 | .. with 8 hard plans (acts of one second, of one bar in changing colours, one short piece over and over), 48 stretches of 45 to 60 s, own track and 3 songs | at most 3 |
 | .. single pictures darker than .6 of the ones before and after: own track and 3 whole songs | 1, own track, 77.25 s: the first of a scene that begins in the dark |
