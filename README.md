@@ -60,7 +60,7 @@ build.bat
 
 Result: `build\artscii.exe`, `build\artscii-plain.exe`.
 
-Virus scanners: Windows Defender found nothing in the version of 05:20 UTC, 27 December 2026; others not tested. `artscii-plain.exe` is the same program, not packed.
+Virus scanners: Windows Defender found nothing (27 December 2026); others not tested. `artscii-plain.exe` is the same program, not packed.
 
 ## For your song
 
@@ -222,7 +222,7 @@ Processor time for one picture on **one core** of a Xeon 2.3 GHz, Linux, own tra
 | **average** | **4.1** | **4.0** | **4.6** | **7.4** |
 | **worst** | **6.5** | **6.8** | **7.3** | **11.0** |
 
-Windows Server 2025 on GitHub's machine, 1080x1920, version of 05:20 UTC, 27 December 2026: four threads average 2.5, worst 4.6; one thread 5.6 and 11.3.
+Windows Server 2025 on GitHub's machine, 1080x1920, 27 December 2026: four threads average 1.9, worst 3.5; one thread 4.2 and 9.0.
 
 ## Tested
 
@@ -248,7 +248,7 @@ Windows Server 2025 on GitHub's machine, 1080x1920, version of 05:20 UTC, 27 Dec
 | 18 songs dropped on the window one after the other, some while another was loading, with Wine | yes; memory 283 to 345 MB, the same in every round |
 | Song dropped at 1080x1920, four cores of a 2.3 GHz Xeon, 6 songs of 2 to 5 min | plays after .1 s, its show after .2 to .45 s; pictures meanwhile 5 to 8 ms, worst 18 |
 | 80 broken and strange files, checks for addresses and overflow; 27,000 more for the decoders | no harm |
-| Windows Server 2025, every push, [`build-asm-c.yml`](.github/workflows/build-asm-c.yml): `build.bat`, pictures and music like Linux, plan file, a program for one song, a wrong plan, window, full screen, own song, end; Windows Defender | version of 05:20 UTC, 27 December 2026 (GCC 15.2, 60,416 bytes): yes; nothing found. This one: not yet |
+| Windows Server 2025, every push, [`build-asm-c.yml`](.github/workflows/build-asm-c.yml): `build.bat`, pictures and music like Linux, plan file, a program for one song, a wrong plan, window, full screen, own song, end; Windows Defender | yes, 27 December 2026, GCC 15.2: 60,928 bytes; nothing found |
 | 64 plan files, right, wrong, empty, 30 MB, binary, Windows line ends (`test/plan.sh`): Linux with checks for addresses and overflow; Wine | every wrong line named, no harm |
 | `data/show.txt` with the own track, 12 moments | every pixel as without it |
 | Shows of 136 songs written with `--acts` and read with `--plan` | the same acts; 4 songs: the last one .01 or .02 bars longer or shorter |
