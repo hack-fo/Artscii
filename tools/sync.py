@@ -1,7 +1,7 @@
 """Do picture and sound of a finished film hit the bar?
 
     python tools/sync.py films/bareup_rave.mp4 54 64 80 96     around these bars: when the picture jumps, when the sound rises
-    python tools/sync.py films/bareup_rave.mp4 64-72           over a whole stretch: how far the drums are from the beat, on average
+    python tools/sync.py films/bareup_rave.mp4 64-72           over a whole stretch: how far the snares are from the beat, on average
 
 Bars are bars of the song. The film has to have the name it got from render.py, so that the tool knows its song and its first bar (or --as <film>)."""
 import sys
@@ -22,20 +22,19 @@ def single(path, rate, bar, b0, b):
     print(f"bar {b:7.2f} at {t:7.3f} s: the picture jumps {1000 * (t0 + i / rate - t):+4.0f} ms, the sound rises {1000 * (t0 + k / SR - t):+4.0f} ms, light {v[i - 1].mean():.0f} -> {v[i].mean():.0f}")
 
 
-def many(path, bar, b0, a, b):
+def many(path, bar, b0, a, b, s):
     x = sound(path)
     X, hz = np.fft.rfft(x), np.fft.rfftfreq(len(x), 1 / SR)
-    for name, lo, hi in (("kick, 40 to 120 Hz", 40, 120), ("click, 1.5 to 6 kHz", 1500, 6000)):
-        e = np.sqrt(np.convolve(np.fft.irfft(X * ((hz > lo) & (hz < hi)), len(x)) ** 2, np.ones(240) / 240, "same"))
-        w, rows = int(.12 * SR), []
-        for q in np.arange(a, b, .25):
-            i = int((q - b0) * bar * SR)
-            if i - w >= 0 and i + w < len(e):
-                rows.append(e[i - w:i + w] / (e[i - w:i + w].max() + 1e-9))
-        if not rows:
-            sys.exit("These bars are not in the film.")
-        k = np.gradient(np.convolve(np.median(rows, 0), np.ones(200) / 200, "same")).argmax()
-        print(f"{name}: over {len(rows)} beats the sound rises {1000 * (k - w) / SR:+.0f} ms from the beat")
+    e = np.sqrt(np.convolve(np.fft.irfft(X * ((hz > 1500) & (hz < 6000)), len(x)) ** 2, np.ones(240) / 240, "same"))
+    w, rows = int(.06 * SR), []
+    for q in np.unique(s.snares) / 4:
+        i = int((q - b0) * bar * SR)
+        if a <= q < b and i - w >= 0 and i + w < len(e):
+            rows.append(e[i - w:i + w] / (e[i - w:i + w].max() + 1e-9))
+    if not rows:
+        sys.exit("The film has no snares in these bars.")
+    k = np.gradient(np.convolve(np.median(rows, 0), np.ones(200) / 200, "same"))[100:-100].argmax() + 100
+    print(f"over {len(rows)} snares the sound rises {1000 * (k - w) / SR:+.0f} ms from the beat")
 
 
 def main():
@@ -46,10 +45,11 @@ def main():
         sys.exit(__doc__)
     f, path = film(name), words[0]
     bar = 240 / films.BPM[f["song"]]
-    b0 = films.open_film(f).t0 / bar if f["pages"] else (f["cut"] or f["bars"])[0]
+    d = films.open_film(f)
+    b0, s = (d.t0 / bar, d.m.score()) if f["pages"] else ((f["cut"] or f["bars"])[0], d.c.score)
     for w in words[1:]:
         a, _, b = w.partition("-")
-        many(path, bar, b0, float(a), float(b)) if b else single(path, fps(path), bar, b0, float(a))
+        many(path, bar, b0, float(a), float(b), s) if b else single(path, fps(path), bar, b0, float(a))
 
 
 if __name__ == "__main__":

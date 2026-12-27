@@ -80,7 +80,7 @@ Flight engine: not needed.
 | FriBidi | Optional. Without it spacing differs by up to 0.3%, in two Christmas greetings 2.5%. |
 | Processor | 64 bit. AVX2 (Intel 2013, AMD 2015 or newer): faster flight engine. On Windows the engine needs it. |
 | Memory | 3 GB free, about 1.2 GB more for every further picture drawn at the same time |
-| Disk | Install 1 GB, `cache/` up to about 2 GB |
+| Disk | Install 0.8 GB, `cache/` up to about 2 GB |
 | Disk, finished films | 20 to 250 MB each, all 57 about 8.5 GB |
 | Free disk to start a film | 1.6 GB, Christmas greetings 3.2 GB |
 
@@ -119,7 +119,7 @@ Flight engine: not needed.
 2. Code:
 
    ```bash
-   git clone https://github.com/hack-fo/artscii
+   git clone --depth 1 https://github.com/hack-fo/artscii
    cd artscii
    ```
 
@@ -168,7 +168,7 @@ winget install BrechtSanders.WinLibs.POSIX.UCRT
 In a new PowerShell window:
 
 ```powershell
-git clone https://github.com/hack-fo/artscii
+git clone --depth 1 https://github.com/hack-fo/artscii
 cd artscii
 py -3.13 -m venv .venv
 .venv\Scripts\python -m pip install -r requirements.txt
@@ -301,4 +301,4 @@ Put this next to every published film or picture that shows the town or the isla
 
 > Map data © OpenStreetMap contributors, openstreetmap.org/copyright. DEM(s) courtesy of the Polar Geospatial Center.
 
-artscii by [hack.fo](https://hack.fo)
+artscii by hack.fo

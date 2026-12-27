@@ -12,7 +12,7 @@
 | `sleighbells.wav` | Outline & Accolade - Sleigh Bells | 4:24.00 |
 
 - The songs belong to the artists and are not in this repository. Use your own copies.
-- Only the name before the dot counts. Endings: `.flac`, `.wav`, `.mp3`, `.m4a`, `.ogg`, `.opus`, `.aiff`, `.aif`.
+- Only the name before the dot counts. Endings: [../docs/SONGS.md](../docs/SONGS.md#file-names).
 - Only the songs of the films you draw are needed: `python render.py list`.
 - The first beat has to be at 0.00 s. How to check version and beginning: [../docs/SONGS.md](../docs/SONGS.md#is-my-copy-the-right-one).
 - Songs in another folder: `XMAS_SONGS`, see [../README.md](../README.md#songs).

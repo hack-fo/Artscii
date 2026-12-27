@@ -46,7 +46,7 @@ In `hackfo.py`: `computer_hackfo` until 15.8 s, then `drop`. The last column nam
 
 ### greeting_happy_new_year_from_hackfo_first_version
 
-| Seconds | Scene | Function in `hackfo_first.py` |
+| Seconds | Scene | Function (`engine/xmas/`: `air.py`, `demo.py`, `flights.py`; `sign.py`) |
 |---|---|---|
 | 0.0 | Green wire: the church, houses from below, the town as a ball | `orbit`, `well`, `planet` |
 | 7.1 | A doughnut, a twisted tower, waves, a pipe | `dough`, `tower`, `waves`, `pipe` |
