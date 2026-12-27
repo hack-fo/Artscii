@@ -180,6 +180,10 @@ strip:  mov     ebp,YP
         vmulps  ymm4,ymm13,[Y(kHalo)]
         vfnmadd231ps ymm3,ymm4,ymm10
         vmaxps  ymm3,ymm3,[Y(kMin)]     ; (never quite: a letter without any light has no colour)
+%ifdef SONG
+        vbroadcastss ymm4,[V(vRim)]
+        vmaxps  ymm3,ymm3,ymm4
+%endif
         vminps  ymm3,ymm3,[Y(kOne)]
         ; sum up blue, green, red and brightness of 4 x 4 samples, for both letters at once
         vmulps  ymm0,ymm3,[rdi-96]

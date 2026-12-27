@@ -49,8 +49,8 @@ halves: vextracti128 xmm1,ymm0,1
         mov     esi,PCM
         mov     edi,NOTE
         vzeroall                        ; ymm1: the eight filters, ymm6: all notes together, ymm7 stays 0
-        vpmovzxbd ymm9,[H(bEar)]
-        vpslld  ymm9,ymm9,23
+        vpmovzxbd ymm3,[H(bEar)]
+        vpslld  ymm3,ymm3,23
 %%hop:  vxorps  xmm2,xmm2,xmm2
         mov     ecx,[S(vHop)]
 %%wave: lodsd
@@ -60,7 +60,7 @@ halves: vextracti128 xmm1,ymm0,1
         vcvtsi2ss xmm0,xmm0,eax
         vbroadcastss ymm0,xmm0
         vsubps  ymm0,ymm0,ymm1
-        vfmadd231ps ymm1,ymm0,ymm9
+        vfmadd231ps ymm1,ymm0,ymm3
         vperm2f128 ymm0,ymm1,ymm1,81h   ; what one filter lets through and the next does not is a band
         vpalignr ymm0,ymm0,ymm1,4
         vsubps  ymm0,ymm1,ymm0
@@ -75,8 +75,7 @@ halves: vextracti128 xmm1,ymm0,1
         mov     r13d,edi                ; r13 = end of the notes
 
         ; Loudness against the average of each band. The bits of a float are nearly its logarithm.
-        mov     eax,edi
-        sub     eax,NOTE
+        lea     eax,[rdi-NOTEAT]
         shr     eax,6
         vcvtsi2ss xmm0,xmm0,eax
         vbroadcastss ymm0,xmm0
@@ -255,7 +254,7 @@ halves: vextracti128 xmm1,ymm0,1
         fimul   dword [S(vPace)]
         fchs
         fistp   qword [S(vPhase)]
-%%found: mov    cl,GAP-2                ; (a song may begin with a hit)
+%%found: mov    cl,GAP-2                ; (a song may begin with a hit; in its very first note it gives light, but does not count)
 
         ; the strokes: 20 ms against the 20 before, the four high bands for the snare, the four low ones for the kick
         push    r8
@@ -278,9 +277,9 @@ halves: vextracti128 xmm1,ymm0,1
         vmulps  xmm1,xmm9,xmm4
         vcmpltps xmm1,xmm1,xmm0
         vmaxps  xmm4,xmm4,xmm0
-        lea     eax,[rdx+10000000h]
-        bt      eax,30                  ; the snare is what hits on the second and the fourth beat
-        jc      %%snare
+        lea     eax,[rdx+rdx+20000000h]
+        test    eax,eax                 ; the snare is what hits on the second and the fourth beat
+        js      %%snare
         vblendps xmm1,xmm1,xmm7,5
 %%snare: vpsubd xmm3,xmm3,xmm6
         vpcmpgtd xmm2,xmm3,xmm10

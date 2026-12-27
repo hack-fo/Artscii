@@ -9,19 +9,29 @@ DROP    equ     48                      ; how much more a cut at the strongest d
         align   4
 cDrop   dd      F(640.0)                ; three bass bands a third of an octave louder than before, all bands more than average
 %ifdef PLAN
+%assign ACTSUM 0
 %macro  ACT 3                           ; shape, bars, colours
-%if %2 < 1 || %2 > 255
-%error ACT: 1 to 255 bars
+%if %1 < 0 || %1 > SPIKES || %2 < 1 || %2 > 255 || (%3) & ~77h
+%error ACT: a shape, 1 to 255 bars, a colour + 16 * a second one
 %endif
+%assign ACTSUM ACTSUM+1
         db      %1,%2,%3
 %endmacro
+%deftok BOM `\xEF\xBB\xBF`                ; (three bytes some editors put in front of the text: nothing)
+%define %[BOM]
+[warning error=label-orphan]            ; (a word alone on a line would be a label)
 bPlan:
 %include PLAN
 bPlanEnd:
+[warning *label-orphan]
+%if ACTSUM = 0
+%error PLAN: no ACT in it
+%endif
 %endif
 
 ; ecx = a bar -> rdi = its first note
-note:   mov     rax,rcx
+note:   push    rcx
+        pop     rax
         shl     rax,32
         movsxd  rdx,dword [S(vPhase)]
         sub     rax,rdx
@@ -41,8 +51,7 @@ note:   mov     rax,rcx
 
 ; The plan, made once. r13 = end of the notes, r9 = bars in a note, r8 = bytes of notes in two bars, as HEAR left them
 %macro  LEAD 0
-        mov     eax,r13d
-        sub     eax,NOTE-16*NS          ; (a little more: a song may be cut right on a bar)
+        lea     eax,[r13-NOTEAT+16*NS]  ; (a little more: a song may be cut right on a bar)
         shr     eax,6
         imul    rax,r9
         movsxd  rdx,dword [S(vPhase)]
@@ -73,6 +82,10 @@ note:   mov     rax,rcx
         add     ecx,r8d
         cmp     ecx,ebp
         jae     %%end
+        inc     ecx                     ; (less than a bar is left: no new act for it)
+        cmp     ecx,ebp
+        jae     %%end
+        dec     ecx
         cmp     esi,bPlanEnd
         jb      %%act
         jmp     %%begin
@@ -117,10 +130,10 @@ note:   mov     rax,rcx
         jbe     %%bar
         ; always a cut at the strongest drop, and eight bars before it
         imul    eax,r8d,DROP
-        mov     ecx,r10d
-        shl     ecx,4
-        add     [CUTS+rcx-8*16],eax
-        add     [CUTS+rcx],eax
+        imul    ecx,r10d,16
+        add     ecx,CUTS
+        add     [rcx-8*16],eax
+        add     [rcx],eax
         ; from the end back: which length is best from each bar on? An act costs something, eight bars are how people count
         imul    esi,ebp,16
         add     esi,CUTS-16
@@ -168,8 +181,7 @@ note:   mov     rax,rcx
 %%act:  push    rcx
         mov     ecx,[rsi+8]             ; its length
         push    rcx
-        mov     edx,ecx
-        shl     edx,4
+        imul    edx,ecx,16
         mov     eax,[rsi+rdx+12]
         sub     eax,[rsi+12]
         add     esi,edx

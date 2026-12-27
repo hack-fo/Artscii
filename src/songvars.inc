@@ -9,6 +9,7 @@ NS      equ     64                      ; bytes of a note
 TAIL    equ     1100                    ; notes of silence before and after the song: two of the longest bars
 PLACES  equ     128                     ; places in a bar
 FOLDBIT equ     13                      ; 1 << FOLDBIT = NS * PLACES
+NOTEAT  equ     NOTE-vars+BASE+BSS      ; NOTE as a number that can be subtracted
 
 %macro  SONGMEM 0
 SB      equ     $+128                   ; while the song is heard rbx points here
@@ -121,5 +122,6 @@ ROWS:   resd 2*33*64+64
         ROUND 100000h
 LOOK:   resb TREES*100000h
 LOOKNR  equ (LOOK-vars+BASE+BSS)>>20
-ROWBIT  equ (ROW-vars+BASE+BSS)*8       ; as differences: of a label itself NASM multiplies the wrong number, without a word
+ROWBIT  equ (FILE-4096-vars+BASE+BSS)*8 ; as differences: of a label itself NASM 2.16 multiplies the wrong number, without a word;
+                                        ; NASM 3 refuses to multiply ROW, a name for a sum
 %endmacro

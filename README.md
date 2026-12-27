@@ -10,7 +10,7 @@
 
 ## Recordings
 
-`artscii-song.exe` running live with the whole song, 30 seconds each, 1080x1920. The program drew 60 pictures a second, Wine passed about 25 of them on to the recorder. Picture and sound were recorded in Wine 9 while the program ran, then lined up: the stand-in sound card was up to 0.05 s late. The letters are those of Wine's font; on Windows it is Consolas.
+`artscii-song.exe` running live with the whole song, 30 seconds each, 1080x1920, 60 pictures a second. Picture and sound were recorded in Wine 9 while the program ran, then lined up: the stand-in sound card was up to 0.05 s late. The letters are those of Wine's font; on Windows it is Consolas.
 
 | File | Song | Part |
 |---|---|---|
@@ -30,7 +30,7 @@ The music belongs to its artists; the MIT licence is for the code.
 
 ## Build
 
-[NASM](https://www.nasm.us) 2.16 or newer.
+[NASM](https://www.nasm.us) 2.16 or newer. Tested: 2.16.01, 2.16.03, 3.01 and 3.02 on Linux, 3.02 for Windows in Wine.
 
 Windows, Command Prompt:
 
@@ -60,7 +60,7 @@ cd artscii
 | Own track | `nasm -f bin -I src/ -o artscii.exe src/intro.asm` |
 | Your own song | `nasm -f bin -DSONG -I src/ -o artscii-song.exe src/intro.asm` |
 
-The same line gives the same file every time, byte for byte.
+The same line and the same NASM give the same file every time, byte for byte. Between the four NASM versions at most 2 bytes differ: another way to write the same instruction.
 
 ## Switches
 
@@ -69,7 +69,7 @@ For NASM, all for both programs except `PLAN`:
 | | | Bytes: own track | Your own song |
 |---|---|---:|---:|
 | `-DSONG` | your own song in place of the own track | | 12,288 |
-| `-DPLAN="'plan.inc'"` | with `-DSONG`: shapes, lengths and colours from this list, not from the song | | 12,288 |
+| `-DPLAN="'plan.inc'"` | with `-DSONG`: shapes, lengths and colours from this list, not from the song. A wrong name or number, a word alone, no `ACT`, no such file, a folder: NASM stops | | 12,288 |
 | `-DSIGN="'your text'"` | small line at the bottom right, ASCII, up to 87 characters | 6,144 | 12,800 |
 | `-DTITLE="'LINE 1\|LINE 2'"` | large words in the first four seconds, ASCII, `\|` starts a new line | 6,656 | 13,312 |
 | `-DTEST` | test program with the switches below | 16,896 | 25,088 |
@@ -126,7 +126,7 @@ Any screen size, wide or upright. Ends with the music, or with Esc, Alt+F4 or Cl
 | kick or snare | one turn of the cube; rope, tower, columns: a jerk |
 | no steady beat | everything half as fast |
 
-Your own plan, [`src/plan.inc`](src/plan.inc): shape, bars, colours. After the last line it begins again.
+Your own plan, [`src/plan.inc`](src/plan.inc): shape, bars, colours. After the last line it begins again, unless less than a bar is left.
 
 ```
 ACT     SPIKES, 24, PINK+16*VIOLET
@@ -159,8 +159,8 @@ The own track: 174 beats a minute, 64 bars. Shapes: `bForm` in `src/tables.inc`;
 | Header, with voices and notes or the numbers of the ears in it | 512 | 512 |
 | Windows: 17 or 22 functions from 5 DLLs | 570 | 678 |
 | Numbers, colours, table of the shapes | 355 | 333 |
-| Shapes, movement, camera, light | 2,026 | 1,921 |
-| Rays, colours, choice of letter, dots | 1,045 | 1,045 |
+| Shapes, movement, camera, light | 2,026 | 1,924 |
+| Rays, colours, choice of letter, dots | 1,045 | 1,055 |
 | Glow | 74 | 74 |
 | Start: window, font, tables | 441 | 419 |
 | Main loop, messages | 162 | 181 |
@@ -176,19 +176,19 @@ The own track: 174 beats a minute, 64 bars. Shapes: `bForm` in `src/tables.inc`;
 | MP3: loudness, Huffman codes | | 863 |
 | MP3: left and right | | 227 |
 | MP3: filters, 16 bit | | 410 |
-| Ears: loudness of eight bands | | 282 |
+| Ears: loudness of eight bands | | 280 |
 | Ears: tempo 162, steady or not 40 | | 202 |
 | Ears: first beat of the bar | | 282 |
-| Ears: kick and snare | | 167 |
+| Ears: kick and snare | | 166 |
 | Ears: helpers | | 67 |
-| Lead: where the song changes, strongest drop | | 149 |
+| Lead: where the song changes, strongest drop | | 146 |
 | Lead: length of the acts | | 94 |
-| Lead: shapes and colours | | 168 |
+| Lead: shapes and colours | | 166 |
 | Lead: when the cube is whole | | 60 |
-| Lead: bars to places in the song | | 87 |
+| Lead: bars to places in the song | | 85 |
 | Lead: act, strokes, bass and snare for every picture | | 301 |
 | Wave header, start of the sound | | 159 |
-| Fill up to a multiple of 512 | 8 | 4 |
+| Fill up to a multiple of 512 | 8 | 1 |
 | **Sum** | **5,632** | **12,288** |
 
 The song is not in the program.
@@ -205,7 +205,7 @@ The song is not in the program.
 | `emit` | light, colours of the six sides. Every block has a darker twin below the floor: the mirror |
 | `.room` | the room is one more block, seen from inside; its lines are the edges of many squares |
 | `.look` | letter with the closest ink in 4x4 fields (`vpsadbw`); 41 letters, from the space to the H |
-| `kHalo` | black rim: a letter gets dark where the last picture had something nearer around it |
+| `kHalo` | black rim: a letter gets dark where the last picture had something nearer around it. Your own song: less while a tunnel forms or breaks up |
 | `blur`, `.dot` | glow: each letter takes 72 % from its neighbour, right, left, down, up |
 | `bump` | 1 / (1 + x^4): every fade, picture and sound |
 
@@ -280,12 +280,18 @@ Wine 9.0, Xeon 2.3 GHz, 4 virtual cores, other programs running. Real Windows: o
 | Letters | 160x55 | 90x97 |
 | Processor time per picture, one thread, own track, without Wine | 6.4 ms | 5.7 ms |
 | Same, heaviest scene (tunnel) | 12.2 ms | 10.9 ms |
-| Flashes of the whole picture in the worst second, own track (allowed: 3) | 3 | 2 |
-| Same, 3 songs, 12 min | 3 | 3 |
-| Same, 6 more songs, 16 min | | 3 |
 | 1, 2 or 4 threads | same pictures | |
 
-Flashes: 28 fields, linear light, 60 pictures a second; a rise of 0.1 or more in a quarter of the fields. What only moves does not count.
+| Flashes of the whole picture in the worst second, 28 / 112 fields (allowed: 3) | 1920x1080 | 1080x1920 | 960x540 | 540x960 |
+|---|---:|---:|---:|---:|
+| Own track | 3 / 3 | 3 / 2 | 1 / 1 | 1 / 0 |
+| 3 songs, 12 min | 3 / 3 | 3 / 3 | 2 / 1 | 1 / 1 |
+| 6 more songs, 16 min | | 3 / 3 | | |
+| Single pictures darker than 0.6 of both neighbours, all of these | 0 | 0 | 0 | 0 |
+
+Flashes: linear light, 60 pictures a second, at multiples of 1/60 s; a rise of 0.1 or more in a quarter of the fields. Wide pictures: fields 4x7 and 7x4, 8x14 and 14x8, the larger count. What only moves does not count. Single dark pictures: only where the next one has 0.03 of full light or more.
+
+A rise that lasts longer than 1/15 s can count twice. Own track, 28 fields, second from 66.4 s: 4 at 1280x720 and 1366x768; with all pictures 5 to 8.5 ms later also at 1600x900, 1920x1080, 1920x1200 and 2560x1440. The light rises twice in it. The 3 songs at 1280x720, and 8 ms later at 1920x1080 and 1080x1920: at most 3 / 3.
 
 | Start to the first sound | |
 |---|---:|

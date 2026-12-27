@@ -15,7 +15,8 @@ jobs:
       - name: Build, twice
         shell: cmd
         run: |
-          set "PATH=%PATH%;%ProgramFiles%\NASM"
+          set "PATH=%ProgramFiles%\NASM;%PATH%"
+          nasm -v
           mkdir result again
           for %%d in (result again) do (
             nasm -f bin -I src/ -o %%d\artscii.exe src/intro.asm || exit /b 1

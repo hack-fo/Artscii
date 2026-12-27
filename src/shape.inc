@@ -657,6 +657,7 @@ build:  ; ---- the music. From here on only these numbers count: vPart, vAge, vS
         fsub    dword [C(kHalf)]
         fmul    dword [C(c3)]
         call    bump
+        fst     dword [V(vRim)]         ; (or what stood behind a wall that has just left is black for one picture)
         fmul    dword [C(kHalf)]
         fld1
         fsubrp

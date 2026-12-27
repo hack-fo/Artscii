@@ -82,6 +82,7 @@ vGain:  resd 1                          ; the picture's fade in and out
 vAct:   resd 8                          ; what the song does right now, see lead.inc
 vPrev   equ     vAct+8
 vHue    equ     vAct+12                 ; (and that of vPart at +16)
+vRim    equ     vAct                    ; how much light the black rims leave: more while a tunnel forms or breaks up
 vPart   equ     vAct+24
 vCube:  resd 1
 vPush:  resd 1
