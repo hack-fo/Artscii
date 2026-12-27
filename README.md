@@ -30,7 +30,7 @@ The music belongs to its artists; the MIT licence is for the code.
 
 ## Build
 
-[NASM](https://www.nasm.us) 2.16 or newer. Tested: 2.16.01, 2.16.03, 3.01 and 3.02 on Linux, 3.02 for Windows in Wine.
+[NASM](https://www.nasm.us) 2.16 or newer. Tested: 2.16.01, 2.16.03, 3.01 and 3.02 on Linux, 3.02 on Windows Server 2025.
 
 Windows, Command Prompt:
 
@@ -87,7 +87,9 @@ Without `SIGN` and `TITLE` there is no text in the picture.
 | `--window` | window instead of full screen |
 | `--say` | with `-DSONG`: tempo, first bar line, list of shapes, time of each step |
 | `--notes FILE` | with `-DSONG`: what was heard, 64 bytes for each 1/100 s (see `src/hear.inc`) |
-| `--pcm FILE` | with `-DSONG`, FLAC only: the unpacked samples, left and right in turn, 32 bits each; then it ends |
+| `--pcm FILE` | with `-DSONG`, FLAC only: the unpacked samples, left and right in turn, 32 bits each |
+
+`--shot`, `--film`, `--bench`, `--wav`, `--pcm`: the program ends after it. `--say`, `--notes`, `--window`: the show goes on.
 
 ## Run
 
@@ -338,7 +340,7 @@ Ears and lead against pieces whose truth is known. Known: 136 (64 real, 72 made,
 |---|---|
 | Build | all four programs, twice, same bytes |
 | Own track | pictures, music, times; full screen, closes |
-| Your own song: own track as WAV and FLAC, as MP3 if ffmpeg is there | plan, picture; full screen, closes from the task bar |
+| Your own song: own track as WAV and FLAC | plan, picture; full screen, closes from the task bar |
 
 Not tested: a real graphics or sound card, AMD processors, virus scanners, how the music sounds.
 
