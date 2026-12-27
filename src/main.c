@@ -269,7 +269,9 @@ static const Scene *picture(double t, uint32_t *bgra, int pitch) {
 }
 
 void show_draw(double t, uint32_t *bgra, int pitch) {
+    static double last;                         // when the last picture was
     double from = now();
+    waited = (float)(from - last); last = from;
     const Scene *s = picture(t, bgra, pitch);
     draw[pictures++ % KEEP] = (float)((now() - from) * 1000);
     if (hud) rate_display(bgra, pitch, s->name);

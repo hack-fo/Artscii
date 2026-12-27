@@ -30,7 +30,7 @@ static uint8_t *atlas;                                          // the pictures 
 static float *miss, *curve, *grain;
 static int32_t *ramps, *letter, *turns;
 static uint8_t *shape;
-static float *told, *held, *ink, *paper, *lum, *near, *far;     // ink ...: one r, one g and one b row for every row of cells
+static float *told, *held, *greys, *ink, *paper, *lum, *near, *far;     // ink ...: one r, one g and one b row for every row of cells
 static float near_x[NEAR], far_x[FAR], near_y[NEAR], far_y[FAR]; // blur, measured from the corner between two cells
 static int16_t *down, *dither;
 static unsigned char drawn[sizeof outlines];                    // the outlines with places instead of steps
@@ -203,7 +203,7 @@ __attribute__((cold)) void engine_init(int w, int h) {
     float *p = mem((size_t)plane * 4 * 6 * sizeof(float));
     near = p + FAR * line * 3 + BORDER; far = near + 3 * plane;
     ink = far + 3 * plane; paper = ink + 3 * line * rows; lum = paper + 3 * line * rows;
-    told = lum + 3 * line * rows; held = told + line * rows; grain = held + line * rows;
+    told = lum + 3 * line * rows; held = told + line * rows; grain = held + line * rows; greys = grain + line * rows;
     letter = mem((size_t)line * rows * sizeof *letter);
     shine = mem((size_t)line * (rows + 1) * 3 * sizeof(float));
     for (int i = 0; i < line * rows; i++) grain[i] = (hash1(i % line, i / line) - .5f) * .06f;
@@ -291,11 +291,12 @@ static float dim, brake;                                        // see hold(): e
 VEC f8 tone(f8 t) { t = t * dim; return vmin(t * mad(t, F(.0625f), F(1)) / (t + 1.f), F(1)) * (254.5f * 128); }
 
 // ---- never more than three flashes a second, whatever a scene does and whatever song plays
-// The picture is cut into 4 x 7 fields. A flash: within 1/15 s a quarter of them more gain a tenth of full light than lose as much.
-// Three in the last second: until the first of them is a second old, the light is held just below the next one.
-enum { FIELDS = 28, FLASHES = 3 };
+// The picture is cut into 4 x 7 fields, and once more into 8 x 14. A flash: within 1/15 s a quarter of the large ones, or of the small ones,
+// more gain a tenth of full light than lose as much. Three in the last second: until the first of them is a second old, the light is held
+// just below the next one.
+enum { SMALL = 112, FIELDS = SMALL + 28, FLASHES = 3 };         // the small ones, then the large ones
 #define RISE .10f
-#define SURE .0125f                                             // more than fields_() is off (.010 at most), against the pixels on the screen
+#define SURE .0125f                                             // more than fields_() is off, against the pixels on the screen: .008 at most in a large field, .012 in a small one, one time in 10,000 more
 
 static void glow_down(void *ctx, int y) {                       // the glow on the line above row y
     (void)ctx;
@@ -312,74 +313,104 @@ static void glow_down(void *ctx, int y) {                       // the glow on t
 
 VEC float sum8(f8 a) { __m128 b = _mm_add_ps(_mm256_castps256_ps128(a), _mm256_extractf128_ps(a, 1)); b = _mm_hadd_ps(b, b); return _mm_cvtss_f32(_mm_hadd_ps(b, b)); }
 static float fields_(float *v) {                                // light of the fields, 0..1, as the screen will show them with this `dim`; and of all together
-    const float w = width / (4.f * cw), h = height / (7.f * ch);    // size of a field in cells
+    for (int y = 0; y < rows; y++) for (int x = 0; x < cols; x += 8) {      // of the cells
+        const i8 g = _mm256_loadu_si256((i8 *)(letter + y * line + x));
+        const f8 full = _mm256_i32gather_ps(inked[0], g, 4), thin = _mm256_i32gather_ps(inked[1], g, 4);
+        f8 grey = F(0);
+        for (int k = 0; k < 3; k++) {
+            const long at = (3 * y + k) * line + x;
+            const float *up = shine + at, *dn = up + 3 * line;
+            f8 glow = (_mm256_loadu_ps(up) + _mm256_loadu_ps(up + 1) + _mm256_loadu_ps(dn) + _mm256_loadu_ps(dn + 1)) * .25f;
+            f8 lo = _mm256_loadu_ps(paper + at) * 1.9f + glow, a = tone(lo) * (1 / 32640.f), b = tone(lo + _mm256_loadu_ps(ink + at) * 1.9f + glow) * (1 / 32640.f);
+            const f8 cover = mad(full - thin, 2.f * a / (a + b + 1e-9f), thin);    // the edges of a letter: how much they give depends on the ground
+            a = real(a); b = real(b);
+            grey = mad(mad(b - a, cover, a), F(k == 0 ? .2126f : k == 1 ? .7152f : .0722f), grey);
+        }
+        _mm256_storeu_ps(greys + y * line + x, grey);
+    }
+    const float w = width / (8.f * cw), h = height / (14.f * ch);   // size of a small field in cells
     float all = 0;
     for (int f = 0; f < FIELDS; f++) {
-        const float x0 = f % 4 * w, x1 = x0 + w, y0 = f / 4 * h, y1 = y0 + h;
-        float sum = 0;
-        for (int y = (int)y0; y < y1 - .01f; y++) for (int x = (int)x0 & ~7; x < x1; x += 8) {
-            const f8 i = steps8(x, 1), part = vmax(vmin(i + 1.f, F(x1)) - vmax(i, F(x0)), F(0)) * (min1(y + 1, y1) - max1(y, y0));    // of a cell in this field
-            const i8 g = _mm256_loadu_si256((i8 *)(letter + y * line + x));
-            const f8 full = _mm256_i32gather_ps(inked[0], g, 4), thin = _mm256_i32gather_ps(inked[1], g, 4);
-            f8 grey = F(0);
-            for (int k = 0; k < 3; k++) {
-                const long at = (3 * y + k) * line + x;
-                const float *up = shine + at, *dn = up + 3 * line;
-                f8 glow = (_mm256_loadu_ps(up) + _mm256_loadu_ps(up + 1) + _mm256_loadu_ps(dn) + _mm256_loadu_ps(dn + 1)) * .25f;
-                f8 lo = _mm256_loadu_ps(paper + at) * 1.9f + glow, a = tone(lo) * (1 / 32640.f), b = tone(lo + _mm256_loadu_ps(ink + at) * 1.9f + glow) * (1 / 32640.f);
-                const f8 cover = mad(full - thin, 2.f * a / (a + b + 1e-9f), thin);    // the edges of a letter: how much they give depends on the ground
-                a = real(a); b = real(b);
-                grey = mad(mad(b - a, cover, a), F(k == 0 ? .2126f : k == 1 ? .7152f : .0722f), grey);
+        if (f < SMALL) {
+            const float x0 = f % 8 * w, x1 = x0 + w, y0 = f / 8 * h, y1 = y0 + h;
+            f8 sum = F(0);
+            for (int y = (int)y0; y < y1 - .01f; y++) for (int x = (int)x0 & ~7; x < x1; x += 8) {
+                const f8 i = steps8(x, 1), part = vmax(vmin(i + 1.f, F(x1)) - vmax(i, F(x0)), F(0)) * (min1(y + 1, y1) - max1(y, y0));    // of a cell in this field
+                sum = mad(_mm256_loadu_ps(greys + y * line + x), part, sum);
             }
-            sum += sum8(grey * part);
+            v[f] = sum8(sum) / (w * h);
+        } else {                                                // a large one is four small ones
+            const float *a = v + (f - SMALL) / 4 * 16 + f % 4 * 2;
+            v[f] = (a[0] + a[1] + a[8] + a[9]) / 4;
         }
-        all += v[f] = sum / (w * h);
+        all += v[f];
     }
     return all;
 }
 
+float waited;                                                   // seconds since the last picture, by the clock of the computer; 0: test switches, as many as in the music
 #define RISES(f) (up[f] < 2 && v[f] - lo[f] >= RISE - SURE && (up[f] < 1 || v[f] > hi[f]))
-static void hold(double t) {
-    static float lo[FIELDS], hi[FIELDS], rose[FIELDS], fell[FIELDS];    // when a field last rose or fell by a tenth, and what it was between
+static void hold(float t) {
+    static float when[2 * (FLASHES + FIELDS)];                  // three flashes of the small fields, three of the large ones; then when a field last rose or fell by a tenth
+    static float lo[FIELDS], hi[FIELDS];                        // what a field was since then
     static signed char up[FIELDS];                              // 2: it rose. 1: perhaps; on the screen it may be a little less, and can still do it. -1: perhaps it fell
-    static double was, flash[FLASHES] = { -9, -9, -9 };
-    static float before;                                        // light of the last picture
-    float v[FIELDS], light;
-    if (t < was || t > was + 1) {                               // the music begins again: what was a moment ago still is
-        const double jump = t - was - .01;
-        for (int i = 0; i < FLASHES; i++) flash[i] += jump;
-        for (int f = 0; f < FIELDS; f++) rose[f] += (float)jump, fell[f] += (float)jump;
+    static float was, before;                                   // second and light of the last picture
+    float *const rose = when + 2 * FLASHES, *const fell = rose + FIELDS, v[FIELDS], light, since = t - was, real = waited;
+    int flash;                                                  // 1: this picture is one in the small fields. 2: in the large ones
+    if (!brake) brake = 1, since = -9;                          // the first picture of all: nothing was before
+    dim = engine_light * brake;
+    if (since == 0) return;                                     // paused
+    if (real == 0) real = since < 0 || since > 1 ? .015f : since;
+    if (since < 0 || since - real > .05f) {                     // a key, another song, the music begins again: what was a moment ago still is
+        for (int i = 0; i < 2 * (FLASHES + FIELDS); i++) when[i] += since - real;
+        since = real;
     }
     was = t;
-    int fallen = 0;                                             // fields that lost their light again since the last flash
-    for (int f = 0; f < FIELDS; f++) fallen += fell[f] > (float)flash[FLASHES - 1];
-    const int same = t - flash[FLASHES - 1] < .062 && fallen < FIELDS / 4, full = !same && t - flash[0] < 1.05;    // the last flash is still coming up; that was the last one for now
-    for (brake = brake ? min1(1, brake * 1.03f) : 1; ; brake *= .9f) {      // the light comes back in small steps, or that would be a flash itself
-        int most = 0;
+    const int fast = since < .0145f;                            // more than 69 pictures a second: more chances to go over the limit
+    float step = 1;
+    // The light comes back slowly, or that would be a flash itself: by a tenth in 1/18 s, on every screen.
+    for (brake = min1(1, brake * (1 + 1.8f * min1(since, .05f))); ; brake *= step) {
+        int over = flash = 0;
         dim = engine_light * brake;
         light = fields_(v);
-        for (float ago = .008f; ago < .06f; ago += .0165f) {    // what falls at the same time counts against it
-            int n = 0;
-            for (int f = 0; f < FIELDS; f++) {
-                n += RISES(f) || (float)t - rose[f] < ago;
-                n -= hi[f] - v[f] >= RISE + SURE && (!(up[f] & 1) || (float)t - fell[f] < ago);
+        for (int k = 0; k < 2; k++) {
+            const int from = k * SMALL, quarter = k ? 7 : 28, to = from + 4 * quarter;
+            const float *last = when + k * FLASHES;
+            int fallen = 0, most = 0;                           // fields that lost light since the last flash, or perhaps lost again what it gave them
+            for (int f = from; f < to; f++) fallen += fell[f] > last[FLASHES - 1] || (up[f] < 0 && rose[f] > last[FLASHES - 1] - .07f);
+            const int same = t - last[FLASHES - 1] < .065f && fallen < quarter;    // the last flash is still coming up; longer than `ago`, or it would count twice
+            for (float ago = .008f; ago < .07f; ago += .0185f) {    // what falls at the same time counts against it
+                int n = 0;
+                for (int f = from; f < to; f++) {
+                    n += RISES(f) || t - rose[f] < ago;
+                    n -= hi[f] - v[f] >= RISE + SURE && (!(up[f] & 1) || t - fell[f] < ago);
+                }
+                if (n > most) most = n;
             }
-            if (n > most) most = n;
+            if (same) continue;
+            if (most >= quarter) flash |= 1 << k;
+            if (t - last[0] < 1.06f && most >= quarter - quarter / 7 + fast) over = 1;    // three already: that was the last one for now
         }
-        if (most < FIELDS / 4 - full) break;
-        if (!full) {
-            for (int i = 0; !same && i < FLASHES; i++) flash[i] = i + 1 < FLASHES ? flash[i + 1] : t;
-            break;
+        if (over && !(brake < .3f && light <= before)) {        // a black picture is worse than a flash
+            if (step == 1) step = fast ? .774f : .9f;           // .774: five of the small steps at once
+            continue;
         }
-        if (brake < .3f && light <= before) break;              // a black picture is worse than a flash
+        if (step > .8f) break;
+        brake /= step; step = .95f;                             // back again, and down in small steps
     }
     before = light;
+    for (int k = 0; k < 2; k++) if (flash >> k & 1) {
+        float *last = when + k * FLASHES;
+        last[0] = last[1], last[1] = last[2], last[2] = t;
+        // The next pictures come so soon that they still see this flash: what is gone again does not make another one
+        if (fast) for (int f = k * SMALL; f < (k ? FIELDS : SMALL); f++) if (up[f] < 0) rose[f] = fell[f] = -9;
+    }
     for (int f = 0; f < FIELDS; f++) {
         if (RISES(f)) {
-            up[f] = 1; rose[f] = (float)t; hi[f] = v[f];
+            up[f] = 1; rose[f] = t; hi[f] = v[f];
             if (v[f] - lo[f] >= RISE + SURE) up[f] = 2, lo[f] = v[f];
         } else if (up[f] >= 0 && hi[f] - v[f] >= RISE - SURE) {
-            if (up[f] == 1) fell[f] = -9; else fell[f] = (float)t, lo[f] = v[f];
+            if (up[f] == 1) fell[f] = -9; else fell[f] = t, lo[f] = v[f];
             up[f] = -1;
         }
         lo[f] = min1(lo[f], v[f]); hi[f] = max1(hi[f], v[f]);

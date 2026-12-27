@@ -21,7 +21,7 @@ tunnel 4
 | `SCENE` | table below; or `auto`: what plays there without a plan |
 | `+BAR` | the scene begins with this bar of its own; whole number, no space. Not with `auto` |
 | `LENGTH` | `8`: bars of the song, 1 to 9999, also `6.5`. Song without a sure beat: a bar is 4 s |
-| | `12.5s`: seconds, 1 to 9999; ends on the nearest beat, if the song has a beat. The difference counts for the next line in seconds |
+| | `12.5s`: seconds, 1 to 9999; ends on the nearest beat, if the song has a beat. The difference counts for the line after it, if that is in seconds, too |
 | | `*` or none: up to the next change of the show without a plan, at least 1.9 bars away |
 | `COLOURS` | `rgb` or none: as painted; `brg` `grb` `bgr` `gbr`: table below. Not with `auto` |
 

@@ -6,7 +6,7 @@ prog=$1; song=$2; dir=$(mktemp -d); file=$dir/plan.txt; n=0; bad=0
 all=$($RUN "$prog" --acts ${song:+"$song"} | awk '{ sum += $2 } END { print sum }')     # bars of this music
 one() { # expected: 0 = a show, else the wrong line; name
     n=$((n + 1))
-    text=$(timeout 100 $RUN "$prog" --plan "$file" --acts ${song:+"$song"} 2>&1 | tr -d '\r')
+    text=$(timeout 100 $RUN "$prog" --plan "$file" --acts ${song:+"$song"} 2>/dev/null | tr -d '\r')
     case $text in
         "Plan, line"*) got=$(echo "$text" | sed -n '1s/^Plan, line \([0-9]*\) is wrong\.$/\1/p');;
         "Cannot read the plan.") got=none;;

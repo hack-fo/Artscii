@@ -1,10 +1,10 @@
 # artscii, real time: assembler + C
 
-`artscii.exe`: 60,416 bytes, limit 65,536 ([docs/64K.md](docs/64K.md)). Own track and seven scenes inside; plays FLAC, MP3, WAV. No text in the picture unless you ask for it.
+`artscii.exe`: 60,928 bytes, limit 65,536 ([docs/64K.md](docs/64K.md)). Own track and seven scenes inside; plays FLAC, MP3, WAV. No text in the picture unless you ask for it.
 
 ## Recordings
 
-`artscii.exe` running live with the whole song, 30 seconds each, 1080x1920, 60 pictures a second. Picture and sound were recorded in Wine 9 while the program ran, then lined up: the stand-in sound card was up to 0.19 s off.
+`artscii.exe` of 05:20 UTC, 27 December 2026, running live with the whole song, 30 seconds each, 1080x1920, 60 pictures a second. Picture and sound were recorded in Wine 9 while the program ran, then lined up: the stand-in sound card was up to 0.19 s off.
 
 | File | Song | Part |
 |---|---|---|
@@ -60,7 +60,7 @@ build.bat
 
 Result: `build\artscii.exe`, `build\artscii-plain.exe`.
 
-Virus scanners: Windows Defender found nothing (27 December 2026); others not tested. `artscii-plain.exe` is the same program, not packed.
+Virus scanners: Windows Defender found nothing in the version of 05:20 UTC, 27 December 2026; others not tested. `artscii-plain.exe` is the same program, not packed.
 
 ## For your song
 
@@ -181,12 +181,12 @@ Built-in track: `src/show.c`, 88 bars of 1.38 s, 2:01, then from the start again
 | Scene | light, distance and material for 3 x 5 points per letter. 1080x1920: 90 x 96 letters, 129,600 points |
 | Letter | the letter whose shape fits the 15 points best; 8 cells at once |
 | Glow | the light of every cell spreads over its neighbours |
-| Flashes | the light of 28 fields is known before the picture is shown; a fourth flash within a second is held back |
+| Flashes | a flash: within 1/15 s, a quarter of 28 fields, or of 112, more gain a tenth of full light (linear) than lose as much; the fourth in one second is held back |
 | Picture | pixels go to the graphics card as one finished image; no shaders |
 
 ## Size
 
-`artscii.exe`, 27 December 2026, GCC 13.3. Used: 60,397 bytes; files are multiples of 512. Other compilers: [docs/PRESS.md](docs/PRESS.md).
+`artscii.exe`, 27 December 2026, GCC 13.3. Used: 60,579 bytes; files are multiples of 512. Other compilers: [docs/PRESS.md](docs/PRESS.md).
 
 | Part, packed | Bytes |
 |---|---:|
@@ -194,7 +194,7 @@ Built-in track: `src/show.c`, 88 bars of 1.38 s, 2:01, then from the start again
 | makes the show for a song: `director.c` | 2,600 |
 | scenes | 11,300 |
 | 3D stage: `stage.c`, `vec.h` | 5,700 |
-| letters, glow, flashes: `engine.c`, `letters.asm` | 4,900 |
+| letters, glow, flashes: `engine.c`, `letters.asm` | 5,100 |
 | window, sound, threads, start: `platform_win.c`, `main.c`, `pool.c`, `rt.c` | 5,900 |
 | FLAC, MP3, WAV: `decode*` | 5,800 |
 | own track: `music.c`, `tone.h` | 3,600 |
@@ -222,7 +222,7 @@ Processor time for one picture on **one core** of a Xeon 2.3 GHz, Linux, own tra
 | **average** | **4.1** | **4.0** | **4.6** | **7.4** |
 | **worst** | **6.5** | **6.8** | **7.3** | **11.0** |
 
-Windows Server 2025 on GitHub's machine, 1080x1920, 27 December 2026: four threads average 2.5, worst 4.6; one thread 5.6 and 11.3.
+Windows Server 2025 on GitHub's machine, 1080x1920, version of 05:20 UTC, 27 December 2026: four threads average 2.5, worst 4.6; one thread 5.6 and 11.3.
 
 ## Tested
 
@@ -231,19 +231,28 @@ Windows Server 2025 on GitHub's machine, 1080x1920, 27 December 2026: four threa
 | Linux, X11 (Xvfb): start, keys, window and full screen, FLAC, plan, end; 300 s without a key | yes; memory 28 MB from 90 s to 300 s |
 | `artscii.exe` with Wine 9: start, keys, window size, end, FLAC, MP3, WAV | yes; memory 243 MB after 75 s, 253 MB after 145 s |
 | End with Wine 9 on a busy machine, 90 times | 3 times code 139: Wine stops a thread that is just ending and fails itself. The version before: 1 of 47 |
-| Same picture Linux/Windows (Wine, packed), own track and 4 songs, 110 moments; assembler/C, own track, 6 moments | yes; in 4 of the 9 pictures of the tunnel 1 to 3 points by 1 of 255 |
+| Same picture Linux/Windows (Wine, packed), own track and 4 songs, 110 moments; assembler/C, own track, 30 moments | yes; in 8 (7 of 11 of the tunnel, 1 of 12 of the knot) 1 to 17 points by 1 of 255 |
 | Same music Linux/Windows | yes, every sample |
 | `build.bat` with GCC 16.2 for Windows, in Wine; also with `SONG`, `PLAN`, `TITLE`, `SIGN`, `EXTRAS` | yes |
-| Flashes in any second, linear light, counted from the pixels in 28 and in 112 fields, in two ways: own track and 3 songs in full, 540x960, 960x540, 1080x1920, 1920x1080; 20 songs, 45 s each, 540x960 | at most 3 |
+| Flashes in any second, linear light of every pixel, in 28 and in 112 fields, counted in [three ways](docs/DIRECTOR.md#flashes), 60 pictures a second: own track and 3 whole songs, 540x960, 960x540, 1080x1920, 1920x1080 | at most 3 |
+| .. 136 songs, up to 60 s each, 540x960 | at most 3 |
+| .. at 144 pictures a second: own track and 3 whole songs, 540x960 and 960x540; own track, 1920x1080; 136 songs, up to 12 s round the second with the most flashes, 540x960; 17 stretches of 30 to 40 s with plans | at most 3 |
+| .. at 24, 25, 30, 48, 50, 72, 75, 85, 90, 100, 120, 160, 165, 200, 240, 360, own track, 540x960 | at most 3 |
+| .. at uneven moments (pictures missing, up to 4 ms early or late, 4 to 25 ms apart, up to 2 s late), 60 stretches of 30 to 40 s, own track, 3 songs, 2 hard plans | at most 3 in 56; 4 in one of the three ways in 4 |
+| .. key Right pressed 25 to 98 times in 14 to 30 s, plans with acts of one bar: 10 runs in a window (X11); 96 computed ones, jumps forward and back, 60 pictures a second | at most 3 |
+| .. .. computed at 144 pictures a second, 72 runs | at most 3 in 69; 4 in one or two of the three ways in 3 |
+| .. with 76 random plans, acts of 1 s to 4 bars in changing colours, own track and 32 songs, 40 s each, 540x960, 960x540, 1080x608 | at most 3 |
+| .. with 8 hard plans (acts of one second, of one bar in changing colours, one short piece over and over), 48 stretches of 45 to 60 s, own track and 3 songs, 540x960; own track and 1 song, 960x540 | at most 3 |
+| .. single pictures darker than .6 of the ones before and after, 60 pictures a second: own track and 3 whole songs | 1, own track, 77.25 s: the first of a scene that begins in the dark |
+| .. .. 136 songs; with the plans | 13 in 13 songs; 97 in 37 of 124 stretches. All but one of them within .07 s of a cut |
 | 18 songs dropped on the window one after the other, some while another was loading, with Wine | yes; memory 283 to 345 MB, the same in every round |
 | Song dropped at 1080x1920, four cores of a 2.3 GHz Xeon, 6 songs of 2 to 5 min | plays after .1 s, its show after .2 to .45 s; pictures meanwhile 5 to 8 ms, worst 18 |
 | 80 broken and strange files, checks for addresses and overflow; 27,000 more for the decoders | no harm |
-| Windows Server 2025, every push, [`build-asm-c.yml`](.github/workflows/build-asm-c.yml): `build.bat`, pictures and music like Linux, plan file, a program for one song, a wrong plan, window, full screen, own song, end; Windows Defender | yes, 27 December 2026, GCC 15.2: 60,416 bytes; nothing found |
+| Windows Server 2025, every push, [`build-asm-c.yml`](.github/workflows/build-asm-c.yml): `build.bat`, pictures and music like Linux, plan file, a program for one song, a wrong plan, window, full screen, own song, end; Windows Defender | version of 05:20 UTC, 27 December 2026 (GCC 15.2, 60,416 bytes): yes; nothing found. This one: not yet |
 | 64 plan files, right, wrong, empty, 30 MB, binary, Windows line ends (`test/plan.sh`): Linux with checks for addresses and overflow; Wine | every wrong line named, no harm |
 | `data/show.txt` with the own track, 12 moments | every pixel as without it |
 | Shows of 136 songs written with `--acts` and read with `--plan` | the same acts; 4 songs: the last one .01 or .02 bars longer or shorter |
 | Acts of 5 s and of 1 s from beginning to end, 3 songs of 3 to 5 min | every cut within .2 s of its place |
-| Flashes with 8 hard plans (acts of one second, of one bar in changing colours, one short piece over and over), own track and 3 songs, 40 to 60 s each, 540x960; own track and 1 song, 960x540 | at most 3; acts of one bar in changing colours: 4 at one place in 28 fields, at one in 112 fields |
 | MP3 with a picture or other data before or after the music, up to 5 times as large: 4 songs, 9 kinds each | the same show as without |
 | Real graphics card, real sound card | **no** |
 

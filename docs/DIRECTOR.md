@@ -90,10 +90,12 @@ red, green and blue (`kinds`, `moods` in `director.c`; `engine_orders` in `engin
 
 | | |
 |---|---|
-| Rule | at most three flashes in any second, whatever the song does |
-| A flash | within 1/15 s a quarter of 28 fields more gain a tenth of full light than lose as much, in linear light (after WCAG 2.3.1, ITU-R BT.1702). What only moves is not counted |
-| How | `hold()` in `engine.c` knows the light of 28 fields before the picture is shown, within .01 of the pixels on the screen. After the third flash the light is held just below the next one until the first is 1.05 s old: down to .3 of itself, further only if the picture would still be brighter than the one before |
-| Back | at most 3 % more light a picture |
+| Rule | at most three flashes in any second |
+| A flash | within 1/15 s, a quarter of 28 fields, or of 112, more gain a tenth of full light than lose as much, in linear light (after WCAG 2.3.1, ITU-R BT.1702). What only moves is not counted |
+| How | `hold()` in `engine.c` knows the light of the fields before the picture is shown, within .008 of the pixels on the screen in a large field, .012 in a small one (one time in 10,000 more). After the third flash the light is held just below the next one until the first is 1.06 s old. It goes below .3 of itself only while the picture would still be brighter than the one before |
+| Light comes back | at most 3 % in 1/60 s, at any picture rate |
+| Key, other song | the last second is one of the clock of the computer, not of the music |
+| Counted in three ways | 1: after a flash, counting goes on 1/15 s later. 2: the next flash counts only after a quarter of the fields has lost a tenth. 3: as 1; a rise without a break counts once |
 
 ## Checked
 
@@ -110,9 +112,11 @@ red, green and blue (`kinds`, `moods` in `director.c`; `engine_orders` in `engin
 | different songs, different scenes or colours | 131 shows for 134 songs |
 | first scene | whirlpool 64, tower 63, mirrors 7 |
 | sound card at 44.1, 48 and 96 kHz: same plan | 13 of 13, every act and stroke |
-| flashes in any second, counted from the finished pixels in linear light, in 28 and in 112 fields | at most 3. The built-in show and 3 songs in full, 540x960, 960x540, 1080x1920, 1920x1080; 20 songs, 45 s each, 540x960 |
-| single pictures darker than .6 of the ones before and after | none in the same runs |
-| Linux and Windows (Wine) | 13 songs: the same beats, bars, parts to the last digit; 22 moments of 4 songs: the same picture, in the tunnel up to 3 points by 1 of 255 |
+| flashes in any second, linear light of every pixel, in 28 and in 112 fields, counted in three ways, 60 pictures a second: own track and 3 whole songs, 540x960, 960x540, 1080x1920, 1920x1080; the 136 songs of [LISTEN.md](LISTEN.md#how-good), up to 60 s each, 540x960 | at most 3 |
+| the same at 144 pictures a second, own track and 3 whole songs, 540x960 and 960x540; own track, 1920x1080; the 136 songs, up to 12 s round the second with the most flashes, 540x960 | at most 3 |
+| mean light of the own track at 144 pictures a second | 1.3 to 1.6 % less than at 60: the limit acts more often |
+| single pictures darker than .6 of the ones before and after, 60 pictures a second: own track and 3 whole songs; the 136 songs | 1, own track, 77.25 s: the first of a scene that begins in the dark; 13 in 13 songs, all within .07 s of a cut |
+| Linux and Windows (Wine) | 13 songs: the same beats, bars, parts to the last digit; 110 moments of the own track and 4 songs: the same picture, in the tunnel and the knot up to 17 points by 1 of 255 |
 | 80 broken and strange files (cut, damaged, silent, 1 s, constant level, not a number), whole program with address and overflow checks | no errors |
 
 | Time, one core of a 2.3 GHz Xeon, busy machine | |

@@ -9,7 +9,7 @@
 static double T;
 double now(void) { return T; }
 // not needed here
-float step_ms[3]; const Scene *const scene_list[] = { 0 }; const int scene_count = 0;
+float step_ms[3], waited; const Scene *const scene_list[] = { 0 }; const int scene_count = 0;
 void *mem(size_t n) { return calloc(1, n); } void mem_part(int p) { (void)p; } void say(const char *s) { (void)s; } int cores(void) { return 1; }
 int file_save(const char *p, const void *d, size_t n) { (void)p; (void)d; (void)n; return 0; } int song_load(const char *p) { (void)p; return 0; }
 void pool_init(int n) { (void)n; } void fast_floats(void) {} void music_init(int r) { (void)r; } float music_length(void) { return 100; }

@@ -25,18 +25,18 @@
 
 | Bytes, 27 December 2026 | GCC 13.3 | GCC 14.2 | GCC 16.2 |
 |---|---:|---:|---:|
-| `artscii-plain.exe` | 165,888 | 166,400 | 164,352 |
-| `artscii.exe` | 60,416 | 60,928 | 60,416 |
-| used of it | 60,397 | 60,454 | 60,257 |
+| `artscii-plain.exe` | 166,400 | 166,912 | 164,864 |
+| `artscii.exe` | 60,928 | 60,928 | 60,928 |
+| used of it | 60,579 | 60,645 | 60,435 |
 | `NOASM=1` | 63,488 | | |
 | `EXTRAS=1` | 155,648 | | |
 
-Files are multiples of 512. Limit: 65,536. `PRESS="-t 120"`: 17 bytes less.
+Files are multiples of 512. Limit: 65,536. `PRESS="-t 120"`: 6 to 19 bytes less, by the load of the machine.
 
 | Part of `artscii.exe`, GCC 13.3 | Bytes | Packed |
 |---|---:|---:|
-| code | 137,192 | 48,622 |
-| data and the names of 69 Windows functions | 27,872 | 9,630 |
+| code | 137,640 | 48,813 |
+| data and the names of 69 Windows functions | 27,872 | 9,622 |
 | unpacker, with 23 bytes of tables | | 995 |
 | icon | | 488 |
 | header, with 162 bytes of tables of the unpacker | | 512 |
@@ -73,7 +73,7 @@ Files are multiples of 512. Limit: 65,536. `PRESS="-t 120"`: 17 bytes less.
 
 ## Switches of GCC
 
-In `build.sh` and `build.bat`; with GCC 13.3 no picture changes. Bytes more in the packed program without this one switch:
+In `build.sh` and `build.bat`; with GCC 13.3 no picture changes. Bytes more in the packed program of 05:20 UTC, 27 December 2026, without this one switch:
 
 | Switch | GCC 13.3 | GCC 16.2 |
 |---|---:|---:|
@@ -102,10 +102,10 @@ Other switches for `scene_mirrors.c`, `scene_whirl.c`, `scene_trip.c` and `decod
 |---|---|
 | Unpacker on Linux: GCC 13.3, 14.2, 16.2, `EXTRAS=1`, `NOASM=1`, `press -r` | 0 wrong bytes |
 | Wine 9: window, full screen, pause, other scene, song, plan, end | yes |
-| Wine 9, packed program against the Linux program: 110 pictures, `EXTRAS=1` 5 pictures, `--wav` | the same; in 4 pictures of the tunnel 1 to 3 points by 1 of 255 |
+| Wine 9, packed program against the Linux program: 110 pictures, `EXTRAS=1` 5 pictures, `--wav` | the same; in 8 pictures (7 tunnel, 1 knot) 1 to 17 points by 1 of 255 |
 | `press` built with GCC for Windows, in Wine | the same size as on Linux |
-| Linux, with these switches of GCC and without: 1,806 moments of 128 songs and the own track, `EXTRAS=1` 124 moments, `--wav` | the same |
-| Windows Server 2025, GCC 15.2: pictures, own track, song, plan, windows, end; the same pictures packed and not packed | yes |
+| Linux, with these switches of GCC and without: 1,974 moments of 140 songs and the own track, `EXTRAS=1` 124 moments, `--wav` | the same |
+| Windows Server 2025, GCC 15.2, version of 05:20 UTC, 27 December 2026: pictures, own track, song, plan, windows, end; the same pictures packed and not packed | yes |
 
 ## Not possible
 

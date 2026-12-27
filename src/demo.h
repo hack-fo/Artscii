@@ -48,6 +48,7 @@ extern float step_ms[3];                                                    // e
 extern int engine_turned;                                                   // other colours for the scene, 0..4
 extern const char engine_orders[];                                          // their names, four letters each with the space
 extern float engine_light;                                                  // 0 dark .. 1 as always
+extern float waited;                                                        // seconds since the last picture, by the clock of the computer
 
 // show.c: what plays when. The acts follow each other; after the last one the first comes again.
 typedef struct { const Scene *scene; float from, bars; int turned; } Act;  // from: the bar of the scene where the act begins
