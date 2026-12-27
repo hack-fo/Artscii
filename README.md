@@ -8,6 +8,18 @@
 
 ![1080x1920](docs/upright.jpg)
 
+## Recordings
+
+`artscii-song.exe` running live with the whole song, 30 seconds each, 1080x1920, 60 pictures a second. Picture and sound were recorded in Wine 9 while the program ran; the letters are those of its font, on Windows it is Consolas.
+
+| File | Song | Part |
+|---|---|---|
+| [`and_you_thought`](demo/asm_and_you_thought.mp4) | Bare Up - And You Thought | 3:04.5 to 3:34.5 |
+| [`fuck_my_computer`](demo/asm_fuck_my_computer.mp4) | Ninajirachi - Fuck My Computer (Frost Children Remix) | 2:04.1 to 2:34.1 |
+| [`if_you_come_down`](demo/asm_if_you_come_down.mp4) | Ilya Gadaev, It Alone, safetypleace - If you come down | 2:16 to 2:46 |
+
+The music belongs to its artists; the MIT licence is for the code.
+
 ## Needs
 
 | | |
@@ -31,7 +43,7 @@ Then in a new Command Prompt (NASM does not add itself to the path):
 
 ```bat
 set "PATH=%PATH%;%ProgramFiles%\NASM;%LocalAppData%\bin\NASM"
-git clone -b realtime-asm https://github.com/hack-fo/artscii.git
+git clone --depth 1 -b realtime-asm https://github.com/hack-fo/artscii.git
 cd artscii
 ```
 
@@ -39,7 +51,7 @@ Ubuntu, Debian:
 
 ```bash
 sudo apt install git nasm
-git clone -b realtime-asm https://github.com/hack-fo/artscii.git
+git clone --depth 1 -b realtime-asm https://github.com/hack-fo/artscii.git
 cd artscii
 ```
 
