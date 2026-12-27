@@ -4,7 +4,7 @@
 
 ## Recordings
 
-`artscii.exe` running live with the whole song, 30 seconds each, 1080x1920, 60 pictures a second. Picture and sound were recorded in Wine 9 while the program ran, then lined up: the stand-in sound card was up to 0.16 s late.
+`artscii.exe` running live with the whole song, 30 seconds each, 1080x1920. The program drew 60 pictures a second, Wine passed about 12 of them on to the recorder. Picture and sound were recorded in Wine 9 while the program ran, then lined up: the stand-in sound card was up to 0.16 s late.
 
 | File | Song | Part |
 |---|---|---|
