@@ -8,6 +8,16 @@ Python code that draws 57 short music videos out of characters: 1080x1920, in ti
 - The songs are not included: [Songs](#songs).
 - The films flash: [Flashing light](#flashing-light).
 
+## Live, in real time
+
+Windows programs of at most 64 KB that draw a show like `bareup_trip` while your own song plays (FLAC, MP3, WAV). Three separate versions, each in its own branch. No installation, no library, all code in the branch; you build it yourself.
+
+| Branch | Written in | Size of the program |
+|---|---|---:|
+| [`realtime-asm-c`](https://github.com/hack-fo/artscii/tree/realtime-asm-c) | C and assembler | 65,536 bytes |
+| [`realtime-csharp`](https://github.com/hack-fo/artscii/tree/realtime-csharp) | C#, no .NET inside | 62,976 bytes |
+| [`realtime-asm`](https://github.com/hack-fo/artscii/tree/realtime-asm) | assembler only | 5,632 bytes with its own track, 12,288 bytes for your song. [Recordings](https://github.com/hack-fo/artscii/tree/realtime-asm#recordings) |
+
 ## The films
 
 Scenes, settings and older versions: README of each design. "Flight engine: needed" means a C++ compiler and one run of `python setup_engine.py`, see [Install](#install).
