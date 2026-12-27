@@ -55,7 +55,7 @@ static unsafe partial class Demo
         if (at + bytes > ROOM || VirtualAlloc(p, bytes, 0x1000, 4) == null) { say(Text("Not enough memory."u8)); ExitProcess(1); }
         return p;
     }
-    static void mem_part(int p)
+    [MethodImpl(INLINE)] static void mem_part(int p)
     {
         sets_up = p != 0 ? GetCurrentThreadId() : 0;
         if (p != 0 && used1 != 0) { VirtualFree(part1, (nint)used1, 0x4000); used1 = 0; }
@@ -149,26 +149,35 @@ static unsafe partial class Demo
         return all;
     }
 
+#if SONG
+    [DllImport(K), Direct] static extern uint GetModuleFileNameW(nint module, char* path, uint room);
+    static byte* beside(byte* name)                                         // the path of a file in the folder of this program
+    {
+        Path room; char* wide = (char*)&room;
+        byte* path = (byte*)mem(5 * PATH), end = path;
+        GetModuleFileNameW(0, wide, PATH);
+        WideCharToMultiByte(65001, 0, wide, -1, path, 3 * PATH, null, null);
+        for (byte* p = path; *p != 0; p++) if (*p == '\\') end = p + 1;
+        put(end, name);
+        return path;
+    }
+#endif
+
     // ---- a song while the show goes on ---------------------------------------------------------------------------
-    // The old music plays until the new one is ready.
+    // The show goes on with the music it has until the first minute of the new song is ready.
     static int loading;
     [UnmanagedCallersOnly]
     static uint song_thread(void* path)
     {
         fast_floats();
-        card_ask();
-        int r = song_load((byte*)path);
-        if (r != 0)
-        {
-            song_rate = r; paused = 0; clock_set(0, 0);
-            Interlocked.Add(ref sound_order, 1);
-            if (song_before != null) { Sleep(500); give(song_before->pcm); give(song_before); }       // the sound thread may just be reading it
-        }
+        SetThreadPriority(GetCurrentThread(), -1);                          // the picture goes first
+        bool ok = song_load((byte*)path);
+        if (ok) { Sleep(500); give(song_before); }                          // the sound thread may just have been reading it
         Volatile.Write(ref loading, 0);                                     // before the message: the show does not wait for somebody to read it
-        if (r == 0) MessageBoxA(window, no_song, Text("artscii"u8), 0x40);
+        if (!ok) MessageBoxA(window, no_song, Text("artscii"u8), 0x40);
         return 0;
     }
-    [MethodImpl(INLINE)] static void load_soon(byte* path) { if (Interlocked.Exchange(ref loading, 1) == 0) sys_thread(&song_thread, path); }
+    [MethodImpl(ONCE)] static void load_soon(byte* path) { if (Interlocked.Exchange(ref loading, 1) == 0) sys_thread(&song_thread, path); }
 
     // ---- COM: an object is a pointer to a table of functions, a method is its number in that table ----------------
     static void** table(void* o) => *(void***)o;
@@ -226,13 +235,15 @@ static unsafe partial class Demo
         return c;
     }
 
-    [MethodImpl(INLINE)] static void card_ask()                                                  // at which rate does it run? With objects of its own: the sound may be playing
+    static int card_rate()                                                  // at which rate does it run? With objects of its own: the sound may be playing. 0 = not known
     {
+        int rate = 0;
         CoInitializeEx(null, 0);
         void* all = cards(), d = usual_card(all), c = client(d);
         WaveFormat* mix = null;
-        if (c != null && call(c, 8, &mix) >= 0) { card_rate = mix->rate; CoTaskMemFree(mix); }                      // GetMixFormat
+        if (c != null && call(c, 8, &mix) >= 0) { rate = mix->rate; CoTaskMemFree(mix); }                      // GetMixFormat
         drop(ref c); drop(ref d); drop(ref all);
+        return rate;
     }
 
     static void sound_close() { drop(ref writer); drop(ref heard); drop(ref volume); drop(ref card); CoTaskMemFree(card_id); card_id = null; }
@@ -476,7 +487,7 @@ static unsafe partial class Demo
         Pad room; int* r = (int*)&room;
         fast_floats();
         show_init();
-        while (Volatile.Read(ref loading) != 0 && Volatile.Read(ref quit) == 0) Sleep(10);         // started with a song: begin with it
+        while (Volatile.Read(ref loading) != 0 && Song.own == null && Volatile.Read(ref quit) == 0) Sleep(5);        // started with a song: begin with it
         sys_thread(&sound, null);
         while (Volatile.Read(ref silent) == 0)
         {

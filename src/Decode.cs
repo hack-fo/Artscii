@@ -1,4 +1,4 @@
-// Decode.cs - music files into samples: which kind of file it is, WAV, and the change to another sampling rate.
+// Decode.cs - music files into samples: which kind of file it is, WAV, and the change to the rate of the sound card.
 // FLAC is in Flac.cs, MP3 in Mp3.cs. All of it is our own, nothing comes from the system.
 //
 // decode(): the whole file is in memory, followed by PAD readable bytes (the bit readers look a little ahead).
@@ -40,6 +40,21 @@ static unsafe partial class Decode
     }
     static uint get(Bits* b, int n) { ulong w = peek(b); b->pos += n; return (uint)(w >> 1 >> (63 - n)); }      // 0..32 bits
 
+    // ---- the beginning first ---------------------------------------------------------------------------------------
+    // If this is set, decode() calls it when about the first minute is there. The rest follows, much faster than it is listened to.
+    public static delegate*<float*, long, int, void> begun;
+    struct Rest { public delegate*<void*, int, void> fn; public void* ctx; public int first; }
+    static void rest(void* ctx, int i) { Rest* r = (Rest*)ctx; r->fn(r->ctx, r->first + i); }
+
+    static void in_order(int n, delegate*<void*, int, void> fn, void* ctx, float* pcm, long frames, int rate)      // all pieces on all cores
+    {
+        Rest r;
+        r.fn = fn; r.ctx = ctx; r.first = (int)least((long)n * 60 * rate / (frames + 1) + 1, n);
+        spare_for(r.first, fn, ctx);
+        if (begun != null) begun(pcm, frames, rate);
+        spare_for(n - r.first, &rest, &r);
+    }
+
     // ---- WAV -------------------------------------------------------------------------------------------------------
     struct Wav { public byte* data; public float* pcm; public long frames; public int size, block, kind; }
 
@@ -51,6 +66,7 @@ static unsafe partial class Decode
             {
                 byte* p = w->data + k * w->block + (side != 0 && w->block > w->size ? w->size : 0);
                 uint v = little(p, w->size) << (32 - 8 * w->size);
+                if (w->size == 8) { float f = (float)*(double*)p; v = *(uint*)&f; }
                 if (w->kind == 3 && v << 1 >= 0x90000000) v = 0;            // a float that is no number, or far too large for a sound
                 w->pcm[2 * k + side] = w->kind == 3 ? *(float*)&v : (int)(w->size == 1 ? v ^ 0x80000000 : v) * (1 / 2147483648f);
             }
@@ -74,11 +90,11 @@ static unsafe partial class Decode
                 w.size = (int)(little(p + 14, 2) + 7) / 8;
             }
             if (name != 0x61746164) continue;                               // "data"
-            if (!usual(*rate) || w.size < 1 || w.size > 4 || w.block < w.size || (w.kind != 1 && !(w.kind == 3 && w.size == 4))) return false;
+            if (!usual(*rate) || w.size < 1 || w.block < w.size || !(w.kind == 1 ? w.size <= 4 : w.kind == 3 && w.size is 4 or 8)) return false;
             w.data = p;
             w.frames = least(size / w.block, LONGEST);
             if (w.frames == 0 || (w.pcm = (float*)take((nint)w.frames * 8)) == null) return false;
-            par_for(pieces(w.frames, STRETCH), &wav_piece, &w);
+            in_order(pieces(w.frames, STRETCH), &wav_piece, &w, w.pcm, w.frames, *rate);
             *stereo = w.pcm;
             *frames = w.frames;
             return true;
@@ -106,34 +122,6 @@ static unsafe partial class Decode
     // Between two samples a sound is the sum of all samples around, each one weighted with sin(x)/x of its distance. A window
     // (Blackman's and Harris') lets the weights fade out after 40 of them on both sides: flat up to 20 kHz, mirror tones 90 dB
     // down. 44100 to 48000 is 147 to 160: only 160 different distances ever happen, so their weights are worked out once.
-    const int AROUND = 80, STEPS = 1024;
-    struct Rate { public float* data, pcm, weight; public long frames, count; public int from, to, steps, taps; }
-
-    static void rate_piece(void* ctx, int i)
-    {
-        Rate* r = (Rate*)ctx;
-        Hall room; float* edge = (float*)&room;
-        for (long k = (long)i * STRETCH, end = least(k + STRETCH, r->count); k < end; k++)
-        {
-            long at = k * r->from, first = at / r->to - r->taps / 2 + 1;
-            float* w = r->weight + at % r->to * r->steps / r->to * (2 * r->taps), p = r->data + 2 * first;
-            if (first < 0 || first + r->taps > r->frames)                   // before the beginning and after the end is silence
-            {
-                for (int j = 0; j < 2 * r->taps; j++) edge[j] = first + j / 2 >= 0 && first + j / 2 < r->frames ? p[j] : 0;
-                p = edge;
-            }
-            f8 sum = f8.Zero, more = sum;                                   // two sums: the processor works on one while the other is not ready yet
-            for (int j = 0; j < 2 * r->taps; j += 16)
-            {
-                sum = mad(load(p + j), load(w + j), sum);
-                more = mad(load(p + j + 8), load(w + j + 8), more);
-            }
-            sum += more;
-            Vector128<float> two = sum.GetLower() + sum.GetUpper();
-            Sse.StoreLow(r->pcm + 2 * k, two + Sse.MoveHighToLow(two, two));
-        }
-    }
-
     // sine and cosine to twelve digits
     static double sin(double x)
     {
@@ -143,26 +131,44 @@ static unsafe partial class Decode
     }
     static double cos(double x) => sin(x + 1.5707963267948966);
 
-    // The same music at another rate, again in memory from take(). *frames changes, too. null = no memory.
-    public static float* resample(float* stereo, long* frames, int from, int to)
+    const int AROUND = 80, STEPS = 1024, MOST_TAPS = 2048;
+    public struct Rate { public int from, to, steps, taps; }                // the weights stand 64 bytes further on
+
+    public static Rate* rate_new(int from, int to)                          // give() it back; null = no memory
     {
         int a = from, b = to;
-        while (b != 0) { int rest = a % b; a = b; b = rest; }               // the largest number that divides both
-        Rate r = default;
-        r.data = stereo; r.frames = *frames; r.from = from / a; r.to = to / a;
-        r.steps = (int)least(r.to, STEPS);
-        r.taps = from > to ? (int)((long)AROUND * from / to + 7) & ~7 : AROUND;     // to a lower rate: what is too high for it has to go
-        r.count = *frames * r.to / r.from;
-        if (r.taps > 2048 || r.count > LONGEST || (r.pcm = (float*)take((nint)r.count * 8)) == null || (r.weight = (float*)take((nint)r.steps * r.taps * 8)) == null) return null;
+        while (b != 0) { int left = a % b; a = b; b = left; }               // the largest number that divides both
+        int steps = (int)least(to / a, STEPS), taps = from > to ? (int)((long)AROUND * from / to + 7) & ~7 : AROUND;      // to a lower rate: what is too high for it has to go
+        Rate* r = taps > MOST_TAPS ? null : (Rate*)take(64 + (nint)steps * taps * 8);
+        if (r == null) return null;
+        r->from = from / a; r->to = to / a; r->steps = steps; r->taps = taps;
+        float* w = (float*)r + 16;
         float cut = from > to ? (float)to / from : 1;
-        for (int i = 0; i < r.steps; i++) for (int j = 0; j < r.taps; j++)
+        for (int i = 0; i < steps; i++) for (int j = 0; j < taps; j++, w += 2)
         {
-            double x = 3.14159265358979 * ((double)i / r.steps + r.taps / 2 - 1 - j), c = cos(x / (r.taps / 2)), w = x == 0 ? cut : sin(cut * x) / x;
-            r.weight[(i * r.taps + j) * 2] = r.weight[(i * r.taps + j) * 2 + 1] = (float)(w * (.21747 + c * (.45325 + c * (.28256 + c * .04672))));
+            double x = 3.14159265358979 * ((double)i / steps + taps / 2 - 1 - j), c = cos(x / (taps / 2)), v = x == 0 ? cut : sin(cut * x) / x;
+            w[0] = w[1] = (float)(v * (.21747 + c * (.45325 + c * (.28256 + c * .04672))));
         }
-        par_for(pieces(r.count, STRETCH), &rate_piece, &r);
-        give(r.weight);
-        *frames = r.count;
-        return r.pcm;
+        return r;
+    }
+
+    // The same music at another rate, while it plays: n frames from `first` on. After the last frame of the song its first one follows.
+    public static void rate_play(Rate* r, float* pcm, long frames, long first, float* to, long n)
+    {
+        Hall room; float* edge = (float*)&room;
+        for (; n-- > 0; first++, to += 2)
+        {
+            long at = first * r->from, from = at / r->to % frames - r->taps / 2 + 1;
+            float* w = (float*)r + 16 + at % r->to * r->steps / r->to * (2 * r->taps), p = pcm + 2 * from;
+            if (from < 0 || from + r->taps > frames)                        // round the end
+            {
+                for (int j = 0; j < 2 * r->taps; j++) edge[j] = pcm[(from + j / 2 + frames) % frames * 2 + (j & 1)];
+                p = edge;
+            }
+            f8 sum = f8.Zero;
+            for (int j = 0; j < 2 * r->taps; j += 8) sum = mad(load(p + j), load(w + j), sum);
+            Vector128<float> two = sum.GetLower() + sum.GetUpper();
+            Sse.StoreLow(to, two + Sse.MoveHighToLow(two, two));
+        }
     }
 }

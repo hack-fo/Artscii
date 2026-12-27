@@ -88,6 +88,7 @@ static unsafe class SceneCube
         music_at(q->t, &x); music_at(other, &y);
         float speed = (x.bar - y.bar) / (float)(q->t - other), length = music_length();
         if (speed < .1f || speed > 2) speed = .725f;
+        speed *= act_pace;
         double start = q->t - b / speed, off = start - d->start;
         if (d->speed == 0 || off > .05 || off < -.05 || length != d->length)
         {

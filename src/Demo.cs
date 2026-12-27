@@ -8,6 +8,7 @@
 //   Scene*.cs    what there is to see                       Stage.cs  solid things, light, shadow, room, camera
 //   Text.cs      words in the picture, if asked for         Pool.cs   all cores at once
 //   Music.cs     what there is to hear: the own track       Song.cs   ... or your song: beat, bars, drop
+//   Listen.cs    what is in your song                       Director.cs  the show for it
 //   Decode.cs, Flac.cs, Mp3.cs   music files into samples   Tone.cs   the arithmetic of the music
 //   Windows.cs / Linux.cs   window, sound, files, threads
 // A call into the system normally tells the garbage collector first. The small build has none, so its calls go out [Direct].
@@ -34,7 +35,7 @@ unsafe struct Field
 
 unsafe struct Scene
 {
-    public byte* name;                                              // text ends with a 0, as in C: Text("..."u8)
+    public byte* name;                                              // ends before a space: word()
     public float bars;                                              // how long it plays
     public delegate*<Beat*, int, int, float, void> frame;           // once per picture: cols, rows, aspect
     public delegate*<Beat*, Field*, int, int, void> rows;           // sample rows y0..y1-1, called from many threads

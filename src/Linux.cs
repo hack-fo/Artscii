@@ -1,5 +1,6 @@
 #if !WINDOWS
 // Linux.cs - threads, memory, files, a plain X11 window, sound through ALSA. Enough to test on; Windows.cs is the real one.
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading;
 
@@ -24,6 +25,7 @@ static unsafe partial class Demo
     [DllImport(C), Direct] static extern int pthread_create(nint* id, void* attributes, delegate* unmanaged<void*, uint> fn, void* arg);
     [DllImport(C), Direct] static extern int sched_getaffinity(int pid, nint size, void* set);
     [DllImport(C), Direct] static extern int usleep(uint us);
+    [DllImport(C), Direct] static extern int setpriority(int kind, int who, int priority);
     [DllImport(C), Direct] static extern int shmget(int key, nint size, int flags);
     [DllImport(C), Direct] static extern void* shmat(int id, void* at, int flags);
     [DllImport(C), Direct] static extern int shmdt(void* at);
@@ -47,7 +49,7 @@ static unsafe partial class Demo
         if (part == 0) used0 += bytes; else used1 += bytes;
         return p;
     }
-    static void mem_part(int p)
+    [MethodImpl(INLINE)] static void mem_part(int p)
     {
         part = p;
         if (p == 1 && used1 > 0) { madvise(part1, used1, 4); used1 = 0; }   // "don't need": reads as zeros again
@@ -108,6 +110,30 @@ static unsafe partial class Demo
         close(f);
         *bytes = size;
         return all;
+    }
+
+#if SONG
+    [DllImport(C), Direct] static extern nint readlink(byte* path, byte* to, nint room);
+    static byte* beside(byte* name)                                         // the path of a file in the folder of this program
+    {
+        byte* path = (byte*)mem(8192), p = path + readlink(Text("/proc/self/exe"u8), path, 4096);
+        while (p > path && p[-1] != '/') p--;
+        put(p, name);
+        return path;
+    }
+#endif
+
+    // ---- a song --------------------------------------------------------------------------------------------------
+    static int card_rate() => 48000;                                        // what nearly every sound card under Linux runs at
+    static int loading;
+    [UnmanagedCallersOnly]
+    static uint song_thread(void* path)
+    {
+        fast_floats();
+        setpriority(0, 0, 5);                                               // this thread alone: the picture goes first
+        if (!song_load((byte*)path)) say(no_song);
+        Volatile.Write(ref loading, 0);
+        return 0;
     }
 
     // ---- sound ---------------------------------------------------------------------------------------------------
@@ -260,7 +286,12 @@ static unsafe partial class Demo
         XMapRaised(x_display, x_window);
         x_full(full);
         show_init();
-        if (own_song != null) { int r = song_load(own_song); if (r != 0) song_rate = r; else say(no_song); }
+        if (own_song != null)
+        {
+            loading = 1;
+            sys_thread(&song_thread, own_song);
+            while (Volatile.Read(ref loading) != 0 && Song.own == null) usleep(5000);       // begin with it
+        }
         sys_thread(&sound, null);
         int* e = stackalloc int[48];                                        // XEvent, 192 bytes
         double next = now();
@@ -303,7 +334,6 @@ static unsafe partial class Demo
         nint n = read(f, text, 65535);
         close(f);
         for (nint i = 0; i < n && argc < 1000; i++) if (i == 0 || text[i - 1] == 0) argv[argc++] = text + i;
-        card_rate = 48000;                                                  // what nearly every sound card under Linux runs at
         int end = app_main(argc, argv);
         if (end < 0) { end = run(); usleep(50000); }                        // let the sound card fall silent
         _exit(end);                                                         // the threads end with the program

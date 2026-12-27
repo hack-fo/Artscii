@@ -34,7 +34,7 @@ static unsafe class SceneTower
         return mix1(mix1(hash1(i, j), hash1(i + 1, j), u), mix1(hash1(i, j + 1), hash1(i + 1, j + 1), u), smooth1(0, 1, y - j));
     }
     // How loud each part of the sound is. No two parts are equally loud: hills and valleys that wander.
-    [MethodImpl(INLINE)] static void loud(float* part, Beat* q, float b)
+    [MethodImpl(ONCE)] static void loud(float* part, Beat* q, float b)
     {
         Beat x = *q;
         float calm = 1 - .9f * smooth1(FALL - .4f, FALL, b);        // falling, a slab that jumps with every stroke would be a flash of the whole picture

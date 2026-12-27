@@ -21,7 +21,8 @@ static unsafe partial class Engine
     // Letters from dark to bright in twenty steps, one line for each M_... of Demo.cs: grass looks like grass and glass like glass.
     static byte* family { [MethodImpl(INLINE)] get => Text(" ....::++==x%%%OO#@@ ....::++===EEEE#HB@ ''',~;/|<vv%YVX#&WM ....-~~++==xxx$$XX# ....::++**xxooOO0@@ ...,~:;;***xxooXXX# ....::!!||[[]III##H ``````..---::::+++="u8); }
 
-    public static int engine_turned;                                // other colours for the scene: 1 red green blue out of blue red green, 2 red and green change places
+    public static int engine_turned;                                // other colours for the scene, 0..4: see light_and_choose()
+    public static float engine_light = 1;                           // 0 dark .. 1 as always
 #if !SMALLEST                                                       // only --bench wants to know
     public static float* step_ms;                                   // scene, choosing letters, setting letters: milliseconds of the last picture
     static float* cost;                                             // seconds for scene and letters, for every row
@@ -298,8 +299,7 @@ static unsafe partial class Engine
 #endif
         for (int i = 0; i < stride * SY; i += 8) store(field.m + y * SY * stride + i, f8.Zero);
         Field f = field;
-        if (engine_turned == 1) { f.r = field.b; f.g = field.r; f.b = field.g; }
-        if (engine_turned == 2) { f.r = field.g; f.g = field.r; }
+        for (int k = 0; k < 3; k++) (&f.r)[k] = field.r + samples * ('r' - plan_words[COLOURS + engine_turned * 4 + k] >> 3);       // r 0, g 1, b 2
         j->scene->rows(j->beat, &f, y * SY, y * SY + SY);
 #if !SMALLEST
         double t1 = now();
@@ -462,7 +462,7 @@ static unsafe partial class Engine
     }
 
     // The tone curve: linear light 0..infinity to the 255 steps of the screen, times 128.
-    static float dim;                                               // see hold()
+    static float dim, brake;                                        // see hold(): engine_light times the brake
     [MethodImpl(INLINE)] static f8 tone(f8 t) { t = t * dim; return vmin(t * mad(t, F(.0625f), F(1)) / (t + F(1)), F(1)) * (254.5f * 128); }
 
     // ---- never more than three flashes a second, whatever a scene does and whatever song plays
@@ -472,7 +472,7 @@ static unsafe partial class Engine
     const float RISE = .10f, SURE = .0125f;                         // SURE: more than fields_() is off (.007 at most), against the pixels on the screen
     struct Held
     {
-        public fixed double flash[FLASHES]; public double was;
+        public fixed double flash[FLASHES]; public double was; public float lit;
         public fixed float lo[FIELDS], hi[FIELDS], rose[FIELDS], fell[FIELDS];      // when a field last rose or fell by a tenth, and what it was between
         public fixed sbyte up[FIELDS];                              // 2: it rose. 1: perhaps; on the screen it may be a little less, and can still do it. -1: perhaps it fell
     }
@@ -525,7 +525,7 @@ static unsafe partial class Engine
         }
     }
 
-    [MethodImpl(ONCE)] static bool rises(Held* s, int f, float x) => s->up[f] < 2 && x - s->lo[f] >= RISE - SURE && (s->up[f] < 1 || x > s->hi[f]);
+    [MethodImpl(INLINE)] static bool rises(Held* s, int f, float x) => s->up[f] < 2 && x - s->lo[f] >= RISE - SURE && (s->up[f] < 1 || x > s->hi[f]);
 
     static void hold(float t)
     {
@@ -543,10 +543,14 @@ static unsafe partial class Engine
         for (int f = 0; f < FIELDS; f++) if (s->fell[f] > (float)flash[FLASHES - 1]) fallen++;
         bool same = t - flash[FLASHES - 1] < .062 && fallen < FIELDS / 4;       // the last flash is still coming up
         int full = !same && t - flash[0] < 1.05 ? 1 : 0;            // that was the last one for now
-        for (dim = dim == 0 ? 1 : min1(1, dim * 1.1f); ; dim *= .9f) // the light comes back step by step: no flicker
+        float lit;
+        for (brake = brake == 0 ? 1 : min1(1, brake * 1.1f); ; brake *= .9f)        // the light comes back step by step: no flicker
         {
             int most = 0;
+            dim = engine_light * brake;
             fields_(v);
+            lit = 0;
+            for (int f = 0; f < FIELDS; f++) lit += v[f];
             for (float ago = .008f; ago < .06f; ago += .0165f)      // what falls at the same time counts against it
             {
                 int n = 0;
@@ -563,8 +567,9 @@ static unsafe partial class Engine
                 if (!same) { flash[0] = flash[1]; flash[1] = flash[2]; flash[2] = t; }
                 break;
             }
-            if (dim < .3f) break;                                   // a black picture is worse than a flash
+            if (brake < .3f && lit <= s->lit) break;                // a black picture is worse than a flash
         }
+        s->lit = lit;
         for (int f = 0; f < FIELDS; f++)
         {
             float x = v[f];

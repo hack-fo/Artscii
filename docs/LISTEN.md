@@ -1,10 +1,10 @@
 # How the program hears a song
 
-`src/Listen.cs` reads the whole song before the show plays it. `src/Song.cs` turns the result into bars and levels for the scenes.
+`src/Listen.cs` hears the whole song while its first moment plays. `src/Song.cs` turns the result into bars and levels for the scenes, `src/Director.cs` into a show: [DIRECTOR.md](DIRECTOR.md).
 
 | In | Out (`Heard`) |
 |---|---|
-| samples, left and right, 8 kHz and more, more than 1 s | time of every beat, its place in the bar |
+| samples, left and right, 8 kHz and more, at least 1 s | time of every beat, its place in the bar |
 | | time of every bar, 4/4 or 3/4 |
 | | parts: calm, middle, build-up, full, drop; how strong; which one is the high point |
 | | every 10 ms: loudness of bass, body, air, lead; kick; snare |
@@ -30,79 +30,96 @@ The song is heard at the rate of the file, before it is changed to the rate of t
 | below 88,200 Hz | 2,048 samples |
 | 88,200 Hz and more | 2,048, each the mean of 2 to 9 samples |
 
-Song played for cards of 44,100, 48,000, 96,000 and 192,000 Hz, 4,000 moments each: bars at most .000015 apart, levels at most .0012 of 1.
+3 songs, each at 44,100, 88,200, 96,000, 176,400 and 192,000 Hz: as many beats and bars at every rate; the same parts and drops in 2 songs. The third: 3 drops at 44,100, 88,200 and 176,400 Hz, 4 at 96,000 and 192,000 Hz.
 
 ## Steps
 
 | | Step | How |
 |---|---|---|
 | 1 | Loudness | A soft master is turned up first: 90 % of all 10 ms pieces must be softer than .27. |
-| 2 | Picture of the sound | 100 columns a second, 64 bands from 30 Hz to 16 kHz, logarithm. Own Fourier transform, 16 windows at once, on all cores. All later steps except 10 look at this picture only, on one core. |
+| 2 | Picture of the sound | 100 columns a second, 64 bands from 30 Hz to 16 kHz, logarithm. Own Fourier transform, 16 windows at once, on all cores. All later steps except 11 look at this picture only, on one core. |
 | 3 | Attacks | In five groups of bands: how much louder than 30 ms ago, compared with what is usual within 3 s. |
 | 4 | Row of beats | The row of times with the most attack on it. The distance may be 280 to 1090 ms and may change from beat to beat, but a change costs. This follows live drummers and changing tempo. |
-| 5 | Steady grid | Music from machines has one tempo. The attacks are turned with the frequency of half notes, beats, eighths and sixteenths; only the exact tempo makes all pieces of 5 s point the same way. |
-| 6 | Which count? | Row and grid, each also half a beat later, twice as fast, half as fast, a quarter off: 12 ways. 43 numbers for each: attacks on the beat and between, kick and snare taking turns, tempo, how clear the ones are. The best sum wins. |
-| 7 | The one | Ten numbers for every beat (bass, kick, snare, change of colour, ...), weighed over seven beats. The best way through bars of three or four, where a bar of another length costs. |
-| 8 | Parts | Where does the sound differ most between the bars before and after? Lengths of 8 and 16 bars are preferred. A build-up is a hiss that swells without attacks and breaks off: there is the drop. |
-| 9 | Kick and snare | Peaks that sound like what falls on the one are kicks, like what falls on two and four are snares, in this song. |
-| 10 | Fine timing | Steady songs: all beats laid on top of each other in steps of 2.5 ms, moved onto the attack. |
-| 11 | How sure? | 11 signs, weighed. |
+| 5 | Steady grid | Music from machines has one tempo. The attacks are turned with the frequency of half notes, beats, eighths and sixteenths; only the exact tempo makes all pieces of 5 s point the same way. A whole number of beats a minute is taken if it is less than .08 beats away at the end of the song. |
+| 6 | Which count? | Row and grid, each also half a beat later, twice as fast, half as fast, a quarter off: 12 ways. 43 numbers for each: attacks on the beat and between, kick and snare taking turns, tempo, how clear the ones are. The best sum wins. Where rows of 16 beats last exactly as long as the grid says, the row has to be clearly better than the grid. |
+| 7 | The one | Ten numbers for every beat (bass, kick, snare, change of colour, ...), weighed over seven beats. Beats without drums around them count less: chords of a soft beginning come early or late. The best way through bars of three or four, where a bar of another length costs. |
+| 8 | Turned? | All bars on top of each other: odds, attacks on the 16 sixteenths, changes of colour, loudness. 36 weights say whether the one is rather the second, third or fourth beat. |
+| 9 | Parts | Where does the sound differ most between the bars before and after? Lengths of 8 and 16 bars are preferred. A build-up is a hiss that swells without attacks and breaks off: there is the drop. |
+| 10 | Kick and snare | Peaks that sound like what falls on the one are kicks, like what falls on two and four are snares, in this song. |
+| 11 | Fine timing | Steady songs: all beats laid on top of each other in steps of 2.5 ms, moved onto the attack. |
+| 12 | How sure? | Six signs, weighed: attacks on the beat over between; rows as long as the grid says; lead over the same beat moved; the one over the off beats; lead of the bar over the bar turned; four in a bar. Fewer than 16 beats: not sure. |
+
+If left minus right is louder than left plus right, one channel is upside down: it is turned back first.
 
 ## In doubt less
 
 | `sure` | When | The show gets |
 |---|---|---|
-| `Listen.SURE` | beat and bar .5 or more | beats, bars, parts, drops; begins eight bars before the first strong drop |
-| `Listen.BEATS` | only the beat is .5 or more | beats, counted in fours from the first one; begins at second 0 |
-| `Listen.NOTHING` | else | loudness and attacks; the show runs on the best guess of a beat |
+| `Listen.SURE` | beat and bar .5 or more | beats, bars, parts, drops |
+| `Listen.BEATS` | only the beat is .5 or more | beats, counted in fours from the first one; parts |
+| `Listen.NOTHING` | else | loudness and attacks, bars of four seconds; the show flows, slowly |
 
-The old music plays until the song is heard. In 3/4 the beats are right, but the bars of the show have four.
+## Begins at once
+
+| | |
+|---|---|
+| first 60 s decoded | the song plays. Its first 30 s are heard: only the loudness and attacks count, the bars are slow and even |
+| all decoded and heard | the show made for the song takes over, in the same first scene and colours, without a jump |
+| on the way | decoding and hearing use the cores the picture leaves free |
+
+In 3/4 the beats are right, but the bars of the show have four.
 
 ## How good
 
-136 test songs, 7.3 hours: 72 made by a program that knows the truth, 64 recordings with beats written down by people. Percent of the songs.
+136 test songs, 7.3 hours: 72 made by a program that knows the truth, 64 recordings with beats written down by people. They were used while the
+program was made. Percent of the songs:
 
-| | all | made | recordings | all, assembler + C version |
-|---|---:|---:|---:|---:|
-| tempo | 82 | 83 | 82 | 82 |
-| .. half or double counted as right | 93 | 95 | 90 | 93 |
-| beats, within 70 ms | 77 | 77 | 77 | 76 |
-| .. half or double counted as right | 86 | 89 | 82 | 86 |
-| beats, within 20 ms | 78 | 75 | 83 | 77 |
-| bars | 66 | 67 | 64 | 66 |
-| first drop is a real one | 81 | 94 | 46 | 79 |
-| real drops found | 76 | 86 | 47 | 75 |
-| borders of parts, within a bar | 60 | 61 | 54 | 60 |
+| | all | made | recordings |
+|---|---:|---:|---:|
+| tempo | 82 | 83 | 82 |
+| .. half or double counted as right | 93 | 95 | 90 |
+| beats, within 70 ms | 78 | 78 | 77 |
+| .. half or double counted as right | 86 | 91 | 82 |
+| beats, within 20 ms | 76 | 72 | 83 |
+| bars | 67 | 69 | 64 |
+| .. half or two beats off counted as right | 76 | 81 | 69 |
+| first drop is a real one | 81 | 94 | 46 |
+| real drops found | 76 | 86 | 47 |
+| borders of parts, within a bar | 59 | 61 | 54 |
 
 | How sure | Songs of 136 |
 |---|---:|
-| sure of the beat, but wrong | 11 |
-| sure of the bar, but wrong | 15 |
-| not sure of the beat, but right | 1 |
+| sure of the beat | 113 |
+| .. but wrong | 10 |
+| sure of the bar | 95 |
+| .. but wrong | 14 |
+| not sure of the beat, but right | 5 |
 | speech, noise, silence, pads: rightly not sure | 11 of 11 |
-
-31 made songs of 5 to 48 s with drums and exact truth (70 to 180 beats a minute, 8,000 to 192,000 Hz): 84 % of the beats within 10 ms, 4.3 ms off on
-average. Assembler + C version: 81 %, 5.3 ms.
 
 ## Against the assembler + C version
 
 | Input | Result |
 |---|---|
-| 134 songs at 48,000 Hz: neither program changes the rate | the same `--listen` output, `ms` aside |
-| 39 songs, one of them an hour long, below 88,200 Hz: both at the rate of the file | the same bits: beats, bars, parts, levels |
-| 136 songs as they are: the other version hears them at 48,000 Hz | the same count of beats in 132; all beats within 2 ms in 79. The rest: steady grid or row of beats, borders of parts, close decisions that fall the other way |
+| 136 songs as they are, `--listen` | the same beats, bars, parts, drops and `sure` in 133. The other 3: a few times .001 s apart, `sure` .001 apart in one |
+| the judge's numbers for the 136 test songs | the same |
+| 2 songs at 88,200 Hz | the same |
 
 ## Time and memory
 
-2.3 GHz Xeon, 4 threads, machine busy.
+2.3 GHz Xeon, 4 cores, other programs running, 1920x1080. "Plays", "show": seconds after the song was dropped, `--test drop`. Memory: `--listen`, the most.
 
-| Song | Processor time | Time | Memory while it works | Memory kept |
-|---|---:|---:|---:|---:|
-| 5 min | .34 s | .7 s | 12 MB | .2 MB |
-| 60 min | | 4.7 s | 130 MB | 2.1 MB |
+| Song | Plays | Its show | Memory |
+|---|---:|---:|---:|
+| 6 songs, 1.5 to 5 min | .1 to .2 | .25 to .7 | 185 MB for 5 min, FLAC |
+| 60 min, MP3 | .3 to .4 | 9 to 18 | 1.4 GB |
 
-The decoded song comes on top: 110 MB for 5 minutes, 1.3 GB for 60. The same file gives the same result with 1, 4 and 13 threads, on Linux and in the
-Windows program (Wine).
+The song is kept once, at its own rate, 21 MB a minute; the rate of the
+sound card is made while it plays.
+
+| The same answers | |
+|---|---|
+| 1, 3, 8 threads | 4 of 4 songs |
+| Linux and Windows (Wine) | 6 of 6, to the last digit |
 
 ## What it cannot do
 
@@ -116,7 +133,7 @@ Windows program (Wine).
 
 ## Where the weights come from
 
-The code is written for this program. Four tables of numbers in it (`weight`, `pick`, `trust`, the limits in step 8) are those of the assembler + C
+The code is written for this program. Five tables of numbers in it (`weight`, `pick`, `bar_of`, `trust`, the limits in step 9) are those of the assembler + C
 version. They were fitted on test songs and on beat marks and spectrograms published with F. Foscarin, J. Schlüter, G. Widmer: *Beat this!
 Accurate beat tracking without DBN postprocessing*, ISMIR 2024 ([data](https://zenodo.org/records/13922116), CC BY 4.0). No data of theirs is
 in the program.

@@ -244,8 +244,8 @@ Measured against the sound: hits sit on the right sixteenth everywhere; snare an
 
 ## 7. Somebody's own song
 
-`src/Listen.cs` hears it before it is played: [LISTEN.md](LISTEN.md). `src/Song.cs` plays it and answers `music_at()` for it. The show begins
-eight bars before the first strong drop and fades in over a third of a second; after the end the file goes on with its beginning.
+`src/Listen.cs` hears it while it begins to play: [LISTEN.md](LISTEN.md). `src/Song.cs` plays it and answers `music_at()` for it. It begins at
+second 0 and fades in over a third of a second; after the end the file goes on with its beginning.
 
 ## 8. Test values
 

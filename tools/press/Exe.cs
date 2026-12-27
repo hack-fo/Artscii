@@ -12,7 +12,7 @@ static unsafe class Exe
     public const int EXPORTS = 0, IMPORTS = 1, RESOURCES = 2, UNWIND = 3, POINTERS = 5, DEBUG = 6;
 
     // What has to be packed, and in which pieces: code, data, perhaps something that is packed already, the rest of the data.
-    public static uint code, codeEnd, data, dataEnd, raw, rawEnd, end, limit, mark;                 // mark 0: no pointers
+    public static uint code, codeEnd, data, dataEnd, raw, rawEnd, end, limit, places, mark;         // mark 0: no pointers
 
     static ushort U16(byte* p) => *(ushort*)p;
     static uint U32(byte* p) => *(uint*)p;
@@ -164,7 +164,7 @@ static unsafe class Exe
                 for (int i = 0, c = U16(r + d + 12) + U16(r + d + 14); i < c; i++)
                 {
                     uint to = U32(r + d + 16 + 8 * i + 4);
-                    if (to >> 31 != 0) todo.Push(to & 0x7fffffff); else *(uint*)(r + to) += 4096 - root;        // they come first in the new .text
+                    if (to >> 31 != 0) todo.Push(to & 0x7fffffff); else *(uint*)(r + to) += Unpacker.PAGE + 68 - root;        // behind the table of imports
                 }
             Wipe(root, dir[RESOURCES].size);
         }
@@ -213,35 +213,37 @@ static unsafe class Exe
     }
 
     // ---- calls and variables --------------------------------------------------------------------------------------
-    // Behind E8 (call), E9 (jump) and the bytes 05 0D 15 .. 3D (an instruction uses a variable) stands how far away the target
-    // is. Its place in the program is the better number, because it is the same from everywhere. Such bytes also stand where
-    // they mean something else; that costs a little and does no harm, as long as the way back is exact.
-    static bool IsRef(byte b) => (b & 0xfe) == 0xe8 || (b & 0xc7) == 5;
-    static bool Refs(uint below)                                // from the end to the start; false = this limit does not work here
+    // Behind E8 (call) and the bytes 05 0D 15 .. 3D (an instruction uses a variable) stands how far away the target is. Its place in the
+    // program is the better number, because it is the same from everywhere; and it is written with the highest byte first, for that one
+    // is guessed best. Such bytes also stand where they mean something else; that costs a little and does no harm, as long as the way back
+    // is exact: `places` is added so that no other number behind such a byte looks like a place.
+    static bool IsRef(byte b) => b == 0xe8 || (b & 0xc7) == 5;
+    static uint Swap(uint v) => System.Buffers.Binary.BinaryPrimitives.ReverseEndianness(v);
+    static bool Refs()                                          // from the start to the end; false = this `places` does not work here
     {
-        for (uint i = codeEnd; i > code; i--)
+        for (uint i = code + 1; i <= codeEnd; i++)
             if (IsRef(image[i - 1]))
             {
                 uint a = U32(image + i), t = a + i - code;
-                if (t < below) *(uint*)(image + i) = t;
-                else if (a < below) return false;               // the unpacker would take it for a place
+                if (t < limit && i + 4 <= codeEnd) { *(uint*)(image + i) = Swap(t + places); i += 4; }
+                else if (Swap(a) - places < limit) return false;                // the unpacker would take it for a place
             }
         return true;
     }
-    public static void Unrefs(byte* p)                          // and back, from the start to the end
+    public static void Unrefs(byte* p)                          // and back
     {
         for (uint i = code + 1; i <= codeEnd; i++)
-            if (IsRef(p[i - 1]) && U32(p + i) < limit) *(uint*)(p + i) -= i - code;
+            if (IsRef(p[i - 1]) && Swap(U32(p + i)) - places is uint t && t < limit) { *(uint*)(p + i) = t - i + code; i += 4; }
     }
     public static void RewriteCalls()
     {
-        byte[] kept = new Span<byte>(image + code, (int)(codeEnd - code) + 8).ToArray();
-        for (limit = size; limit < 0x10000000; limit += limit / 3 + 4096)
+        byte[] kept = new Span<byte>(image + code, (int)(codeEnd - code)).ToArray();
+        limit = size;
+        for (places = 1 << 24; !Refs(); places += 1 << 24)
         {
-            if (Refs(limit) && U64(image + codeEnd) == BitConverter.ToUInt64(kept, kept.Length - 8)) return;
+            if (places >> 24 == 255) throw new Fail("found no way to rewrite the calls");
             Marshal.Copy(kept, 0, (nint)(image + code), kept.Length);
         }
-        throw new Fail("found no way to rewrite the calls");
     }
 
     // ---- is there a piece that is packed already? Where guessing costs more than copying, it is copied.

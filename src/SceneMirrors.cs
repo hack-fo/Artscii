@@ -42,7 +42,7 @@ static unsafe class SceneMirrors
     const int YAW = 1, PITCH = 2, ROLL = 5, TURN = 6, TIP = 7;
     [MethodImpl(ONCE)] static f8* by(int k) => (f8*)S->turns + k;
 
-    [MethodImpl(ONCE)] static f8 soft(f8 x) => x * x * (F(3) - x * 2f);        // 0..1, gently there and away
+    [MethodImpl(INLINE)] static f8 soft(f8 x) => x * x * (F(3) - x * 2f);        // 0..1, gently there and away
 
     // n angles become cosines, and eight places further on sines
     [MethodImpl(ONCE)] static void circle(f8* a, int n)
@@ -147,7 +147,7 @@ static unsafe class SceneMirrors
     }
 
     // Eight points, turned round the upright as the camera is, onto the picture, and once more upside down.
-    static void disc(f8* p, float size, float* o)
+    [MethodImpl(INLINE)] static void disc(f8* p, float size, float* o)
     {
         State* s = S;
         f8* a = p + 6;
@@ -345,7 +345,7 @@ static unsafe class SceneMirrors
     }
 
     // d: the way through sample d[0] of row y, seen from a camera that stands upright and level
-    static void ray(f8* d, float y)
+    [MethodImpl(INLINE)] static void ray(f8* d, float y)
     {
         State* s = S;
         float k = 1 / s->foc;

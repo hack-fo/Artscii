@@ -47,13 +47,14 @@ static unsafe class Vec
     [MethodImpl(INLINE)] public static f8 vmix(f8 a, f8 b, f8 k) => mad(b - a, k, a);
     [MethodImpl(INLINE)] public static f8 smooth(f8 a, f8 b, f8 x) { f8 t = clamp01((x - a) / (b - a)); return t * t * (F(3) - t * 2f); }
 
+    // The numbers in vsin, vexp, vlog and vatan2: our own fits, tools/curves.py of the C version.
     // sin and cos to about 1e-6 for |x| < 10000
     [MethodImpl(ONCE)] public static f8 vsin(f8 x)
     {
         f8 n = vround(x * (1 / PI));
         x = Fma.MultiplyAddNegated(n, F(3.140625f), x);
         x = Fma.MultiplyAddNegated(n, F(9.67653589793e-4f), x);
-        f8 q = x * x, s = mad(mad(mad(mad(F(2.60831598e-6f), q, F(-1.98106907e-4f)), q, F(8.33307858e-3f)), q, F(-1.66666597e-1f)) * q, x, x);
+        f8 q = x * x, s = mad(mad(mad(mad(F(2.5988224e-6f), q, F(-.00019806028f)), q, F(.0083330087f)), q, F(-.16666657f)) * q, x, x);
         return s ^ (Avx.ConvertToVector256Int32(n) << 31).AsSingle();
     }
     [MethodImpl(INLINE)] public static f8 vcos(f8 x) => vsin(x + F(PI / 2));
@@ -62,7 +63,7 @@ static unsafe class Vec
     {
         x = vmin(vmax(x * 1.44269504f, F(-126)), F(126));
         f8 n = vfloor(x), f = x - n;
-        f8 p = mad(mad(mad(mad(mad(F(1.8775767e-3f), f, F(8.9893397e-3f)), f, F(5.5826318e-2f)), f, F(2.4015361e-1f)), f, F(6.9315308e-1f)), f, F(1));
+        f8 p = mad(mad(mad(mad(mad(F(.0018669525f), f, F(.0090174805f)), f, F(.055799514f)), f, F(.24016459f)), f, F(.6931513f)), f, F(1));
         return p * ((Avx.ConvertToVector256Int32(n) + I(127)) << 23).AsSingle();
     }
     [MethodImpl(INLINE)] public static f8 vlog(f8 x)                                                            // x > 0, to about 1e-4
@@ -70,7 +71,7 @@ static unsafe class Vec
         i8 i = vmax(x, F(1e-30f)).AsInt32();
         f8 e = Vector256.ConvertToSingle((i >>> 23) - I(127));
         f8 m = ((i & I(0x7fffff)) | I(0x3f800000)).AsSingle();
-        f8 p = mad(mad(mad(mad(mad(F(-3.4436006e-2f), m, F(3.1821337e-1f)), m, F(-1.2315303f)), m, F(2.5988452f)), m, F(-3.3241990f)), m, F(3.1157899f));
+        f8 p = mad(mad(mad(mad(mad(F(-.026457367f), m, F(.25573808f)), m, F(-1.0379165f)), m, F(2.3021655f)), m, F(-3.0995288f)), m, F(3.0485523f));
         return mad(p, m - F(1), e) * .693147181f;
     }
     [MethodImpl(ONCE)] public static f8 vpow(f8 a, f8 b) => keep(gt(a, f8.Zero), vexp(vlog(a) * b));
@@ -78,12 +79,12 @@ static unsafe class Vec
     [MethodImpl(ONCE)] public static f8 vatan2(f8 y, f8 x)                                                    // to about 1e-4
     {
         f8 ax = vabs(x), ay = vabs(y), a = vmin(ax, ay) / vmax(vmax(ax, ay), F(1e-20f)), s = a * a;
-        f8 r = mad(mad(mad(F(-.0464964749f), s, F(.15931422f)), s, F(-.327622764f)) * s, a, a);
+        f8 r = mad(mad(mad(F(-.043812886f), s, F(.15531611f)), s, F(-.32623819f)) * s, a, a);
         r = sel(gt(ay, ax), F(PI / 2) - r, r);
         r = sel(lt(x, f8.Zero), F(PI) - r, r);
         return r | (y & F(-0f));
     }
-    [MethodImpl(ONCE)] public static f8 vasin(f8 x) => vatan2(x, vsqrt(F(1) - x * x));
+    [MethodImpl(INLINE)] public static f8 vasin(f8 x) => vatan2(x, vsqrt(F(1) - x * x));
 
     // a number 0..1 that belongs to a pair of whole numbers, and smooth noise made of them
     [MethodImpl(ONCE)] public static f8 hash(f8 a, f8 b)

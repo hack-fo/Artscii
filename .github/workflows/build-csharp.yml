@@ -1,5 +1,6 @@
 # Builds artscii.exe on a real Windows: packed, the same not packed, with the test switches, with the .NET library inside; and once
-# more with lld-link, as on a computer without Visual Studio. Lets them run there and keeps programs, pictures and times.
+# more with lld-link, as on a computer without Visual Studio; and a program for one song, with a plan and a title of its own. Lets
+# them run there and keeps programs, pictures and times.
 name: C# version
 on: [push, workflow_dispatch]
 permissions:
@@ -70,6 +71,7 @@ jobs:
           foreach ($kind in 'test', 'test-packed', 'test-lld', 'full') {
             foreach ($run in @(
                 @('cube', '--shot 12 work\cube-KIND.bmp'),
+                @('plan', '--plan data\show.txt --shot 12 work\plan-KIND.bmp'),     # the same picture as `cube`
                 @('tower', '--shot 46.4 work\tower-KIND.bmp'),
                 @('flower', '--size 1920x1080 --shot 75 work\flower-KIND.bmp'),
                 @('mirrors', '--size 1920x1080 --shot 80 work\mirrors-KIND.bmp --title TEXT --sign windows'),
@@ -88,6 +90,7 @@ jobs:
             if ((Get-FileHash "work\track-$kind.wav").Hash -ne 'EA0443A5B779BAE0A28020AEB557783D3ED5C3C977ACE755527C5EBA518E7DA5') { Write-Host "$kind`: the own track is not the same as elsewhere"; exit 1 }
             $heard = Get-Content "result\listen-$kind.txt" | ConvertFrom-Json
             Write-Host "$kind heard $($heard.beats.Count) beats, $($heard.bars.Count) bars, $($heard.parts.Count) parts, drops at $($heard.drops)"
+            if ((Get-FileHash "work\plan-$kind.bmp").Hash -ne (Get-FileHash "work\cube-$kind.bmp").Hash) { Write-Host "$kind`: data\show.txt is not the show of the own track"; exit 1 }
             if ($heard.beats.Count -ne 352 -or $heard.bars.Count -ne 88) { Write-Host 'not the beats of the own track'; exit 1 }
           }
           foreach ($file in 'cube', 'tower', 'flower', 'mirrors', 'song') {
@@ -97,6 +100,46 @@ jobs:
           }
           Get-FileHash result\*.bmp | Format-Table Hash, Path
           Get-ChildItem result\*.exe | Format-Table Name, Length
+
+      # README.md, "For your song": the show as a plan file, another plan, the program with song, plan and title inside. The song: the own track.
+      - name: Program for one song
+        shell: cmd
+        run: |
+          mkdir result\song
+          copy work\track-test.wav result\song\song.wav
+          result\artscii-test.exe --acts result\song\song.wav > work\acts.txt || exit /b 1
+          type work\acts.txt
+          result\artscii-test.exe --plan work\acts.txt --acts result\song\song.wav > work\again.txt || exit /b 1
+          fc work\acts.txt work\again.txt || exit /b 1
+          > plan.txt echo tower 6.5 gbr
+          >> plan.txt echo whirl 20s
+          >> plan.txt echo cube+16 16 brg
+          set "SONG=song.wav"
+          set "PLAN=plan.txt"
+          set "TITLE=MY|SONG"
+          set PACK=0
+          call build.bat || exit /b 1
+          copy out\artscii.exe result\song\artscii-song-test.exe
+          set PACK=
+          call build.bat || exit /b 1
+          copy out\artscii.exe result\song\artscii-song.exe
+          rem started without a word it has to do what the usual program does with all the switches
+          result\song\artscii-song-test.exe --acts > work\built-in.txt || exit /b 1
+          result\artscii-test.exe --plan plan.txt --title "MY|SONG" --acts result\song\song.wav > work\switches.txt || exit /b 1
+          type work\built-in.txt
+          fc work\built-in.txt work\switches.txt || exit /b 1
+          findstr /b "tower" work\built-in.txt || exit /b 1
+          for %%t in (2 12 40) do (
+            result\song\artscii-song-test.exe --shot %%t work\built-in-%%t.bmp || exit /b 1
+            result\artscii-test.exe --plan plan.txt --title "MY|SONG" --shot %%t work\switches-%%t.bmp result\song\song.wav || exit /b 1
+            fc /b work\built-in-%%t.bmp work\switches-%%t.bmp || exit /b 1
+            copy work\built-in-%%t.bmp result\song-%%t.bmp
+          )
+          rem a wrong line: its number, and the end
+          > work\wrong.txt echo tower 8
+          >> work\wrong.txt echo towr 8
+          result\artscii-test.exe --plan work\wrong.txt --acts > work\message.txt && exit /b 1
+          findstr /r /c:"^Plan, line *2:" work\message.txt || exit /b 1
 
       # The window itself, on the desktop of the machine: does it open, does it stay alive, what does it look like, does it close?
       - name: Window
@@ -109,20 +152,22 @@ jobs:
               @('artscii', ''), @('artscii-plain', ''),
               @('artscii-lld', '--window --rate'), @('artscii-lld-plain', '--window --rate'),
               @('artscii', '--window --rate --gdi'),
-              @('artscii', '--window --rate work\track-test.wav'), @('artscii-plain', '--window --rate work\track-test.wav'))) {
+              @('artscii', '--window --rate work\track-test.wav'), @('artscii-plain', '--window --rate work\track-test.wav'),
+              @('artscii', '--window --rate --plan plan.txt work\track-test.wav'), @('song\artscii-song', '--window --rate'))) {
             $n++
             $p = Start-Process "result\$($run[0]).exe" "$($run[1]) --sign windows" -PassThru
             Start-Sleep 12
             $all = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
             $picture = New-Object System.Drawing.Bitmap $all.Width, $all.Height
             [System.Drawing.Graphics]::FromImage($picture).CopyFromScreen($all.Location, [System.Drawing.Point]::Empty, $all.Size)
-            $picture.Save("$pwd\result\window-$n-$($run[0]).png")
+            $picture.Save("$pwd\result\window-$n-$(Split-Path $run[0] -Leaf).png")
             if ($p.HasExited) { Write-Host "$run ended by itself, exit code $($p.ExitCode)"; exit 1 }
             $p.CloseMainWindow() | Out-Null
             if (-not $p.WaitForExit(5000)) { Write-Host "$run does not close"; $p.Kill(); exit 1 }
             if ($p.ExitCode -ne 0) { Write-Host "$run closed with exit code $($p.ExitCode)"; exit 1 }
             Write-Host "$n $run was running after 12 seconds and closed"
           }
+          Remove-Item result\song\song.wav                                   # 23 MB, not needed in the result
 
       - uses: actions/upload-artifact@v7
         if: always()

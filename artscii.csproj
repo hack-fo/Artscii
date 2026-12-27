@@ -17,6 +17,7 @@
     <DefineConstants Condition="'$(Windows)' == 'true'">$(DefineConstants);WINDOWS</DefineConstants>
     <DefineConstants Condition="'$(Test)' == 'true'">$(DefineConstants);TEST</DefineConstants>
     <DefineConstants Condition="'$(Smallest)' == 'true'">$(DefineConstants);SMALLEST</DefineConstants>
+    <DefineConstants Condition="'$([System.Environment]::GetEnvironmentVariable(`SONG`))' != ''">$(DefineConstants);SONG</DefineConstants>
     <PublishDir Condition="'$(PublishDir)' == ''">out/</PublishDir>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <NoWarn>$(NoWarn);CS8981</NoWarn>                                              <!-- type names in small letters, as in vec.h -->
@@ -89,22 +90,36 @@
     <Error Text="The full build for Windows needs Microsoft's linker and C library, so it has to be made on Windows." />
   </Target>
 
-  <!-- The words of the environment variables TITLE and SIGN as a source file, obj/words.cs: built-in - -title and - -sign.
+  <!-- The words of the environment variables TITLE, SIGN and SONG and the text of the file PLAN as a source file, obj/words.cs: built-in
+       - -title, - -sign, the song beside the program, - -plan. Of the plan without comments and what is only there for the eye; the lines keep their numbers.
        GetEnvironmentVariable and not $(TITLE): NuGet has a property of that name. ; % @ mean something to MSBuild, and on Linux
        it turns \ into /, so they become %3B %25 %40 %5C. MSBuild would do that again with what comes out of Replace(), but not
        with what comes out of ConvertFromBase64(). The line end after each text is not drawn: the real library has no address for no text. -->
   <Target Name="Words" BeforeTargets="CoreCompile">
     <PropertyGroup>
+      <PlanFile>$([System.Environment]::GetEnvironmentVariable('PLAN'))</PlanFile>
+      <SongText>$([System.Environment]::GetEnvironmentVariable('SONG'))</SongText>
+    </PropertyGroup>
+    <Error Condition="'$(PlanFile)' != '' and !$([System.IO.File]::Exists($(PlanFile)))" Text="PLAN: cannot read $(PlanFile)" />
+    <PropertyGroup>
+      <PlanText Condition="'$(PlanFile)' != ''">$([System.IO.File]::ReadAllText($(PlanFile)))</PlanText>
+      <PlanText>$([System.Text.RegularExpressions.Regex]::Replace($(PlanText), `#[^\n]*`, ``))</PlanText>
+      <PlanText>$([System.Text.RegularExpressions.Regex]::Replace($(PlanText), `[^\n!-~]+`, ` `))</PlanText>
+      <PlanText>$([System.Text.RegularExpressions.Regex]::Replace($(PlanText), `(?m)^ | $`, ``))</PlanText>
       <Quotes>"""""""""</Quotes>
       <TitleText>$([System.Environment]::GetEnvironmentVariable('TITLE'))</TitleText>
       <SignText>$([System.Environment]::GetEnvironmentVariable('SIGN'))</SignText>
       <TitleText>$([MSBuild]::ConvertToBase64($(TitleText.Replace('%25', '%2525').Replace('%3B', '%253B').Replace('%40', '%2540').Replace('%5C', '%255C'))))</TitleText>
       <SignText>$([MSBuild]::ConvertToBase64($(SignText.Replace('%25', '%2525').Replace('%3B', '%253B').Replace('%40', '%2540').Replace('%5C', '%255C'))))</SignText>
+      <SongText>$([MSBuild]::ConvertToBase64($(SongText.Replace('%25', '%2525').Replace('%3B', '%253B').Replace('%40', '%2540').Replace('%5C', '%255C'))))</SongText>
+      <PlanText>$([MSBuild]::ConvertToBase64($(PlanText.Replace('%25', '%2525').Replace('%3B', '%253B').Replace('%40', '%2540').Replace('%5C', '%255C'))))</PlanText>
       <TitleText>$([MSBuild]::ConvertFromBase64($(TitleText)))</TitleText>
       <SignText>$([MSBuild]::ConvertFromBase64($(SignText)))</SignText>
+      <SongText>$([MSBuild]::ConvertFromBase64($(SongText)))</SongText>
+      <PlanText>$([MSBuild]::ConvertFromBase64($(PlanText)))</PlanText>
     </PropertyGroup>
     <WriteLinesToFile File="$(IntermediateOutputPath)words.cs" Overwrite="true" WriteOnlyWhenDifferent="true"
-        Lines="static partial class Demo {;static System.ReadOnlySpan&lt;byte&gt; TITLE_TEXT => $(Quotes)%0A$(TitleText)%0A%0A$(Quotes)u8%3B;static System.ReadOnlySpan&lt;byte&gt; SIGN_TEXT => $(Quotes)%0A$(SignText)%0A%0A$(Quotes)u8%3B;}" />
+        Lines="static partial class Demo {;static System.ReadOnlySpan&lt;byte&gt; TITLE_TEXT => $(Quotes)%0A$(TitleText)%0A%0A$(Quotes)u8%3B;static System.ReadOnlySpan&lt;byte&gt; SIGN_TEXT => $(Quotes)%0A$(SignText)%0A%0A$(Quotes)u8%3B;static System.ReadOnlySpan&lt;byte&gt; SONG_TEXT => $(Quotes)%0A$(SongText)%0A$(Quotes)u8%3B;static System.ReadOnlySpan&lt;byte&gt; PLAN_TEXT => $(Quotes)%0A$(PlanText)%0A%0A$(Quotes)u8%3B;}" />
     <ItemGroup><Compile Include="$(IntermediateOutputPath)words.cs" /></ItemGroup>
   </Target>
 

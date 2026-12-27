@@ -3,7 +3,8 @@
 //   dotnet run -c Release --project tools/press -- in.exe out.exe [switches]
 //
 //   -t SECONDS   look for masks and settings that suit this one program better; what is found is printed as switches for the next time
-//   -m -e -l -b  what was found: masks, first count, speed of learning, bits of memory
+//   -m -k -e -l -g -x   what was found: masks, looks, first count, speed of learning, first weight, speed of the last correction
+//   -b           bits of memory
 //   -r           leave out icon, version and manifest
 //   -f           copy a third of the data as it is, for the test of that way
 //   -w           only say how many bytes program and data take, with a fraction: to compare two builds
@@ -45,13 +46,17 @@ static unsafe class Press
                 case "-t": time = double.Parse(Next()); break;
                 case "-e": Model.doubt = float.Parse(Next()); break;
                 case "-l": Model.learn = float.Parse(Next()); break;
+                case "-g": Model.weight = float.Parse(Next()); break;
+                case "-x": Model.fix = float.Parse(Next()); break;
                 case "-b": Model.bits = int.Parse(Next()); break;
                 case "-c": map = Next(); break;
                 case "-n": folder = Next(); break;
                 case "-m":
+                case "-k":
                     string[] m = Next().Split(',');
-                    if (m.Length != 2 * Model.N) throw new Fail($"-m wants {2 * Model.N} numbers");
-                    for (int k = 0; k < m.Length; k++) Model.masks[k] = ushort.Parse(m[k], NumberStyles.HexNumber);
+                    int many = a == "-m" ? Model.masks.Length : Model.looks.Length;
+                    if (m.Length != many) throw new Fail($"{a} wants {many} numbers");
+                    for (int k = 0; k < many; k++) if (a == "-m") Model.masks[k] = ushort.Parse(m[k], NumberStyles.HexNumber); else Model.looks[k] = byte.Parse(m[k]);
                     break;
                 default:
                     if (a[0] == '-') throw new Fail($"what is {a}? See the first lines of Press.cs");
@@ -61,7 +66,7 @@ static unsafe class Press
         }
         if (names.Count != 2) throw new Fail("press in.exe out.exe [-t SECONDS] [-r] [-v]");
         if (Model.bits != 0 && Model.bits is < 18 or > 26) throw new Fail("-b 18..26");
-        if (Model.masks[0] != 0x5A4D || Model.masks[30] != 0x40 || Model.masks[31] != 0) throw new Fail("the first mask has to be 5a4d, the last two 40 and 0");
+        if (Model.looks.Max() > 16) throw new Fail("-k: 0 to 16");
 
         Exe.Read(names[0]);
         byte[] want = new Span<byte>(Exe.image, (int)Exe.size).ToArray();       // what has to stand there before the pointers are set
@@ -87,20 +92,15 @@ static unsafe class Press
         double[] cost = new double[pieces.Length];
         fixed (byte* mem = memory)
         {
-            for (; ; Model.clamp = true)
+            var o = new Model.Out();
+            for (int i = 0; i < pieces.Length; i++)
             {
-                var o = new Model.Out();
-                Array.Clear(memory);
-                for (int i = 0; i < pieces.Length; i++)
-                {
-                    var (at, n, data) = pieces[i];
-                    Copy(mem, at, (uint)n);
-                    cost[i] = Model.Run(mem, at, n, data, o);
-                    if (data && Exe.raw != 0) Copy(mem, Exe.raw, Exe.rawEnd - Exe.raw);
-                }
-                if (!o.tooSure) { stream = o.End(); break; }
-                if (Model.clamp) throw new Fail("this program cannot be packed; take a smaller -l");
+                var (at, n, data) = pieces[i];
+                Copy(mem, at, (uint)n);
+                cost[i] = Model.Run(mem, at, n, data, o);
+                if (data && Exe.raw != 0) Copy(mem, Exe.raw, Exe.rawEnd - Exe.raw);
             }
+            stream = o.End();
             // ---- unpack again and compare
             Array.Clear(memory);
             var again = new Model.In(stream);
@@ -116,12 +116,11 @@ static unsafe class Press
         if (verbose)
         {
             Console.WriteLine($"  code {pieces[0].n} -> {cost[0]:0} bytes, data {pieces.Skip(1).Sum(p => p.n)} -> {cost.Skip(1).Sum():0}, copied as it is {Exe.rawEnd - Exe.raw}, pointers {Exe.pointers.Count}, functions {Exe.functions}");
-            Console.WriteLine($"  {4 << Model.bits >> 20} MB of memory{(Model.clamp ? ", never quite sure" : "")}");
+            Console.WriteLine($"  {4 << Model.bits >> 20} MB of memory");
         }
 
         // ---- put together
-        byte[] raw = new Span<byte>(Exe.image + Exe.raw, (int)(Exe.rawEnd - Exe.raw)).ToArray(), icon = resources ? Exe.resources : [], masks = new byte[64];
-        Buffer.BlockCopy(Model.masks, 0, masks, 0, 64);
+        byte[] raw = new Span<byte>(Exe.image + Exe.raw, (int)(Exe.rawEnd - Exe.raw)).ToArray(), icon = resources ? Exe.resources : [];
         var numbers = Numbers();
         if (folder != null)
         {
@@ -131,7 +130,7 @@ static unsafe class Press
             File.WriteAllBytes(Path.Combine(folder, "press.res"), icon);
             File.WriteAllText(Path.Combine(folder, "press.inc"), ForNasm(numbers, (uint)icon.Length));
         }
-        byte[] file = Unpacker.Write(numbers, masks, icon, raw, stream);
+        byte[] file = Unpacker.Write(numbers, icon, raw, stream);
         File.WriteAllBytes(names[1], file);
         Console.WriteLine($"{names[0]}: {new FileInfo(names[0]).Length} bytes, packed: {file.Length} bytes, {file.Length - (long)Unpacker.FILE + Exe.LastPage(file)} without the zeros at the end");
         return Check.Run(names[1], names[0]) ? 0 : throw new Fail("the unpacker does not work");
@@ -144,20 +143,23 @@ static unsafe class Press
         ushort Half(int at) => *(ushort*)(Exe.opt + at);
         return new()
         {
-            ["MEMORY"] = 32 + 8 * Model.N + (Model.SETS + 1) * 256 * 4 * Model.W + (4u << Model.bits), ["SHIFT"] = 32 - (uint)Model.bits, ["PRIME"] = Model.prime,
-            ["CLAMP"] = Model.clamp ? 1u : 0, ["DOUBTS"] = Model.Bits(Model.doubt), ["LEARN"] = Model.Bits(-Model.learn / 8388608f), ["WEIGHT"] = Model.Bits(Model.FirstWeight),
+            ["SHIFT"] = 32 - (uint)Model.bits, ["PRIME"] = Model.prime, ["DOUBTS"] = Model.Bits(Model.doubt), ["LEARNING"] = Model.Bits(-Model.learn / 8388608f),
+            ["FIXING"] = Model.Bits(Model.fix * 8388608f), ["WEIGHT"] = Model.Bits(Model.FirstWeight),
             ["ENTRY"] = *(uint*)(Exe.opt + 16), ["CODE"] = Exe.code, ["CODELEN"] = Exe.codeEnd - Exe.code, ["GAP"] = Exe.data - Exe.codeEnd,
             ["DATALEN"] = first - Exe.data, ["RAWLEN"] = Exe.rawEnd - Exe.raw, ["TAILLEN"] = Exe.raw != 0 ? Exe.dataEnd - Exe.rawEnd : 0,
-            ["LIMIT"] = Exe.limit, ["MARK"] = Exe.mark, ["IMAGESIZE"] = Exe.end, ["IATPLACE_CODE"] = Exe.iat - Exe.code, ["NAMES"] = Exe.names,
+            ["PLACES"] = Exe.places, ["LIMIT"] = Exe.limit, ["MARK"] = Exe.mark, ["IMAGESIZE"] = Exe.end, ["IATPLACE_CODE"] = Exe.iat - Exe.code, ["NAMES"] = Exe.names,
             ["WINDOWS"] = Half(48) | (uint)Half(50) << 16, ["SUBSYSTEM"] = Half(68), ["STACK"] = *(uint*)(Exe.opt + 72), ["STACKNOW"] = *(uint*)(Exe.opt + 80),
         };
     }
     static string ForNasm(Dictionary<string, uint> n, uint icon)
     {
         var s = new StringBuilder();
-        foreach (var (name, v) in n) if (name is not ("MEMORY" or "SHIFT" or "WINDOWS" or "IATPLACE_CODE")) s.Append($"%define {name} 0{v:x}h\n");
-        s.Append($"%define BITS {Model.bits}\n%define IATPLACE 0{Exe.iat:x}h\n%define WINDOWS {n["WINDOWS"] & 0xffff},{n["WINDOWS"] >> 16}\n%define RESSIZE {icon}\n%define RESPLACE {(icon != 0 ? 4096 : 0)}\n");
-        return s.Append($"%define MASKS {string.Join(',', Model.masks.Skip(1).Take(29))}\n").ToString();
+        foreach (var (name, v) in n) if (name is not ("SHIFT" or "WINDOWS" or "IATPLACE_CODE")) s.Append($"%define {name} 0{v:x}h\n");
+        s.Append($"%define BITS {Model.bits}\n%define N {Model.N}\n%define SETS {Model.SETS}\n%define IATPLACE 0{Exe.iat:x}h\n%define WINDOWS {n["WINDOWS"] & 0xffff},{n["WINDOWS"] >> 16}\n%define RESSIZE {icon}\n");
+        void List<T>(string name, IEnumerable<T> v) => s.Append($"%define {name} {string.Join(',', v)}\n");
+        for (int k = 0; k < 2; k++) { List($"MASKS{k}", Model.masks.Skip(k * Model.N).Take(Model.N).Select(m => m | 0x80)); List($"LOOKS{k}", Model.looks.Skip(k * Model.SETS).Take(Model.SETS)); }
+        List("LISTS0", Unpacker.list0); List("LISTS1", Unpacker.list1);
+        return s.ToString();
     }
 
     static void Tune(double time)
@@ -167,14 +169,14 @@ static unsafe class Press
         double best = Exe.Total(), was = best;
         for (int k = 0; k < 8; k++)
         {
-            ref float v = ref k % 2 != 0 ? ref Model.doubt : ref Model.learn;
+            ref float v = ref (k / 2 == 0 ? ref Model.learn : ref k / 2 == 1 ? ref Model.fix : ref k / 2 == 2 ? ref Model.weight : ref Model.doubt);
             float old = v;
-            v = MathF.Round(old * ((k & 2) != 0 ? .8f : 1.25f) * 1e5f) / 1e5f;
+            v = MathF.Round(old * (k % 2 != 0 ? .8f : 1.25f) * 1e5f) / 1e5f;
             Model.Init();
             double t = Exe.Total();
             if (t < best) best = t; else { v = old; Model.Init(); }
         }
-        Console.WriteLine($"  other settings: {was:0} -> {best:0} bytes\n  for the next time: -e {Model.doubt} -l {Model.learn} -m {string.Join(',', Model.masks.Select(m => $"{m:x}"))}");
+        Console.WriteLine($"  other settings: {was:0} -> {best:0} bytes\n  for the next time: -e {Model.doubt} -l {Model.learn} -g {Model.weight} -x {Model.fix} -m {string.Join(',', Model.masks.Select(m => $"{m:x}"))} -k {string.Join(',', Model.looks)}");
     }
 
     // What every function and table costs; into the file: every byte, as 32-bit floats. Lines of the list: " 0001:00000200  name  0000000140001200  artscii.obj"

@@ -23,7 +23,7 @@ using static Demo;
 
 #pragma warning disable CS0649              // Look comes out of a table
 
-unsafe struct Strokes { public int n; public fixed float at[192], how[192]; }       // bars since the scene began, in order; how hard: 1, or .5 where the song has no drums and the stage makes them up
+unsafe struct Strokes { public int n; public fixed float at[STROKES], how[STROKES]; public const int STROKES = 512; }       // bars since the scene began, in order; how hard: 1, or .5 where the song has no drums and the stage makes them up
 struct Drums { public Strokes kick, snare, both; }              // the last bar before the scene is in them too (at < 0)
 
 unsafe struct Cam { public fixed float p[3], r[3], u[3], f[3]; public float lens; }     // place; right, up, ahead; lens = tangent of half the angle across the shorter side
@@ -75,7 +75,6 @@ static unsafe class Stage
         public Tri* tri;
         public short* top, end;                                 // first and last row
     }
-    struct Seen { public double t; public int step, @is; }
     struct State
     {
         public int cols, rows, w, h, line, n;
@@ -89,11 +88,9 @@ static unsafe class Stage
         public fixed float left[WIDEST], beside[WIDEST];        // what of this line touches the left edge, and how dark that makes it, see stage_show()
         public fixed float over_it[WIDEST];                     // what hangs into the picture from above
         public Drums drums;
-        public float length;                                    // tells one song from another
     }
     static State state;
     static State* S => at(ref state);
-    static Seen* seen;
 
     public static void stage_init()
     {
@@ -108,7 +105,6 @@ static unsafe class Stage
         }
         s->soft = (float*)mem(SAMPLES * 4);
         s->corner = (float*)mem(FACES_MAX * 48); s->skin = (float*)mem(FACES_MAX * 32);
-        seen = (Seen*)mem(SIX * sizeof(Seen));
     }
 
     // ---------------------------------------------------------------- time
@@ -139,76 +135,35 @@ static unsafe class Stage
     [MethodImpl(INLINE)] public static void mul33(float* o, float* a, float* b) { for (int i = 0; i < 9; i++) { float* r = a + i / 3 * 3, c = b + i % 3; o[i] = r[0] * c[0] + r[1] * c[3] + r[2] * c[6]; } }
 
     // ---------------------------------------------------------------- the strokes of the drums
-    // A stroke is looked for on every sixteenth: it is there when the level jumps up.
-    // The own music says exactly what it plays. In a song that is only listened to, hats and voices look like snares now and
-    // then, and a cymbal drowns the kick: if its bars are sure, whatever hits on two and four is the snare, whatever hits on the one is the
-    // kick, and other kicks have to be a quarter away from the last.
-    // A whole bar without a kick, or without a snare: soft ones on their places, so that nothing on the stage ever stands still.
-    const int SIX = 512, KICK = 1, SNARE = 2, SOFT = 4;         // SOFT * KICK, SOFT * SNARE: half as hard
-
-    static int stroke_at(int s, double t)
-    {
-        Seen* q = seen + (s & (SIX - 1));
-        if (q->step == s && q->t - t < .005 && t - q->t < .005) return q->@is;
-        Beat x, was;
-        float kick = 0, snare = 0, high = 0;
-        music_at(t - .020, &was);
-        for (int j = 0; j < 5; j++) { music_at(t - .006 + j * .012, &x); kick = max1(kick, x.kick); snare = max1(snare, x.snare); if (j < 3) high = x.high - was.high; }
-        float any = max1(kick, snare), least = Song.own != null ? .45f : .28f;
-        bool k = kick > least && kick > was.kick * 1.4f, n = snare > least && snare > was.snare * 1.4f;
-        int hard = 0;
-        if (song_sure())
-        {
-            n = (s & 7) == 4 && any > .35f;
-            k = (s & 15) != 0 ? k && (s & 1) == 0 && !n : any > .3f || high > .15f;
-            kick = snare = 1;
-        }
-        if (k) hard = kick < .45f ? KICK * SOFT : KICK;         // a roll that begins quietly
-        if (n) hard |= snare < .45f ? SNARE * SOFT : SNARE;
-        q->step = s; q->t = t;
-        return q->@is = hard;
-    }
-
+    // The strokes of the whole music are known already, see Director.cs. Here they are put into the time of the scene: the later one of
+    // where the scene was when it fell, and where it was as long ago as the stroke is old for the eye. In a slow scene a stroke still rings
+    // and dies away as fast as in the others.
     public static Drums* stage_drums(Beat* q, float bars)       // bars: how long the scene is. Everything up to now, nothing of what comes
     {
-        State* S_ = S;
-        Drums* d = &S_->drums;
-        float b = q->k * bars;
-        Beat x;
-        if (S_->length != music_length()) { S_->length = music_length(); for (int i = 0; i < SIX; i++) seen[i].step = -9999999; }
-        music_at(q->t + .5, &x);
-        float bar = x.bar - q->bar, len;                        // seconds a bar
-        if (bar <= 0) { music_at(q->t - .5, &x); bar = q->bar - x.bar; }
-        len = .5f / max1(bar, .05f);
-
-        int first = whole(floor1((q->bar - b) * 16 + .5f)), last = whole(floor1(q->bar * 16 + .002f));
-        long two = 0; int* quiet = (int*)&two;                // sixteenths without a kick, without a snare
+        Drums* d = &S->drums;
+        float b = q->k * bars, start = act_start, pace = act_pace, lag = act_age - pace;
         for (int k = 0; k < 3; k++) (&d->kick + k)->n = 0;
-        for (int s = first - 32; s <= last; s++)
+        // from a bar before the scene began; what lies before bar 0 is the end of the music
+        for (int all = show->strokes, a = start < 1 ? -all : 0; a < all; a++)
         {
-            int hits = stroke_at(s, q->t - (q->bar - s * (1 / 16f)) * len);
-            for (int k = 0; k < 2; k++)
+            Stroke* s = show->stroke + (a < 0 ? a + all : a);
+            float bar = s->bar - (a < 0 ? show->bars : 0), @in = (bar - start) * pace, late = lag * (q->bar - bar);
+            if (bar > q->bar + 2e-4f) break;
+            if (bar < start - 1) continue;
+            float at = @in > -.01f ? max1(0, @in - late) : min1(@in - late, -.02f);
+            for (int k = 0; k < 3; k++)
             {
-                if ((hits & (1 | SOFT) << k) != 0) quiet[k] = 0;
-                else if (++quiet[k] > 16 && (k != 0 ? s & 7 : s & 15) == 4 * k) hits |= SOFT << k;
-            }
-            if (s < first - 16) continue;
-            float at = (s - first) * (1 / 16f);
-            for (int k = 0; k < 3; k++)                         // a roll counts as eighths
-            {
+                int hits = s->@is >> 2 * k & 3;
                 Strokes* o = &d->kick + k;
-                int n = o->n;
-                if ((hits & (1 | SOFT) * (k + 1)) == 0 || n == 192 || (n > 0 && at - o->at[n - 1] < (k == 0 && (s & 3) != 0 && Song.own != null ? .24f : .1f))) continue;
-                // In a roll the light of every stroke is soft, or the whole picture flashes more than three times a second.
-                bool roll = k == 2 && n > 1 && at - o->at[n - 2] < .3f;
-                o->how[n] = (hits & (k + 1)) != 0 && !roll ? 1 : .5f; o->at[n] = at; o->n++;
+                if (hits == 0 || at > b + 1e-3f || o->n == Strokes.STROKES) continue;
+                o->how[o->n] = (hits & 1) != 0 ? 1 : .5f; o->at[o->n++] = at;
             }
         }
         return d;
     }
 
     // bars since the last stroke, 9: none yet. A soft one counts as one that was a tenth of a bar ago
-    [MethodImpl(INLINE)] public static float since(Strokes* s, float b)
+    [MethodImpl(ONCE)] public static float since(Strokes* s, float b)
     {
         for (int i = s->n; i-- > 0;) if (s->at[i] <= b + 1e-3f) return max1(0, b - s->at[i]) + (s->how[i] < 1 ? .1f : 0);
         return 9;
@@ -547,7 +502,7 @@ static unsafe class Stage
             store(s->over_it + x, v * look->trace);
         }
     }
-    [MethodImpl(ONCE)] static int within(int y, int lines) => y < 0 ? 0 : y >= lines ? lines - 1 : y;
+    [MethodImpl(INLINE)] static int within(int y, int lines) => y < 0 ? 0 : y >= lines ? lines - 1 : y;
 
     // ---------------------------------------------------------------- 3: light
     // 1 in the light, 0 in the shadow, something between at the edge.

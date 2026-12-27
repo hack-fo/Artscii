@@ -1,8 +1,8 @@
-// Pool.cs - par_for(): one job at a time, cut into numbered pieces, taken by all cores.
+// Pool.cs - par_for(): a job, cut into numbered pieces, taken by all cores. Two jobs at a time: the picture, and what can wait for it.
 //
-// Everything hangs on one 64-bit ticket: upper half = number of pieces, lower half = next piece. Taking a piece is
+// Everything about a job hangs on one 64-bit ticket: upper half = number of pieces, lower half = next piece. Taking a piece is
 // a single atomic add, so a thread that wakes up late can never mix up two jobs: it reads count and number
-// together, and as long as it holds a valid piece the job cannot end and `job` cannot change.
+// together, and as long as it holds a valid piece the job cannot end and `fn` cannot change.
 // (.NET has Parallel.For for this. It makes 10 KB of objects for every picture.
 // To compare: dotnet publish -p:Full=true -p:Parallel=true, then --bench.)
 using System.Runtime.InteropServices;
@@ -11,27 +11,34 @@ using System.Threading;
 
 static unsafe partial class Demo
 {
-    // Each group on a cache line of its own, otherwise the cores keep taking the line away from each other.
-    [StructLayout(LayoutKind.Explicit, Size = 320)]
-    struct PoolState
+    // Each number that changes on a cache line of its own, otherwise the cores keep taking the line away from each other.
+    [StructLayout(LayoutKind.Explicit, Size = 256)]
+    struct Pieces
     {
+        [FieldOffset(0)] public delegate*<void*, int, void> fn;
+        [FieldOffset(8)] public void* ctx;
         [FieldOffset(64)] public long ticket;
         [FieldOffset(128)] public int open;                 // pieces not finished yet
-        [FieldOffset(192)] public int round;                // counts the jobs; the sleepers sleep on it
-        [FieldOffset(256)] public int asleep;
-        [FieldOffset(260)] public int busy;
-        [FieldOffset(264)] public delegate*<void*, int, void> fn;
-        [FieldOffset(272)] public void* ctx;
+        [FieldOffset(192)] public int busy;
+    }
+    [StructLayout(LayoutKind.Explicit, Size = 768)]
+    struct PoolState
+    {
+        [FieldOffset(64)] public Pieces now, later;         // of par_for(), of spare_for()
+        [FieldOffset(576)] public int round;                // counts the jobs; the sleepers sleep on it
+        [FieldOffset(640)] public int asleep;
     }
     static PoolState pool;
 
-    static bool Piece()
+    static bool Piece(Pieces* j)
     {
-        long t = Interlocked.Add(ref pool.ticket, 1) - 1;
+        long t = j->ticket;
+        if ((int)t >= (int)(t >> 32)) return false;         // nothing left. Only a look, or the ticket would be full after some days
+        t = Interlocked.Add(ref j->ticket, 1) - 1;
         int i = (int)t, n = (int)(t >> 32);
         if (i >= n) return false;
-        pool.fn(pool.ctx, i);
-        if (Interlocked.Add(ref pool.open, -1) == 0) sys_wake(ref pool.open);
+        j->fn(j->ctx, i);
+        if (Interlocked.Add(ref j->open, -1) == 0) sys_wake(ref j->open);
         return true;
     }
 
@@ -54,7 +61,7 @@ static unsafe partial class Demo
         for (; ; )
         {
             int seen = Volatile.Read(ref pool.round);
-            while (Piece()) ;
+            while (Piece(at(ref pool.now)) || Piece(at(ref pool.later))) ;          // after every piece the picture is asked first
             if (Soon(ref pool.round, seen)) continue;
             Interlocked.Add(ref pool.asleep, 1);
             sys_sleep_on(ref pool.round, seen);
@@ -67,28 +74,31 @@ static unsafe partial class Demo
     static void pool_init(int n) => options = new() { MaxDegreeOfParallelism = n };
     public static void par_for(int n, delegate*<void*, int, void> fn, void* ctx)
         => System.Threading.Tasks.Parallel.For(0, n, options, i => fn(ctx, i));
+    public static void spare_for(int n, delegate*<void*, int, void> fn, void* ctx) => par_for(n, fn, ctx);
 #else
     static void pool_init(int n) { while (--n > 0) sys_thread(&Worker, null); }
 
-    public static void par_for(int n, delegate*<void*, int, void> fn, void* ctx)
+    static void share(Pieces* j, int n, delegate*<void*, int, void> fn, void* ctx)
     {
         if (n <= 0) return;
         // a piece that calls par_for() itself, or a second thread at the same time: do it alone
-        if (n == 1 || Interlocked.Exchange(ref pool.busy, 1) != 0)
+        if (n == 1 || Interlocked.Exchange(ref j->busy, 1) != 0)
         {
             for (int i = 0; i < n; i++) fn(ctx, i);
             return;
         }
-        pool.fn = fn;
-        pool.ctx = ctx;
-        Interlocked.Exchange(ref pool.open, n);
-        Interlocked.Exchange(ref pool.ticket, (long)n << 32);
+        j->fn = fn;
+        j->ctx = ctx;
+        Interlocked.Exchange(ref j->open, n);
+        Interlocked.Exchange(ref j->ticket, (long)n << 32);
         Interlocked.Add(ref pool.round, 1);
         if (Volatile.Read(ref pool.asleep) != 0) sys_wake(ref pool.round);
-        while (Piece()) ;
-        for (int left; (left = Volatile.Read(ref pool.open)) != 0;)
-            if (!Soon(ref pool.open, left)) sys_sleep_on(ref pool.open, left);
-        Interlocked.Exchange(ref pool.busy, 0);
+        while (Piece(j)) ;
+        for (int left; (left = Volatile.Read(ref j->open)) != 0;)
+            if (!Soon(ref j->open, left)) sys_sleep_on(ref j->open, left);
+        Interlocked.Exchange(ref j->busy, 0);
     }
+    public static void par_for(int n, delegate*<void*, int, void> fn, void* ctx) => share(at(ref pool.now), n, fn, ctx);
+    public static void spare_for(int n, delegate*<void*, int, void> fn, void* ctx) => share(at(ref pool.later), n, fn, ctx);      // for work that can wait
 #endif
 }

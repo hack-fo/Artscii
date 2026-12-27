@@ -1,9 +1,17 @@
 // Test.cs - are the decoders and the music right, how fast are they, and does a broken file do any harm?
 //
-//   ./build.sh test                                            Linux; builds out/test/artscii with this file inside. Then:
+//   ./build.sh test                                            Linux; builds out/test/artscii with this file inside. Then,
+//                                                              other switches (--plan FILE) before --test:
 //   out/test/artscii --test track                              the own track against the check sums in docs/MUSIC.md
-//   out/test/artscii --test song FILE [OUT.bin [RATE]]         what Listen.cs hears, all of it into a file; RATE: after the change to it
-//   out/test/artscii --test decode TIMES FILE [OUT.f32 [RATE]] processor time of all cores together; the samples into a file
+//   out/test/artscii --test song FILE [OUT.bin]                what Listen.cs hears, all of it into a file
+//   out/test/artscii --test acts FILE [RATE]                   the shows for a song: before it is heard, and after. Bar, scene, first bar of
+//                                                              the scene, bars, colours, pace, age; then bar and kind of every stroke. RATE:
+//                                                              of the sound card, default 48000
+//   out/test/artscii --test drop WxH FILE                      a song is dropped on the running show, 60 pictures a second: when does it
+//                                                              play, when is its show there, how long do pictures take meanwhile, does the
+//                                                              scene go on without a jump when the show takes over
+//   out/test/artscii --test pool SECONDS                       two threads with short jobs: is every piece done exactly once
+//   out/test/artscii --test decode TIMES FILE [OUT.f32 [RATE]] processor time of all cores together; the samples into a file, at another RATE
 //   out/test/artscii --test light WxH FROM TO OUT.bin [SONG]   60 pictures a second, 8 x 14 floats each: mean of the linear light (sRGB,
 //                                                              Rec. 709) of 8 x 14 fields, every pixel counted. To count flashes
 //   out/test/artscii --test speed WxH STEP TIMES               processor time of a picture, a moment every STEP seconds of the show, best of
@@ -13,6 +21,8 @@
 //                                                              wrong byte ends the test. FIRST = number of the first round
 #if TEST && !WINDOWS
 using System.Runtime.InteropServices;
+using System.Threading;
+using static Engine;
 
 static unsafe partial class Demo
 {
@@ -75,20 +85,126 @@ static unsafe partial class Demo
             return wrong;
         }
 
-        static int analysis(byte* file, byte* save, int to)
+        static float* pcm;
+        static long frames;
+        static int rate;
+        static bool open(byte* file)                                        // all of it, nothing heard yet
         {
             nint bytes;
-            float* s;
-            long frames;
-            int rate;
             byte* all = file_load(file, &bytes);
-            if (all == null || !Decode.decode(all, bytes, &s, &frames, &rate)) { say(no_song); return 1; }
-            if (to != 0 && to != rate) { s = Decode.resample(s, &frames, rate, to); rate = to; }
+            float* s; long n; int r;
+            if (all == null || !Decode.decode(all, bytes, &s, &n, &r)) { say(no_song); return false; }
+            give(all);
+            pcm = s; frames = n; rate = r;
+            return true;
+        }
+
+        static void acts()
+        {
+            double bar = 0;
+            Show* w = Song.own->show;
+            word("song "u8); word(Song.own->mark & 0xffff, 0); word(" end "u8); word(w->end, 2); word(" bars "u8); word(w->bars, 0); line();
+            for (int i = 0; i < w->acts; bar += w->plan[i++].bars)
+            {
+                Act* p = w->plan + i;
+                word("act "u8); word(bar, 3); word(" "u8); end = Demo.word(end, scene_list[p->scene].name); word(" "u8); word(p->from, 3); word(" "u8); word(p->bars, 3); word(" "u8); word(p->turned, 0);
+                word(" "u8); word(p->pace, 4); word(" "u8); word(p->age, 4); line();
+            }
+            for (int i = 0; i < w->strokes; i++) { word("stroke "u8); word(w->stroke[i].bar, 4); word(" "u8); word(w->stroke[i].@is, 0); line(); }
+        }
+        static int plans(byte* file, int card)
+        {
+            if (!open(file)) return 1;
+            song_rate = card != 0 ? card : 48000;
+            Song.hear(pcm, frames, rate, false);
+            acts();
+            Song.hear(pcm, frames, rate, true);
+            acts();
+            return 0;
+        }
+
+        static double heard_at;
+        static int is_heard;
+        [UnmanagedCallersOnly] static uint dropped(void* file) { if (!song_load((byte*)file)) say(no_song); heard_at = now(); Volatile.Write(ref is_heard, 1); return 0; }
+        [UnmanagedCallersOnly]
+        static uint ear(void* _)                                            // the sound card asks for 10 ms, 100 times a second
+        {
+            float* block = stackalloc float[960];
+            for (long at = 0; ; at++) { music_render(block, at * 480, 480); usleep(10000); }
+        }
+        static int drop(byte* size, byte* file)
+        {
+            int w = (int)number(&size); size++;
+            int h = (int)number(&size), n = 0, jumps = 0, before = -1, turned = 0;
+            show_init();
+            show_size(w, h);
+            uint* bgra = (uint*)mem((nint)w * h * 4);
+            double* sum = stackalloc double[9];                             // before, while it is heard, after: milliseconds, worst, pictures
+            for (int i = 0; i < 9; i++) sum[i] = 0;
+            double start = now(), let_go = 0, plays = 0, next = start, was = 0, place = 0, slowest = 99, fastest = 0;
+            bool taken = false;
+            sys_thread(&ear, null);
+            while (Volatile.Read(ref is_heard) == 0 || now() < heard_at + 8)
+            {
+                double from = now();
+                if (let_go == 0 && from > start + 2) { let_go = from; sys_thread(&dropped, file); }
+                if (Song.own != null && plays == 0) plays = from;
+                int part = let_go == 0 ? 0 : is_heard == 0 ? 3 : 6;
+                show_draw(plays != 0 ? from - plays : from - start, bgra, w);
+                double ms = (now() - from) * 1000;
+                if (from > start + .5) { sum[part] += ms; sum[part + 2]++; if (ms > sum[part + 1]) sum[part + 1] = ms; }
+                if (plays != 0)
+                {
+                    if (before >= 0 && (before != act_scene || turned != engine_turned)) jumps++;
+                    else if (before >= 0) { double v = (act_bar - place) / (from - was); if (v < slowest) slowest = v; if (v > fastest) fastest = v; }
+                    before = act_scene; turned = engine_turned; place = act_bar; was = from;
+                    if (show->opening == 0 && !taken) { taken = true; n = pictures; }
+                }
+                next += 1 / 60.0;
+                if (next > now()) usleep((uint)((next - now()) * 1e6)); else next = now();
+            }
+            word("plays after "u8); word(plays - let_go, 2); word(" s, its show is there after "u8); word(heard_at - let_go, 2); word(" s. Milliseconds for a picture, average and worst: before "u8);
+            for (int i = 0; i < 9; i += 3) { word(sum[i] / sum[i + 2], 1); word(" "u8); word(sum[i + 1], 1); if (i < 6) word(i == 0 ? ", while it is heard "u8 : ", after "u8); }
+            word(". Changes of scene or colour in the first seconds "u8); word(jumps, 0); word(", the scene goes on by "u8); word(slowest, 3); word(" to "u8); word(fastest, 3); word(" bars a second"u8); line();
+            return 0;
+        }
+
+        // ---- short jobs, some of them calling par_for() again from inside, from two threads
+        static int bad, others, over;
+        static void one(void* c, int i) => Interlocked.Add(ref ((int*)c)[i], 1);
+        static void three(void* c, int i) => par_for(3, &one, (int*)c + 3 * i);
+        static int jobs(double until, uint r, bool second)
+        {
+            int* hit = (int*)take(5000 * 4);
+            int n = 0;
+            for (; now() < until; n++)
+            {
+                r = r * 1103515245 + 12345;
+                bool inside = (r >> 28) % 4 == 0;
+                int many = 1 + (int)((r >> 16) % ((r >> 12) % 10 != 0 ? 12 : 1600)), all = many * (inside ? 3 : 1);
+                delegate*<void*, int, void> fn = inside ? &three : &one;
+                if (second && r >> 30 != 0) spare_for(many, fn, hit); else par_for(many, fn, hit);
+                for (int i = 0; i < all; i++) { if (hit[i] != 1) Interlocked.Add(ref bad, 1); hit[i] = 0; }
+            }
+            return n;
+        }
+        [UnmanagedCallersOnly] static uint other(void* seconds) { others = jobs(now() + *(double*)seconds, 77, true); Interlocked.Add(ref over, 1); return 0; }
+        static int pool_test(double seconds)
+        {
+            sys_thread(&other, &seconds);
+            int n = jobs(now() + seconds, 1, false);
+            while (Volatile.Read(ref over) == 0) usleep(1000);
+            word(n, 0); word(" and "u8); word(others, 0); word(" jobs, pieces not done exactly once: "u8); word(bad, 0); line();
+            return bad;
+        }
+
+        static int analysis(byte* file, byte* save)
+        {
+            if (!open(file)) return 1;
             double t = busy();
-            Song* o = Song.analyse(s, frames, rate);
+            Song.hear(pcm, frames, rate, true);
             t = busy() - t;
-            if (o == null) { say(no_song); return 1; }
-            Heard* h = &o->heard;
+            Heard* h = &Song.own->heard;
             word("rate "u8); word(rate, 0); word(" sure "u8); word(h->sure, 0); word(" "u8); word(h->beat_sure, 3); word(" "u8); word(h->bar_sure, 3);
             word(" beats "u8); word(h->beats, 0); word(" bars "u8); word(h->bars, 0); word(" parts "u8); word(h->parts, 0); word(" steady "u8); word(h->steady, 0);
             word(" metre "u8); word(h->metre, 0); word(" best "u8); word(h->best, 0); word("  "u8); word(t, 0); word(" ms, bytes a step "u8); word(Listen.used, 1); word(" of 448 and "u8); word(Listen.used_result, 2); word(" of 9"u8); line();
@@ -125,8 +241,12 @@ static unsafe partial class Demo
             if (to != 0)
             {
                 double t = busy();
-                float* two = Decode.resample(s, &frames, rate, to);
-                word(", resampled in "u8); word(busy() - t, 1); word(" ms, frames "u8); word(frames, 0);
+                Decode.Rate* card = Decode.rate_new(rate, to);
+                long n = frames * to / rate;
+                float* two = (float*)take((nint)n * 8);
+                Decode.rate_play(card, s, frames, 0, two, n);
+                frames = n;
+                word(", at the other rate in "u8); word(busy() - t, 1); word(" ms, frames "u8); word(frames, 0);
                 give(s); s = two;
             }
             line();
@@ -151,7 +271,7 @@ static unsafe partial class Demo
             w = (int)number(&size); size++;
             h = (int)number(&size);
             int n = (int)((to - from) * 60 + .5);
-            if (song != null && (song_rate = song_load(song)) == 0) { say(no_song); return 1; }
+            if (song != null && !song_load(song)) { say(no_song); return 1; }
             show_init();
             show_size(w, h);
             bgra = (uint*)mem((nint)w * h * 4);
@@ -175,6 +295,8 @@ static unsafe partial class Demo
             show_size(w, h);
             uint* bgra = (uint*)mem((nint)w * h * 4);
             double bar = 0, all_sum = 0, all_worst = 0;
+            Act* plan = show->plan;
+            int acts = show->acts;
             for (int i = 0; i < acts; bar += plan[i++].bars)
             {
                 if (plan[i].bars == 0) continue;
@@ -188,7 +310,7 @@ static unsafe partial class Demo
                     sum += best;
                     if (best > worst) worst = best;
                 }
-                end = num(end, bar, 3, 0); word("  "u8); end = put(end, scene_list[plan[i].scene].name);
+                end = num(end, bar, 3, 0); word("  "u8); end = Demo.word(end, scene_list[plan[i].scene].name);
                 word("  average "u8); word(sum / n, 2); word("  worst "u8); word(worst, 2); line();
                 all_sum += sum; all_n += n;
                 if (worst > all_worst) all_worst = worst;
@@ -230,29 +352,42 @@ static unsafe partial class Demo
                 float* pcm = null;
                 long frames = 0;
                 int rate = 0;
+                Decode.begun = any(4) != 0 ? &begun : null;                 // plays at once, as in the show
                 if (Decode.decode(p, n, &pcm, &frames, &rate))
                 {
                     played++;
-                    int to = any(2) != 0 ? 48000 : 44100;
-                    float* other = any(20) != 0 ? null : Decode.resample(pcm, &frames, rate, to), q = other != null ? other : pcm;
-                    if (other != null) rate = to;
-                    for (long i = 0; i < 2 * frames; i++) sum += q[i];
-                    Song* o = frames > rate ? Song.analyse(q, frames, rate) : null;       // as if it were played
+                    for (long i = 0; i < 2 * frames; i++) sum += pcm[i];
+                    song_rate = any(2) != 0 ? 48000 : 44100;
+                    if (frames >= rate) Song.hear(pcm, frames, rate, true);
+                    Song* o = Song.own;
                     if (o != null)
                     {
                         heard++;
-                        Song.play(o, q, frames, rate);
-                        for (int i = 0; i < 50; i++) { Beat b; Song.at(o, (double)any((nint)frames) / rate, &b); sum += b.bar + b.beat + b.all; }
-                        Song.own = null;
-                        give(o);
+                        Hall room; float* sound = (float*)&room;
+                        for (int i = 0; i < 50; i++)
+                        {
+                            Beat b;
+                            double t = (double)any((nint)frames) / rate;
+                            Song.at(o, t, &b);
+                            direct();
+                            double start;
+                            Act* a = act_at(b.bar, &start);
+                            act_on(a, (float)start, &b);
+                            stage_drums(&b, 16);
+                            Song.render(o, sound, (long)(t * song_rate), 480);
+                            sum += b.bar + b.beat + b.all + b.k + engine_light;
+                            for (int q = 0; q < 960; q++) sum += sound[q];
+                        }
+                        show = built_in;
+                        Song.none();
                     }
-                    give(other); give(pcm);
+                    give(pcm);
                 }
                 give(p);
                 if (sum - sum != 0) { word("A SAMPLE THAT IS NO NUMBER in round "u8); word(round, 0); line(); return 4; }
                 if (guard != 1) { word("MEMORY NOT GIVEN BACK in round "u8); word(round, 0); line(); return 4; }
             }
-            word(round - first, 0); word(" broken files, "u8); word(played, 0); word(" of them still played, "u8); word(heard, 0); word(" analysed, no harm done"u8); line();
+            word(round - first, 0); word(" broken files, "u8); word(played, 0); word(" of them still played, "u8); word(heard, 0); word(" heard and shown, no harm done"u8); line();
             return 0;
         }
 
@@ -261,7 +396,10 @@ static unsafe partial class Demo
             end = text = (byte*)mem(4096);
             byte* v = argc > 1 ? argv[1] : Text("1"u8);
             if (same(argv[0], "track"u8)) return track();
-            if (same(argv[0], "song"u8) && argc > 1) { byte* r = argc > 3 ? argv[3] : Text("0"u8); return analysis(argv[1], argc > 2 ? argv[2] : null, (int)number(&r)); }
+            if (same(argv[0], "song"u8) && argc > 1) return analysis(argv[1], argc > 2 ? argv[2] : null);
+            if (same(argv[0], "acts"u8) && argc > 1) { byte* r = argc > 2 ? argv[2] : Text("0"u8); return plans(argv[1], (int)number(&r)); }
+            if (same(argv[0], "drop"u8) && argc > 2) return drop(v, argv[2]);
+            if (same(argv[0], "pool"u8)) return pool_test(number(&v));
             if (same(argv[0], "decode"u8) && argc > 2) { byte* r = argc > 4 ? argv[4] : Text("0"u8); return decode((int)number(&v), argv[2], argc > 3 ? argv[3] : null, (int)number(&r)); }
             if (same(argv[0], "light"u8) && argc > 4) { byte* a = argv[2], b = argv[3]; return light(v, number(&a), number(&b), argv[4], argc > 5 ? argv[5] : null); }
             if (same(argv[0], "speed"u8) && argc > 3) { byte* a = argv[2], b = argv[3]; return speed(v, number(&a), (int)number(&b)); }

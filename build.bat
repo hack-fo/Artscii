@@ -12,6 +12,8 @@ rem Then open a new command window and start build.bat.
 rem
 rem Before it, if wanted:
 rem    set "TITLE=TEXT"    built-in --title        set "SIGN=TEXT"   built-in --sign
+rem    set "SONG=NAME"     started without a song, the program plays the file of this name in its own folder
+rem    set "PLAN=FILE"     built-in --plan (docs\PLAN.md)
 rem    set PACK=0          artscii.exe is the plain program, with the test switches; otherwise it is packed (docs\PRESS.md)
 rem                        and artscii-plain.exe lies beside it
 rem    set PRESS=-t 120    the packer searches for two minutes; it prints what it found, which is as good as searching again
@@ -61,7 +63,7 @@ dotnet publish -r win-x64 -p:Lld=true "-p:ImportLibs=%LIBS%." %MORE%
 if errorlevel 1 goto failed
 if "%PACK%"=="0" goto size
 move /y out\artscii.exe out\artscii-plain.exe >nul
-dotnet build -c Release -v quiet -o out\press tools\press\press.csproj
+dotnet build -c Release -v quiet tools\press\press.csproj
 if errorlevel 1 goto failed
 dotnet out\press\press.dll out\artscii-plain.exe out\artscii.exe -v %PRESS%
 if errorlevel 1 goto failed

@@ -4,32 +4,31 @@
 // The plan has 88 bars as well, so picture and music go round together.
 using System.Runtime.CompilerServices;
 
-#pragma warning disable CS0649              // Act comes out of a table
-struct Act { public byte scene, from, bars, turned; }           // from: the bar of the scene where the act begins; turned: other colours, see engine_turned
-
 static unsafe partial class Demo
 {
     const int TITLE = 0, CUBE = 1, KNOT = 2, TUNNEL = 3, TOWER = 4, WHIRL = 5, MIRRORS = 6, SCENES = 7;
     static Scene* scene_list;
-    static Act* plan;
-    static int acts;
 
-    static void scenes()
+    // Before anything else: a song may ask for them while the window opens. false = something is wrong with the plan file
+    static bool scenes(byte* plan, nint bytes)
     {
         scene_list = (Scene*)mem(SCENES * sizeof(Scene));
-        // One line each: number, name, bars, frame, rows
-        add(TITLE, "title"u8, SceneTitle.BARS, &SceneTitle.frame, &stage_rows);
-        add(CUBE, "cube"u8, SceneCube.BARS, &SceneCube.frame, &stage_rows);
-        add(KNOT, "knot"u8, SceneKnot.BARS, &SceneKnot.knot, &stage_rows);
-        add(TUNNEL, "tunnel"u8, SceneKnot.BARS, &SceneKnot.tunnel, &stage_rows);
-        add(TOWER, "tower"u8, SceneTower.BARS, &SceneTower.frame, &stage_rows);
-        add(WHIRL, "whirl"u8, SceneWhirl.BARS, &SceneWhirl.frame, &stage_rows);
-        add(MIRRORS, "mirrors"u8, SceneMirrors.BARS, &SceneMirrors.frame, &SceneMirrors.rows);
-        // and here what they do once, at the start of the program
-        stage_init();
-        SceneWhirl.init();
-        SceneMirrors.init();
-
+        // One line each: number, bars, frame, rows. The names stand in plan_words, Main.cs
+        add(TITLE, SceneTitle.BARS, &SceneTitle.frame, &stage_rows);
+        add(CUBE, SceneCube.BARS, &SceneCube.frame, &stage_rows);
+        add(KNOT, SceneKnot.BARS, &SceneKnot.knot, &stage_rows);
+        add(TUNNEL, SceneKnot.BARS, &SceneKnot.tunnel, &stage_rows);
+        add(TOWER, SceneTower.BARS, &SceneTower.frame, &stage_rows);
+        add(WHIRL, SceneWhirl.BARS, &SceneWhirl.frame, &stage_rows);
+        add(MIRRORS, SceneMirrors.BARS, &SceneMirrors.frame, &SceneMirrors.rows);
+        byte* name = plan_words + NAMES;
+        for (int i = 0; i < SCENES; i++) { scene_list[i].name = name; while (*name++ > ' ') ; }
+        if (!plan_read(plan, bytes)) return false;
+        show = built_in = direct_song(null);
+        return true;
+    }
+    static void composed(Show* w)                               // the plan of the own track
+    {
         System.ReadOnlySpan<byte> table = [                     // scene, from which bar of it, how many bars, colours changed
             TITLE, 0, 0, 0,                                     // only with --title
             CUBE, 0, 16, 0,                                     // 16: wound up to nothing, and with the drop comes
@@ -44,14 +43,17 @@ static unsafe partial class Demo
             MIRRORS, 0, 4, 2,
             TOWER, 0, 8, 2,                                     // 64: half time; at the end the fall into the dark
             CUBE, 16, 16, 0];                                   // 72: back with the finale, taken apart, solved
-        acts = table.Length / sizeof(Act);
-        plan = (Act*)mem(table.Length);
-        for (int i = 0; i < table.Length; i++) ((byte*)plan)[i] = table[i];
-        if (text_title->n > 0) { plan[0].bars = plan[1].from = 3; plan[1].bars = 13; }
+        for (int i = 0; i < table.Length; i += 4)
+        {
+            Act* p = w->plan + w->acts++;
+            p->scene = table[i]; p->from = table[i + 1]; p->bars = table[i + 2]; p->turned = table[i + 3];
+            p->pace = p->age = 1;
+        }
+        if (text_title->n > 0) { w->plan[0].bars = w->plan[1].from = 3; w->plan[1].bars = 13; }
     }
-    [MethodImpl(INLINE)] static void add(int no, System.ReadOnlySpan<byte> name, float bars, delegate*<Beat*, int, int, float, void> frame, delegate*<Beat*, Field*, int, int, void> rows)
+    [MethodImpl(INLINE)] static void add(int no, float bars, delegate*<Beat*, int, int, float, void> frame, delegate*<Beat*, Field*, int, int, void> rows)
     {
         Scene* s = scene_list + no;
-        s->name = Text(name); s->bars = bars; s->frame = frame; s->rows = rows;
+        s->bars = bars; s->frame = frame; s->rows = rows;
     }
 }

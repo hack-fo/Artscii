@@ -98,7 +98,7 @@ static unsafe class SceneKnot
 
     // ---------------------------------------------------------------- inside it
     // Where the cubes fly and how they tumble: an axis, and five numbers 0..1.
-    static sbyte* loose => Table<sbyte>([
+    static sbyte* loose { [MethodImpl(INLINE)] get => Table<sbyte>([
         25, -26, 127, 100, 53, 93, 90, 118,
         25, -127, 86, 93, 118, 123, 2, 110,
         127, 92, -69, 122, 19, 124, 113, 104,
@@ -125,7 +125,7 @@ static unsafe class SceneKnot
         -127, 3, 39, 16, 9, 9, 110, 81,
         70, -43, 127, 21, 86, 40, 90, 58,
         -127, -64, 90, 100, 12, 74, 25, 103,
-        3, 127, 12, 126, 23, 122, 102, 61]);
+        3, 127, 12, 126, 23, 122, 102, 61]); }
 
     static void line_at(float* p, float z)                          // the middle of the tunnel
     {
@@ -134,7 +134,7 @@ static unsafe class SceneKnot
         p[2] = z;
     }
     // There, and looking from `back` before it to `ahead` after it.
-    [MethodImpl(INLINE)] static Cam in_line(float z, float back, float ahead, float* up, float fov)
+    [MethodImpl(ONCE)] static Cam in_line(float z, float back, float ahead, float* up, float fov)
     {
         Pad pad; float* p = (float*)&pad;
         line_at(p, z); line_at(p + 3, z + ahead); line_at(p + 6, z - back);

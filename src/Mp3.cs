@@ -190,15 +190,15 @@ static unsafe partial class Decode
 
     struct Two { Part a, b; }
 
-    static float quarter(int e)                                             // 2 to the power of e / 4
+    [MethodImpl(INLINE)] static float quarter(int e)                                             // 2 to the power of e / 4
     {
         float* root = Table<float>([1, 1.1892071f, 1.4142136f, 1.6817928f]);
         int two = (127 + (e >> 2)) << 23;
         return root[e & 3] * *(float*)&two;
     }
 
-    static byte* slen => Table<byte>([0, 1, 2, 3, 48, 17, 18, 19, 33, 34, 35, 49, 50, 51, 66, 67]); // MPEG 1: the length in the first bands * 16 + in the last ones
-    static byte* bends => Table<byte>([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 3, 3, 3, 2, 0]);
+    static byte* slen { [MethodImpl(INLINE)] get => Table<byte>([0, 1, 2, 3, 48, 17, 18, 19, 33, 34, 35, 49, 50, 51, 66, 67]); } // MPEG 1: the length in the first bands * 16 + in the last ones
+    static byte* bends { [MethodImpl(INLINE)] get => Table<byte>([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 3, 3, 3, 2, 0]); }
     static byte* which => Table<byte>([                             // which of the trees a table number means, + 16 * how many more bits follow a 15; 255 = all is 0
         255, 0, 1, 2, 255, 3, 4, 5, 6, 7, 8, 9, 10, 11, 255, 12, 29, 45, 61, 77, 109, 141, 173, 221, 78, 94, 110, 126, 142, 158, 190, 222]);
     static byte* many => Table<byte>([                              // MPEG 2: how many scales have the 1st, 2nd.. length; long, short, mixed bands
@@ -497,7 +497,7 @@ static unsafe partial class Decode
         {
             tables();
             m.band = band + 35 * (r == 8 ? 6 : r > 5 ? 5 : r);
-            par_for(pieces(m.count, GROUP), &group, &m);
+            in_order(pieces(m.count, GROUP), &group, &m, m.pcm, m.total, *rate);
         }
         give(row);
         *stereo = m.pcm;

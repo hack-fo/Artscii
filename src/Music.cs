@@ -14,7 +14,6 @@ static unsafe partial class Demo
 {
     static void music_init(int rate) => Track.init(rate);
     public static float music_length() { Song* o = Song.own; return o != null ? Song.length(o) : Track.length(); }
-    [MethodImpl(INLINE)] public static bool song_sure() { Song* o = Song.own; return o != null && o->heard.sure == Listen.SURE && o->heard.metre == 4; }     // beats, bars and parts of somebody's song are known
     public static void music_at(double t, Beat* b) { Song* o = Song.own; if (o != null) Song.at(o, t, b); else Track.at(t, b); }
     static void music_render(float* stereo, long first, long frames)
     {
@@ -102,7 +101,7 @@ static unsafe class Track
         "KKKKKKKK........KKKKKKKK..........KKKKKKKKKK"u8 +
         "L..M...NO.......P...L..NO...P...O.MNP...O.ML"u8); }
     static byte* chords { [MethodImpl(INLINE)] get => Text("01230123012301230123012301230123002321030123"u8); }
-    static sbyte* root => Table<sbyte>([31, 29, 27, 26]);             // G1 F1 Eb1 D1, as MIDI notes
+    static sbyte* root { [MethodImpl(INLINE)] get => Table<sbyte>([31, 29, 27, 26]); }             // G1 F1 Eb1 D1, as MIDI notes
     static sbyte* tones { [MethodImpl(INLINE)] get => Table<sbyte>([55, 58, 62, 69, 53, 57, 60, 67, 51, 58, 62, 67, 54, 57, 60, 66]); }      // four chords of four
     // Slow moves: where a control stands at the end of every slot (0-9). It goes there in a straight line; only when the
     // slot begins with a crash it is there at once.

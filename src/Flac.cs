@@ -34,7 +34,7 @@ static unsafe partial class Decode
         }
         return c;
     }
-    [MethodImpl(INLINE)] static void crc_table()
+    [MethodImpl(ONCE)] static void crc_table()
     {
         if (crc != null) return;
         crc = (ushort*)mem(8 * 256 * 2);
@@ -267,7 +267,7 @@ static unsafe partial class Decode
         }
     }
 
-    static bool decode_flac(byte* file, nint bytes, float** stereo, long* frames, int* rate)
+    [MethodImpl(INLINE)] static bool decode_flac(byte* file, nint bytes, float** stereo, long* frames, int* rate)
     {
         Flac f = default;
         nint at = 4;
@@ -288,7 +288,7 @@ static unsafe partial class Decode
         f.start = at;
         for (at = bytes; at-- > f.start;) if (frame(&f, at, -1, spot) != 0) { f.total = spot[0] + spot[1]; break; }     // the last frame knows how long it is
         if (at < f.start || f.total > LONGEST || (f.pcm = (float*)take((nint)f.total * 8 + 32)) == null) return false;
-        par_for(pieces(bytes - f.start, PIECE), &flac_piece, &f);
+        in_order(pieces(bytes - f.start, PIECE), &flac_piece, &f, f.pcm, f.total, *rate);
         *stereo = f.pcm;
         *frames = f.total;
         return true;

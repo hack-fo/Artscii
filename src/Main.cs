@@ -10,16 +10,18 @@ using static Engine;
 
 static unsafe partial class Demo
 {
-    static int hud, want_window, want_gdi, want_mute, threads, song_rate, width, height;
+    static int hud, want_window, want_gdi, want_mute, threads, width, height;
+    public static int song_rate;                    // what the sound card gets
     static int quit, paused, sound_order;
     static byte* own_song;                          // a file given on the command line
 
     static double floor_(double x) { double n = (long)x; return n > x ? n - 1 : n; }
-    static double abs_(double x) => x < 0 ? -x : x;
+    [MethodImpl(INLINE)] static double abs_(double x) => x < 0 ? -x : x;
 
     // ---- small text ---------------------------------------------------------------------------------------------
     static byte* put(byte* p, byte* s) { while (*s != 0) *p++ = *s++; *p = 0; return p; }
     static byte* put(byte* p, System.ReadOnlySpan<byte> s) => put(p, Text(s));
+    static byte* word(byte* p, byte* s) { while (*s > ' ') *p++ = *s++; *p = 0; return p; }        // only the first word
 
     static byte* num(byte* p, double v, int digits, int decimals)       // right-aligned to `digits` before the point
     {
@@ -53,6 +55,72 @@ static unsafe partial class Demo
         }
     }
 
+    // ---- a plan file: docs/PLAN.md --------------------------------------------------------------------------------
+    // Shown when a line is wrong. The words of the scenes and of the colours are also what a line is compared with
+    public static byte* plan_words => Text("(0 = no such file)\nSCENE+BAR LENGTH COLOURS # comment\nSCENE: title cube knot tunnel tower whirl mirrors auto\nLENGTH: 1 to 9999 bars, 1s = second, * = up to the next part\nCOLOURS: rgb brg grb bgr gbr\n"u8);
+    public const int NAMES = 61, COLOURS = 179;                                // where they begin: in the order of Show.cs; for every engine_turned what red, green and blue are shown as
+
+    static byte* blank(byte* p)                                         // on to the next word of the line, or to its end
+    {
+        while (*p != '\n' && (sbyte)*p <= ' ') p++;                     // \r, too, and the three signs that some editors put first: they are below 0
+        if (*p == '#') while (*p != '\n') p++;
+        return p;
+    }
+    static int which(byte** s, int list)                                // the number of the word in the list, and behind it; if it is not there, `s` stays
+    {
+        byte* l = plan_words + list;
+        for (int n = 0; ; n++)
+        {
+            byte* p = *s;
+            while (*l > ' ' && *p == *l) { p++; l++; }
+            if (*l <= ' ') { *s = blank(p); return n; }
+            while (*l > ' ') l++;
+            if (*l++ != ' ') return n + 1;
+        }
+    }
+    [MethodImpl(INLINE)] static float value(byte** s)                                        // seconds are below 0
+    {
+        float v = (float)number(s);
+        if (**s == 's') { v = -v; ++*s; }
+        *s = blank(*s);
+        return v;
+    }
+    static bool plan_read(byte* p, nint bytes)                          // behind the last one stands a \n
+    {
+        plan_line = (Act*)mem((PLAN_MOST + 1) * sizeof(Act));
+        int line = 0;
+        byte* end = p + bytes;
+        if (p != null) for (bool wrong = false; !wrong; p++)
+        {
+            if (p > end) return true;
+            line++;
+            p = blank(p);
+            if (*p == '\n') continue;
+            Act* l = plan_line + plan_lines++;
+            int scene = l->scene = which(&p, NAMES);
+            l[1].scene = SCENES;                                        // behind the last line: go on by yourself
+            wrong = scene > SCENES || plan_lines == PLAN_MOST;
+            if (*p == '+' && scene < SCENES)
+            {
+                p++;
+                l->from = whole(value(&p));
+                wrong |= l->from < 0 || l->from >= scene_list[scene].bars;
+            }
+            if (*p == '*') p = blank(p + 1);
+            else if (*p >= '0' && *p <= '9')
+            {
+                int bars = whole(l->bars = value(&p));
+                wrong |= bars == 0 || (uint)(bars + 9999) > 2 * 9999;
+            }
+            if (scene < SCENES && *p != '\n') l->turned = which(&p, COLOURS);
+            wrong |= *p != '\n';
+        }
+        Room room; p = put((byte*)&room, "Plan, line "u8);
+        put(put(num(p, line, 4, 0), ": "u8), plan_words);
+        say((byte*)&room);
+        return false;
+    }
+
     // ---- which scene --------------------------------------------------------------------------------------------
     // The bars of the show are counted through: the music begins again after its last second, the show goes on.
     static double bar_at(double t) { Beat b; music_at(t, &b); return b.bar; }
@@ -61,20 +129,18 @@ static unsafe partial class Demo
     static Act* act_at(double bar, double* start)
     {
         double all = 0;
-        for (int i = 0; i < acts; i++) all += plan[i].bars;
+        Act* p = show->plan, last = p + show->acts - 1;
+        for (Act* q = p; q <= last; q++) all += q->bars;
         double at = floor_(bar / all) * all;
-        Act* p = plan;
-        while (p < plan + acts - 1 && bar >= at + p->bars) at += p++->bars;
+        while (p < last && bar >= at + p->bars) at += p++->bars;
         *start = at;
         return p;
     }
 
-    [MethodImpl(INLINE)] static double time_of(double bar)                                   // the bars only ever grow: halve until found
+    [MethodImpl(INLINE)] static double time_of(double bar)
     {
-        double len = music_length(), all = round_(), n = floor_(bar / all), a = 0, b = len;
-        bar -= n * all;
-        while (b - a > 1e-4) { double m = (a + b) / 2; if (bar_at(m) < bar) a = m; else b = m; }
-        return n * len + b;
+        double all = round_(), n = floor_(bar / all);
+        return n * music_length() + second_of(Song.own, bar - n * all);
     }
 
     static double jump(double t, int by)                                // where the act before or after this one starts
@@ -109,36 +175,35 @@ static unsafe partial class Demo
         if (key == '<') t = jump(t, -1);
         if (key == '>') t = jump(t, 1);
         clock_set(t, 0);                                                // the sound thread lets it run again
-        Interlocked.Add(ref sound_order, 1);
+        sound_again();
     }
+    public static void sound_again() => Interlocked.Add(ref sound_order, 1);
+    public static void from_the_start() { paused = 0; clock_set(0, 0); }
 
     // ---- a song from a file -------------------------------------------------------------------------------------
-    static int card_rate;                           // what the sound card runs at, 0 = not known yet
-    static Song* song_before;                       // the one that played before this one
-    static float song_ms;                           // milliseconds listen() took
+    // It plays as soon as its first minute is decoded; when all of it has been heard, the show made for it takes over.
+    static float* song_before, now_playing;         // the samples of the song before: whoever called song_load() may give them back half a second later
     static byte* no_song => Text("Cannot play this file. FLAC up to 24 bits, MP3 or WAV.\n"u8);
 
-    [MethodImpl(INLINE)] static int song_load(byte* path)                // decodes, looks for the beat; returns the rate, 0 = cannot play it
+    static void begun(float* pcm, long frames, int rate)
     {
-        float* s = null;
+        song_rate = card_rate();
+        if (song_rate == 0) song_rate = rate;
+        if (frames >= rate) Song.hear(pcm, frames, rate, false);        // shorter than a second is no song
+    }
+    [MethodImpl(INLINE)] static bool song_load(byte* path)                                   // returns when it is heard, too. false = cannot play it
+    {
+        float* pcm = null;
         long frames = 0;
         nint bytes;
         int rate = 0;
         byte* file = file_load(path, &bytes);
-        bool ok = file != null && Decode.decode(file, bytes, &s, &frames, &rate) && frames > rate;      // shorter than a second is no song
+        Decode.begun = &begun;
+        if (file != null && Decode.decode(file, bytes, &pcm, &frames, &rate) && frames >= rate) Song.hear(pcm, frames, rate, true);
         give(file);
-        double from = now();
-        Song* song = ok ? Song.analyse(s, frames, rate) : null;     // before the change of the rate: the same show on every computer
-        song_ms = (float)((now() - from) * 1000);
-        if (song == null) { give(s); return 0; }
-        if (card_rate != 0 && card_rate != rate)                    // then the system has nothing left to convert
-        {
-            float* same = Decode.resample(s, &frames, rate, card_rate);
-            if (same != null) { give(s); s = same; rate = card_rate; }
-        }
-        song_before = Song.own;
-        Song.play(song, s, frames, rate);
-        return rate;
+        if (Song.own == null || Song.own->pcm != pcm) { give(pcm); return false; }      // no such file, or no memory
+        song_before = now_playing; now_playing = pcm;
+        return true;
     }
 
     // ---- pace ---------------------------------------------------------------------------------------------------
@@ -203,7 +268,7 @@ static unsafe partial class Demo
 
     static byte* hud_text;                          // three lines of 64
     static double hud_next;
-    static void rate_display(uint* bgra, int pitch, byte* scene)
+    [MethodImpl(INLINE)] static void rate_display(uint* bgra, int pitch, byte* scene)
     {
         // what stands there changes only four times a second, otherwise nobody can read it
         double t = now(), sum = 0, worst = 0, ms = 0, most = 0;
@@ -227,7 +292,7 @@ static unsafe partial class Demo
             p = put(p, "MS   "u8); p = num(p, draw[(pictures - 1) % KEEP], 3, 1);
             p = put(p, "  AVERAGE "u8); p = num(p, ms / n, 3, 1);
             p = put(p, "  WORST "u8); num(p, most, 3, 1);
-            put(hud_text + 128, scene);
+            word(hud_text + 128, scene);
         }
         for (int i = 0; i < 3; i++) if (hud_text[i * 64] != 0) letters(bgra, pitch, i, hud_text + i * 64);
     }
@@ -238,7 +303,9 @@ static unsafe partial class Demo
         gap = (float*)mem(KEEP * 4);
         draw = (float*)mem(KEEP * 4);
         hud_text = (byte*)mem(3 * 64);
-        scenes();
+        stage_init();
+        SceneWhirl.init();
+        SceneMirrors.init();
         engine_first();
     }
 
@@ -249,16 +316,15 @@ static unsafe partial class Demo
         mem_part(0);
     }
 
-    static Scene* picture(double t, uint* bgra, int pitch)
+    [MethodImpl(INLINE)] static Scene* picture(double t, uint* bgra, int pitch)
     {
         Beat b;
-        double start, len = music_length(), n = floor_(t / len);
+        direct();
+        double start, len = music_length(), n = floor_(t / len), before = n * round_();
         music_at(t - n * len, &b);
-        double bar = n * round_() + b.bar;
-        Act* p = act_at(bar, &start);
+        Act* p = act_at(before + b.bar, &start);
+        act_on(p, (float)(start - before), &b);
         Scene* s = scene_list + p->scene;
-        b.k = (float)((p->from + bar - start) / s->bars);
-        engine_turned = p->turned;
         engine_draw(&b, s, bgra, pitch);
         return s;
     }
@@ -279,6 +345,8 @@ static unsafe partial class Demo
         uint* bgra = (uint*)mem((nint)width * height * 4);
         byte* report = (byte*)mem(8192), p = report;
         double bar = 0, all = 0;
+        Act* plan = show->plan;
+        int acts = show->acts;
         for (int i = 0; i < acts; i++) all += plan[i].bars;
         p = num(p, width, 0, 0); p = put(p, " x "u8); p = num(p, height, 0, 0); p = put(p, ", "u8); p = num(p, threads, 0, 0);
         p = put(p, " threads. Milliseconds for one picture:\n"u8);
@@ -312,7 +380,7 @@ static unsafe partial class Demo
             n -= 3;
             p = num(p, bar, 5, 0); p = put(p, "  "u8);
             byte* line = p;
-            p = put(p, s->name);
+            p = word(p, s->name);
             while (p - line < 9) *p++ = (byte)' ';
             p = num(p, least, 5, 2); p = num(p, sum / n, 5, 2); p = num(p, worst, 5, 2);
             p = put(p, " |"u8);
@@ -390,7 +458,31 @@ static unsafe partial class Demo
         byte* text = (byte*)mem((nint)(h->beats + h->bars + 2 * h->parts) * 12 + 256), p = put(text, "{\""u8);
         p = list(p, "beats"u8, h->beats); p = list(p, "bars"u8, h->bars); p = list(p, "parts"u8, h->parts); p = list(p, "drops"u8, h->parts);
         p = put(p, "sure\": {\"beat\": "u8); p = num(p, h->beat_sure, 0, 3); p = put(p, ", \"bar\": "u8); p = num(p, h->bar_sure, 0, 3);
-        p = put(p, "}, \"ms\": "u8); p = num(p, song_ms, 0, 1); put(p, "}\n"u8);
+        p = put(p, "}, \"ms\": "u8); p = num(p, Song.ms, 0, 1); put(p, "}\n"u8);
+        say(text);
+        return 0;
+    }
+
+    // --acts: the show of this music as a plan file, with the second where every line begins.
+    static int acts()
+    {
+        direct();
+        byte* text = (byte*)mem((nint)show->acts * 80 + 64), p = put(text, ""u8);
+        double bar = 0;
+        for (Act* a = show->plan, end = a + show->acts; a < end; bar += a++->bars)
+        {
+            byte* line = p;
+            if (a->bars == 0) continue;
+            p = word(p, scene_list[a->scene].name);
+            if (a->from >= 1) p = num(put(p, "+"u8), floor_(a->from), 0, 0);
+            while (p - line < 12) *p++ = (byte)' ';
+            double from = bar != 0 ? time_of(bar) : 0, last = time_of(bar + a->bars) - from;
+            if (a->bars < 1) p = put(num(p, last < 1 ? 1 : last, 4, 1), "s"u8);         // a plan file has no shorter ones
+            else p = num(p, a->bars, 4, a->bars == whole(a->bars) ? 0 : 2);
+            while (p - line < 20) *p++ = (byte)' ';
+            for (int k = 0; k < 3; k++) *p++ = plan_words[COLOURS + 4 * a->turned + k];
+            p = put(p, "   # "u8); p = num(p, from, 4, 1); p = put(p, "\n"u8);
+        }
         say(text);
         return 0;
     }
@@ -399,17 +491,21 @@ static unsafe partial class Demo
     // The switches. Returns the exit code, or -1 = none that ends here: open the window.
     static int app_main(int argc, byte** argv)
     {
-        byte* title = Text(TITLE_TEXT), sign = Text(SIGN_TEXT);
+        byte* title = Text(TITLE_TEXT), sign = Text(SIGN_TEXT), plan = Text(PLAN_TEXT);
+        nint bytes = PLAN_TEXT.Length - 1;                              // of the plan
 #if !SMALLEST
         byte* shot_file = null, wav_file = null;
         double shot_t = 0, bench_s = 0;
         int w = 1080, h = 1920;
-        bool listen_only = false;
+        bool listen_only = false, acts_only = false;
+#endif
+#if TEST
+        int test = argc;
 #endif
         for (int i = 1; i < argc; i++)
         {
 #if TEST
-            if (same(argv[i], "--test"u8)) break;
+            if (same(argv[i], "--test"u8)) { test = i + 1; break; }
 #endif
             byte* a = argv[i], v = i + 1 < argc ? argv[i + 1] : Text(""u8);
 #if !SMALLEST
@@ -417,6 +513,7 @@ static unsafe partial class Demo
             else if (same(a, "--bench"u8)) { bench_s = number(&v); if (bench_s > 0) i++; else bench_s = 10; }
             else if (same(a, "--wav"u8) && *v != 0) { wav_file = v; i++; }
             else if (same(a, "--listen"u8) && *v != 0) { own_song = v; listen_only = true; i++; }
+            else if (same(a, "--acts"u8)) acts_only = true;
             else if (same(a, "--size"u8) && *v != 0) { w = (int)number(&v); if (*v != 0) v++; h = (int)number(&v); i++; }
             else
 #endif
@@ -427,6 +524,12 @@ static unsafe partial class Demo
             else if (same(a, "--rate"u8)) hud = 1;
             else if (same(a, "--title"u8)) { title = v; i++; }
             else if (same(a, "--sign"u8)) { sign = v; i++; }
+            else if (same(a, "--plan"u8))
+            {
+                plan = file_load(v, &bytes);
+                if (plan != null) plan[bytes] = (byte)'\n';
+                i++;
+            }
             else if (a[0] != '-' || a[1] != '-') own_song = a;
             else
             {
@@ -436,6 +539,7 @@ static unsafe partial class Demo
                       --rate                  with the picture rate (key F)
                       --title TEXT            first the text in large letters, | ends a line
                       --sign TEXT             the text small in the lower right corner
+                      --plan FILE             your own show
                       --mute                  without sound
                       --threads N             number of threads
                       --gdi                   Windows: without Direct3D
@@ -448,6 +552,7 @@ static unsafe partial class Demo
                       --bench [SECONDS]       how fast is it here?
                       --wav FILE.wav          the music into a file
                       --listen SONG           what the program hears in the song, as JSON
+                      --acts                  the show as a plan file
                       --size WxH              size for --shot and --bench
 
                     """u8));
@@ -463,15 +568,25 @@ static unsafe partial class Demo
         fast_floats();
         song_rate = 48000;
         music_init(song_rate);
+        if (!scenes(plan, bytes)) return 1;
+#if SONG                                                                        // the song of this build, if it lies beside the program
+        if (own_song == null)
+        {
+            byte* path = beside(Text(SONG_TEXT)), file = file_load(path, &bytes);
+            if (file != null) own_song = path;
+            give(file);
+        }
+#endif
 #if TEST
-        if (argc > 2 && same(argv[1], "--test"u8)) return Test.run(argc - 2, argv + 2);
+        if (test < argc) return Test.run(argc - test, argv + test);
 #endif
 #if !SMALLEST
-        if (wav_file == null && shot_file == null && bench_s == 0 && !listen_only) return -1;
+        if (wav_file == null && shot_file == null && bench_s == 0 && !listen_only && !acts_only) return -1;
         if (w < 64 || h < 64 || w > 8192 || h > 8192) { w = 1080; h = 1920; }
-        if (own_song != null && (song_rate = song_load(own_song)) == 0) { say(no_song); return 1; }
+        if (own_song != null && !song_load(own_song)) { say(no_song); return 1; }
         if (listen_only) return listened();
         if (wav_file != null) return wav(wav_file);
+        if (acts_only) return acts();
         show_init();
         show_size(w, h);
         return shot_file != null ? shot(shot_t, shot_file) : bench(bench_s);

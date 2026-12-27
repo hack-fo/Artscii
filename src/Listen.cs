@@ -1,4 +1,4 @@
-// Listen.cs - hears a whole song before it is played: beats, bars, parts, drops, drums. How: docs/LISTEN.md.
+// Listen.cs - hears a whole song while its first moment plays: beats, bars, parts, drops, drums. How: docs/LISTEN.md.
 //
 // Same steps and same bits as listen.c of the C version: 32-bit floats where it has them, 64 where it has those, no fused
 // multiply-add. Different: the song is heard at the rate of the file; from 88200 Hz on, 2 to 9 samples count as one.
@@ -37,8 +37,8 @@ static unsafe class Listen
     {
         public float* pcm;                                                  // the song
         public long frames;
-        public int rate, thin, n, first;                                    // thin: at high rates so many samples are heard as one; length of a window; first piece of the picture to do
-        public float gain;
+        public int rate, thin, n;                                           // thin: at high rates so many samples are heard as one; length of a window
+        public float gain, right;                                           // right: 1, or -1: the right side is upside down
         public int* place, edge;
         public float* wave;
         public int steps;
@@ -50,13 +50,13 @@ static unsafe class Listen
         public float* f;                                                    // [FEATS] what they are judged by, then the SIGNS
         public int beats;
         public double freq, phase;                                          // the steady grid: beats per step, where the first one lies
-        public float hold, top;                                             // how well its pieces hold together; the best so far
+        public float top;                                                   // the best so far
     }
     // A step of 10 ms: attack and loudness of eight groups of bands, measured by what is usual in this song; kick, snare, what sings; the low end; a stroke
     const int STEP = 24, RISE = 0, LOUD = 8, KICK = 16, SING = 18, LOW = 19, HIT = 20, EIGHT = 8;
     // A beat: when (in steps), how long, log odds that it is a one, how much changes there, how loud are kick against snare, everything, bass, hats;
-    // ten numbers; what its sound is like
-    const int ROW = 160, AT = 0, LONG = 1, ODDS = 2, NEWS = 3, NUM = 4, NUMBERS = 10, MEAN = 16, IS = 80, TURN = 84, TONE = 112, COLOURS = 45;
+    // ten numbers; how much the drums around it know; 1 in a bar of four; what its sound is like
+    const int ROW = 160, AT = 0, LONG = 1, ODDS = 2, NEWS = 3, NUM = 4, NUMBERS = 10, KNOW = 14, FOUR = 15, MEAN = 16, IS = 80, TURN = 84, TONE = 112, COLOURS = 45;
     // A bar: bass, loudness, attacks, hiss; how far a build-up breaks off there; how much is new; the best way to cut up to here, and how long its last part is; then as a beat; 14 groups: loudness, attacks
     const int BASS = 0, BODY = 1, HITS = 2, HISS = 3, SNAP = 4, NEW = 5, ONE = 6, BEST = 7, LAST = 8, GROUPS = 14, G_LOUD = TONE - 32, G_RISE = TONE - 16;
 
@@ -67,7 +67,7 @@ static unsafe class Listen
     {
         i8 i = vmax(x, F(1e-30f)).AsInt32();
         f8 m = ((i & I(0x7fffff)) | I(0x3f800000)).AsSingle();
-        f8 p = mad(mad(mad(mad(mad(F(-3.4436006e-2f), m, F(3.1821337e-1f)), m, F(-1.2315303f)), m, F(2.5988452f)), m, F(-3.3241990f)), m, F(3.1157899f));
+        f8 p = mad(mad(mad(mad(mad(F(-.026457367f), m, F(.25573808f)), m, F(-1.0379165f)), m, F(2.3021655f)), m, F(-3.0995288f)), m, F(3.0485523f));
         return (p * (m - F(1)) + Vector256.ConvertToSingle((i >>> 23) - I(127))) * .693147181f;
     }
     [MethodImpl(ONCE)] static float log_2(float x) => ln(F(x)).ToScalar() * 1.44269504f;
@@ -149,7 +149,7 @@ static unsafe class Listen
     static void sixteen(void* ctx, int part)
     {
         Work* q = (Work*)ctx;
-        int n = q->n, thin = q->thin, t0 = (q->first + part) * 16, many = 17 * q->rate / thin / 100 + n, i, b, w;
+        int n = q->n, thin = q->thin, t0 = part * 16, many = 17 * q->rate / thin / 100 + n, i, b, w;
         long from = (long)t0 * q->rate / 100;
         f8* re = stackalloc f8[2 * n + many / 8 + 4], im;                   // the two parts, 16 whole numbers, all samples that are needed
         re = (f8*)((nint)re + 31 & ~31); im = re + n;
@@ -158,7 +158,7 @@ static unsafe class Listen
         for (i = 0; i < many; i++)
         {
             float x = 0;
-            for (long f = from + (i - n / 2) * thin, end = f + thin; f < end; f++) if (f >= 0 && f < q->frames) x += q->pcm[2 * f] + q->pcm[2 * f + 1];
+            for (long f = from + (i - n / 2) * thin, end = f + thin; f < end; f++) if (f >= 0 && f < q->frames) x += q->pcm[2 * f] + q->pcm[2 * f + 1] * q->right;
             x *= .5f / thin;
             mono[i] = x > -8 && x < 8 ? x : 0;                              // also what is no number at all
         }
@@ -186,19 +186,27 @@ static unsafe class Listen
 
     // The energy of n samples, left and right together; what is no number, or far too large for a sound, does not count
     [MethodImpl(ONCE)]
-    static float energy(float* p, int n)
+    static float energy(float* p, int n, float right)
     {
         float s = 0;
-        for (; n > 0; n--, p += 2) { float x = p[0] + p[1]; if (x > -16 && x < 16) s += x * x; }
+        for (; n > 0; n--, p += 2) { float x = p[0] + p[1] * right; if (x > -16 && x < 16) s += x * x; }
         return s;
     }
 
     static void picture(Work* q)
     {
         int rate = q->rate, hop = rate / 100, n = (int)(q->frames / hop / 8), i, k;
-        // How loud is the song where it is loud? Pieces of 10 ms, every eighth: 90 % are softer than this.
-        float* power = row(n);
-        for (i = 0; i < n; i++) power[i] = root(energy(q->pcm + (long)i * 16 * hop, hop) / (4 * hop));
+        // How loud is the song where it is loud? Pieces of 10 ms, every eighth: 90 % are softer than this. Left and right are heard together;
+        // where one of them is upside down, that would be silence: then their difference.
+        float* power = null;
+        float all = -1;
+        for (k = 1; k > -2; k -= 2)
+        {
+            float* p = row(n);
+            float sum = 0;
+            for (i = 0; i < n; i++) { float e = energy(q->pcm + (long)i * 16 * hop, hop, k); sum += e; p[i] = root(e / (4 * hop)); }
+            if (sum > all) { all = sum; power = p; q->right = k; }
+        }
         q->gain = min1(300, .27f / (share_of(power, n, 1, .9f) + 1e-9f));   // a soft master is heard as if it were as loud as others
 
         q->thin = rate < 88200 ? 1 : rate / 44100;
@@ -215,8 +223,7 @@ static unsafe class Listen
             q->edge[i] = k;
             if (++i > BANDS) break;
         }
-        const int AT_ONCE = 128;                                            // the picture on the screen needs the cores, too: let go of them every 20 s of sound
-        for (; (n = (q->steps + 15) / 16 - q->first) > 0; q->first += AT_ONCE) par_for(n < AT_ONCE ? n : AT_ONCE, &sixteen, q);
+        spare_for((q->steps + 15) / 16, &sixteen, q);
     }
 
     // The bands a .. z - 1 of step t, added up
@@ -323,12 +330,12 @@ static unsafe class Listen
     struct Wave { public float re, im; }
 
     [MethodImpl(INLINE)] static double part(double x) { x -= cut64(x); return x < 0 ? x + 1 : x; }
-    [MethodImpl(ONCE)] static void turn(Wave* w, double turns)              // e^(-2 pi i turns)
+    [MethodImpl(INLINE)] static void turn(Wave* w, double turns)              // e^(-2 pi i turns)
     {
         uint p = (uint)cut64(-part(turns) * 4294967296.0);
         w->re = sine(p + 0x40000000); w->im = sine(p);
     }
-    [MethodImpl(ONCE)] static void times(Wave* a, Wave* b)
+    [MethodImpl(INLINE)] static void times(Wave* a, Wave* b)
     {
         float re = a->re * b->re - a->im * b->im;
         a->im = a->re * b->im + a->im * b->re; a->re = re;
@@ -355,16 +362,13 @@ static unsafe class Listen
             float all = 0;
             for (k = 0, mul = .5f; k < SETS; k++, mul *= 2)
             {
-                float parts = 0;
-                s.re = s.im = r.re = r.im = 0;
+                s.re = s.im = 0;
                 for (i = 0; i < pieces; i++)
                 {
                     turn(&d, (f + j * step) * mul * i * PIECE);
                     times(&d, w + i * SETS + k);
-                    s.re += d.re; s.im += d.im; r.re += d.re; r.im += d.im;
-                    if ((i & 1) != 0 || i == pieces - 1) { parts += size(&r); r.re = r.im = 0; }
+                    s.re += d.re; s.im += d.im;
                 }
-                q->hold = size(&s) / (parts + 1e-9f);                       // the last one, sixteenths, is wanted
                 all += weight[k] * size(&s);
             }
             if (all > q->top) { q->top = all; q->freq = f + j * step; }
@@ -382,8 +386,7 @@ static unsafe class Listen
         for (k = -8; k <= 8; k++) comb(q, from * (1 + k * .0025), step, cut(.00125 * from / step) + 1, w);      // 2 % to either side, then finer
         for (step = .02 / n; step > .001 / n; step /= 10) { q->top = -1; comb(q, q->freq, step, 14, w); }
         double whole = round(q->freq * 6000) / 6000.0, off = (whole - q->freq) * n;
-        if (off < .12 && off > -.12) q->freq = whole;                       // people like whole numbers: less than an eighth of a beat away at the end of the song
-        comb(q, q->freq, 0, 0, w);
+        if (off < .08 && off > -.08) q->freq = whole;                       // people like whole numbers: less than a twelfth of a beat away at the end of the song
         // all beats on top of each other, in 128 parts: the highest place
         for (k = 0; k < n; k++) if (q->o[k] > 0) fold[cut(part(k * q->freq) * 128)] += q->o[k];
         for (k = 0; k < 128; k++)
@@ -495,6 +498,23 @@ static unsafe class Listen
         }
     }
 
+    static sbyte* curve(Work* q, float t) => q->curve + within(round(t), 0, q->steps - 1) * CURVES;
+    // What a soft beginning without drums says about the one counts less: chords come early or late there, drums do not. KNOW: 0..1 for every beat.
+    static void drums_know(Work* q)
+    {
+        const int NEAR = 8;
+        int n = q->beats, i, j;
+        float* p, x = q->row, hit = row(n);
+        for (i = 0, p = x; i < n; i++, p += ROW) { sbyte* v = curve(q, p[AT]); hit[i] = max1(0, v[0] + v[1] + v[2] + v[3] + v[4]); }
+        for (i = 0, p = x; i < n; i++, p += ROW) for (j = i < NEAR ? 0 : i - NEAR; j <= i + NEAR && j < n; j++) p[KNOW] += hit[j];
+        float full = 1 / (.6f * share_of(x + KNOW, n, ROW, .75f) + 1e-6f);
+        for (i = 0, p = x; i < n; i++, p += ROW)
+        {
+            p[KNOW] = min1(1, p[KNOW] * full);
+            p[ODDS] *= p[KNOW] * min1(1, 64f / n);                          // a loop that repeats a hundred times is one witness, not a hundred
+        }
+    }
+
     // Songs change on the one. Adds to the odds how far the change between the 8 beats before and the 8 after stands out from the
     // beats around; altogether not more than 20, for a fill that comes back every 8 bars is one witness, not twenty.
     static void turning_points(Work* q)
@@ -545,16 +565,51 @@ static unsafe class Listen
         {
             s = from[i * STATES + s];
             place[i] = (byte)(s < 3 ? s : s - 3);
-            if (s < 3) three++;
+            if (s < 3) three++; else q->row[i * ROW + FOUR] = 1;
         }
         return three;
+    }
+
+    // The bars of the path on top of each other: is the first beat really the one, or the second, the third, the fourth? For each beat of the
+    // bar: the odds, attacks on its four sixteenths (without the low end), how much the colour changes there within 1, 2, 4 beats, the loudness.
+    // Returns how far the best of the four is ahead of the second.
+    const int TELLS = 9;
+    static System.ReadOnlySpan<sbyte> bar_of => [                           // [4][TELLS], in 1/16
+        10, -5, -10, -15, 0, 17, 21, -13, 13,   -3, -5, -4, 7, 3, -16, -8, 4, -8,   0, 5, 12, 0, -1, 2, -22, 12, 12,   -7, 4, 1, 8, -3, -3, 9, -3, -17];
+    static float turn_bars(Work* q, byte* place)
+    {
+        int n = q->beats, by = 0, i, j;
+        float* fold = row(4 * TELLS), many = row(4), p;
+        float best = -1e9f, second = best;
+        for (i = 0; i < 4; i++) many[i] = 1e-6f;
+        for (i = 0, p = q->row; i < n; i++, p += ROW) if (p[FOUR] != 0)
+            {
+                float* f = fold + place[i] * TELLS;
+                float w = p[KNOW];
+                many[place[i]] += w;
+                f[0] += p[ODDS] * max1(1, n / 64f) * w;
+                for (j = 0; j < 4; j++)
+                {
+                    sbyte* v = curve(q, p[AT] + j * .25f * p[LONG]);
+                    f[1 + j] += (v[1] + v[2] + v[3] + v[4]) * w / 96;
+                    f[5 + j] += p[NUM + 6 + j] * w;
+                }
+            }
+        for (i = 0; i < 4; i++)
+        {
+            float v = i != 0 ? 0 : .8f;                                     // in doubt as it is
+            for (j = 0; j < 4 * TELLS; j++) { int k = i + j / TELLS & 3; v += bar_of[j] * fold[k * TELLS + j % TELLS] / many[k] / 16; }
+            if (v > best) { second = best; best = v; by = i; } else if (v > second) second = v;
+        }
+        for (i = 0, p = q->row; i < n; i++, p += ROW) if (p[FOUR] != 0) place[i] = (byte)(place[i] - by & 3);
+        return min1(6, best - second);
     }
 
     // ---- 6. which of the candidates? --------------------------------------------------------------------------------
     // The path and the grid may both lie beside what a listener would clap: half a beat off, twice or half as fast. Each way of
     // counting gets some numbers: what the attacks do on the beat and between, whether beats take turns, how fast it is, how
     // clear the ones are.
-    const int FEATS = 43, SIGNS = 11;
+    const int FEATS = 43, SIGNS = 6;
     static System.ReadOnlySpan<sbyte> pick => [                             // in 1/32
         9, -9, -10, 19, 0,   -11, -12, 9, -2, 9,   -15, -15, 26, 21, -34,   -24,       // five curves: on the beat, half way, at the quarters; at the thirds
         31, 19, -10, 6,   48, -59,                                          // taking turns: snare against kick, all, bass, hats; tempo, its square
@@ -572,7 +627,7 @@ static unsafe class Listen
             p[LONG] = i < n - 1 ? p[ROW + AT] - p[AT] : p[LONG - ROW];      // the last is as long as the one before
             for (j = 0; j < 6; j++)
             {
-                sbyte* v = q->curve + within(round(p[AT] + at[j] / 24f * p[LONG]), 0, steps - 1) * CURVES;
+                sbyte* v = curve(q, p[AT] + at[j] / 24f * p[LONG]);
                 for (c = 0; c < CURVES; c++) f[j > 3 ? 15 : (j > 1 ? 2 : j) * CURVES + c] += v[c] * (share[j] / 240f) / n;
                 if (j > 0) continue;
                 p[IS] = (v[1] + v[2] + v[3]) / 72f - v[0] / 16f; p[IS + 1] = (v[0] + v[1] + v[2] + v[3] + v[4]) / 120f; p[IS + 2] = v[0] / 24f; p[IS + 3] = v[4] / 24f;
@@ -596,7 +651,7 @@ static unsafe class Listen
             float u = unit(q->row + NUM + k, n, ROW, .05f, f + 22 + k);
             for (i = 0, p = q->row; i < n; i++, p += ROW)
             {
-                float v = min1(3, max1(-3, (p[NUM + k] - f[22 + k]) * u)) / 20;
+                float v = (p[NUM + k] = min1(3, max1(-3, (p[NUM + k] - f[22 + k]) * u))) / 20;      // from now on measured by what is usual in this song
                 for (j = -SIDES; j <= SIDES; j++) if (i - j >= 0 && i - j < n) p[ODDS - j * ROW] += v * weight[(j + SIDES) * NUMBERS + k];
             }
         }
@@ -859,11 +914,12 @@ static unsafe class Listen
         }
     }
 
-    // How likely are the beats right, and the bars? Fitted on 2200 pieces; the last number is set so that .5 is the point from which we dare.
+    // How likely are the beats right, and the bars? The last number of each row is set so that .5 is the point from which we dare:
+    // beats that are right with 60 %, bars with 70 %.
     static System.ReadOnlySpan<short> trust => [                            // in 1/100
-        // strength, over between, rise, same length, sixteenths hold, log length, ahead of second, grid, far from 120, the one stands out, share of ones
-        80, 172, 87, 268, 46, -35, 38, 59, 145, 0, 0, -444,
-        75, 31, -10, 115, 118, 0, 28, 0, -13, 63, 157, -515];
+        // attacks on over between, rows of the same length, ahead of the same beat moved, the one over the off beats, the bar ahead of the bar turned, four in a bar
+        214, 384, 43, 42, 0, 0, -558,
+        0, 239, 55, 0, 72, -263, -233];
 
     static void hear(Work* q, Heard* h)
     {
@@ -879,21 +935,21 @@ static unsafe class Listen
         if (n < 4) return;
         for (i = 0; i < n - 1; i++) grid[i] = path[i + 1] - path[i];
         float middle = share_of(grid, n - 1, 1, .5f);                       // the usual length of a beat
-        float quarter = 0, same = 0, top = -1e9f, second = top;
+        float same = 0, top = -1e9f;
         double sum = 0, many = 0;
         for (i = 0; i < n - 1; i++) { float d = grid[i]; if (d < 1.1f * middle && d > .9f * middle) { sum += d; many++; } }
         q->freq = many / sum;
         steady(q);
         double freq = q->freq, phase = q->phase;
-        for (i = 0; i < n; i++) if (part((path[i] * freq - phase) * 4 + .24) < .48) quarter += 1f / n;
         int by = n > 32 ? 16 : n / 2;                                       // rows of 16 beats: how many of them last exactly as long as the grid says?
         for (i = 0; i + by < n; i++) { double d = path[i + by] - path[i] - by / freq; if (d < 2.1 && d > -2.1) same += 1 / (float)(n - by); }
         for (; (m + phase) / freq < steps - 1; m++) grid[m] = (float)((m + phase) / freq);
-        bool machine = steps > 4500 && quarter > .785f && q->hold > .79f && same > .45f;
+        float* score = row(12);
         for (j = 0; ; j++)
         {
             if (j == 12 && top < -1e8f) return;
-            int k = j == 12 ? won : (j + 5) % 12;                           // the grid first; at the end the best once more
+            int k = j == 12 ? won : j;                                      // at the end the best once more
+            if (j < 12) score[j] = -1e9f;
             if (k < 5) recount(q, k, path, n, rows); else recount(q, k - 5, grid, m, rows);
             p = q->row;
             i = q->beats;
@@ -901,38 +957,38 @@ static unsafe class Listen
             float len = (p[(i - 1) * ROW] - p[0]) / (i - 1);
             if (len >= 26 && len <= 150)
             {
-                float score = judge(q, k);
+                float v = judge(q, k);
                 if (j == 12) break;
-                bool beside = machine && k < 5;                             // a machine is on the grid unless the path is far better
-                if (beside) score -= 1.5f;
-                if (score > top) { second = top; top = score; won = k; }
-                else if (score > second && !beside) second = score;
+                if (k < 5 && same > .45f) v--;                              // where there is an exact grid, the path has to be clearly better
+                score[k] = v;
+                if (v > top) { top = v; won = k; }
             }
         }
         n = q->beats;
         p = q->row;
-        for (i = 0; i < n && n > 64; i++) p[i * ROW + ODDS] *= 64f / n;     // a loop that repeats a hundred times is one witness, not a hundred
+        drums_know(q);
         turning_points(q);
         h->place = kept(n); h->beat = (float*)kept(n * 4); h->bar = (float*)kept(n * 4);
         h->metre = bar_path(q, h->place) * 2 > n ? 3 : 4;
+        float ahead = turn_bars(q, h->place), one = 0;
         h->beats = n;
-        if (won >= 5) h->steady = 1;
-        float strength = 0, between = 0, up = 0, two, one = clearest(q, h->metre, 1, &two);
+        int way = won < 5 ? 0 : 5;
+        if (way != 0) h->steady = 1;
         for (i = 0; i < n; i++, p += ROW)                                   // the steps of the path are whole ones: smoothed a little
         {
             float x = h->steady == 0 && i != 0 && i < n - 1 ? (p[AT - ROW] + 2 * p[AT] + p[AT + ROW]) / 4 : p[AT];
             x = h->beat[i] = x * .01f - (h->steady != 0 ? .007f : .009f);
-            if (h->place[i] == 0) h->bar[h->bars++] = x;
-            j = round(p[AT]);
-            if (j < steps) up += rise(q, j, 0, BANDS);
+            if (h->place[i] == 0) { h->bar[h->bars++] = x; one += p[ODDS] / 8; }
+            else if (2 * h->place[i] != h->metre) one -= p[ODDS] / 16;
         }
         // how sure? A few signs, weighed together
-        for (i = 0; i < CURVES; i++) { strength += f[i] / CURVES; between += (f[5 + i] + f[10 + i]) / (2 * CURVES); }
-        up /= (float)n * BANDS * FINE;
-        sign[0] = strength; sign[1] = strength - between; sign[2] = min1(1, up); sign[3] = same; sign[4] = q->hold; sign[5] = min1(3, log_2(steps / 1000f)); sign[6] = min1(4, top - second);
-        sign[7] = h->steady; sign[8] = max1(f[20], -f[20]); sign[9] = min1(4, (one - two) / 8); sign[10] = f[36];
+        System.ReadOnlySpan<byte> kin = [0, 0, 1, 2, 2, 0, 0];              // ways of counting (see recount) with the same length of a beat
+        for (i = 0; i < CURVES; i++) sign[0] += (f[i] - (f[5 + i] + f[10 + i]) / 2) / CURVES;
+        sign[1] = same; sign[2] = 4; sign[3] = max1(-4, min1(4, one));
+        for (i = way; i < (way != 0 ? 12 : 5); i++) if (i != won && kin[i - way] == kin[won - way]) sign[2] = min1(sign[2], top - score[i]);
+        if (h->metre == 4) { sign[4] = ahead; sign[5] = 1; }
         float* sure = &h->beat_sure;                                        // beat_sure, bar_sure
-        for (j = 0; j < 2; j++)
+        for (j = 0; j < 2 && n >= 16; j++)                                  // a few beats prove nothing
         {
             float v = trust[j * (SIGNS + 1) + SIGNS] / 100f;
             for (i = 0; i < SIGNS; i++) v += trust[j * (SIGNS + 1) + i] / 100f * sign[i];
@@ -956,7 +1012,7 @@ static unsafe class Listen
         {
             long from = cut64(h->beat[i] * (double)q->rate + .5) - (SIDE + 2) * hop;
             if (from < 0 || from + MANY * hop > q->frames) continue;
-            for (j = 0; j < MANY; j++) *p++ = root(energy(q->pcm + 2 * (from + j * hop), hop) / hop);
+            for (j = 0; j < MANY; j++) *p++ = root(energy(q->pcm + 2 * (from + j * hop), hop, q->right) / hop);
             many++;
         }
         float quiet = 1 / (share_of(e, many * MANY, 1, .9f) * .05f + 1e-7f);
@@ -976,7 +1032,7 @@ static unsafe class Listen
 
     // give() it back; null = nothing to hear, or no memory. `bytes`: so much stands at the beginning of the block, the first of it is Heard.
     const int WORK = 448, RESULT = 9;                                       // bytes a step. Counted: at most 398 and 7.6, and .6 MB once, for that 4096 steps more
-    [MethodImpl(INLINE)] public static Heard* listen(float* pcm, long frames, int rate, int bytes)
+    [MethodImpl(ONCE)] public static Heard* listen(float* pcm, long frames, int rate, int bytes)
     {
         nint n = (nint)(frames * 100 / rate) + 4096;
         byte* all = (byte*)take(n * WORK);
