@@ -45,11 +45,11 @@ def main():
         sys.exit(__doc__)
     f, path = film(name), words[0]
     bar = 240 / films.BPM[f["song"]]
-    d = films.open_film(f)
-    b0, s = (d.t0 / bar, d.m.score()) if f["pages"] else ((f["cut"] or f["bars"])[0], d.c.score)
+    d = films.open_film(f) if f["pages"] or any("-" in w for w in words[1:]) else None
+    b0 = d.t0 / bar if f["pages"] else (f["cut"] or f["bars"])[0]
     for w in words[1:]:
         a, _, b = w.partition("-")
-        many(path, bar, b0, float(a), float(b), s) if b else single(path, fps(path), bar, b0, float(a))
+        many(path, bar, b0, float(a), float(b), d.m.score() if f["pages"] else d.c.score) if b else single(path, fps(path), bar, b0, float(a))
 
 
 if __name__ == "__main__":

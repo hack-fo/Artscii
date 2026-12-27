@@ -50,5 +50,7 @@ def run(main):
     """Starts a tool; what is missing is said in plain words."""
     try:
         main()
-    except films.Missing as e:
+    except Exception as e:
+        if not isinstance(e, films.Missing) and type(e).__name__ != "NotReady":       # NotReady: engine/drone/fly.py, without setup_engine.py
+            raise
         sys.exit(str(e))
