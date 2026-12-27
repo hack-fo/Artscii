@@ -1,7 +1,7 @@
 ; ------------------------------------------------------------------------------------------------ the lead (nasm -DSONG)
 ; The song leads. The show is a row of acts, 8 to 32 bars each, that begin where the song changes most. One word for each act:
 ; bit 0: its first bar, 16: its shape (see tables.inc), 24: its colours. (16 bytes each, see ACTS)
-; Your own plan instead: nasm -DPLAN='"plan.inc"', see plan.inc
+; Your own plan instead: nasm -DPLAN="'plan.inc'", see plan.inc
 
 LONGEST equ     6400*2*NS               ; 64 seconds
 DROP    equ     48                      ; how much more a cut at the strongest drop is worth
@@ -94,6 +94,8 @@ note:   mov     rax,rcx
         cmp     eax,15
         jb      %%small
         call    bass
+        vmaxss  xmm3,xmm1,xmm7          ; bass that comes in counts twice more
+        vcvtss2si edx,xmm3
         mov     eax,[rdi+r8+32]
         sub     eax,[rdi+32]
         vcvtsi2ss xmm2,xmm2,eax
@@ -106,6 +108,8 @@ note:   mov     rax,rcx
         call    halves
         vphaddd xmm0,xmm0,xmm0
         vmovd   [rsi],xmm0              ; +0: what a cut is worth here
+        add     edx,edx
+        add     [rsi],edx
 %%small: add    esi,16
         inc     ecx
         lea     eax,[rbp+32]
@@ -201,6 +205,7 @@ note:   mov     rax,rcx
         cmp     ecx,ebp
         jb      %%act
 %endif
+        inc     ecx
         mov     [rdi],ecx
         ; the cube turns until its act is over. A second cube right after it is whole for eight bars, then it turns, too
         mov     esi,ACTS
@@ -228,87 +233,90 @@ note:   mov     rax,rcx
 ;   vTurn  hits until now, the last one moves in      vCube  turns until the cube is whole
 ;   vKick  1 at a kick, then falling                  vWave  how far its light has run, 1 at the end
 ;   vSnare 1 at a snare, then falling                 vRing  how far its ring on the floor has run
-;   vPush  how far the bass pushes the blocks apart   vHue   the colours, of both shapes   vGain  fade in and out
+;   vPush  how far bass and snare push the blocks apart  vHue   the colours, of both shapes   vGain  fade in and out
 %macro  LEAD_TIME 0
-        push    rbx
-        mov     ebx,SB
-        fld     dword [S(vSong)]
+        fld     dword [V(vSong)]
         fld     st0
-        fadd    dword [S(vStart)]
+        fadd    dword [V(vStart)]
         fld     st0
-        fisttp  dword [S(vWork)]
-        mov     edi,[S(vWork)]
+        fisttp  dword [V(vTmp)]
+        mov     edi,[V(vTmp)]
         shl     edi,6
         add     edi,NOTE
         fld     st0
-        fisub   dword [S(vWork)]         ; how much of this note is over; it stays to the end
+        fisub   dword [V(vTmp)]         ; how much of this note is over; it stays to the end
         fild    dword [rdi+NS+32]
         fisub   dword [rdi+32]
         fmul    st0,st1
         fiadd   dword [rdi+32]
-        fmul    dword [S(vFlow)]
-        fstp    dword [S(vBar)]
+        fmul    dword [V(vFlow)]
+        fstp    dword [V(vBar)]
         fxch
-        fimul   dword [S(vPace)]
-        fiadd   dword [S(vPhase)]
+        fimul   dword [V(vPace)]
+        fiadd   dword [V(vPhase)]
         fmul    dword [C(cTurn)]
-                                 ; the bar of the song
+        fadd    dword [C(kOne)]         ; the bar of the song, and one more: a shape needs a bar to come together
         fld     st0
-        fisttp  dword [S(vWork)]
-        mov     eax,[S(vWork)]
+        fisttp  dword [V(vTmp)]
+        mov     eax,[V(vTmp)]
         mov     esi,ACTS-16
 %%act:  add     esi,16
         cmp     ax,[rsi+16]
         jae     %%act
         vpmovzxbd ymm0,[rsi-4]
-        vmovdqu [S(vAct)],ymm0
+        vmovdqu [V(vAct)],ymm0
         movzx   eax,word [rsi]
-        mov     [S(vWork)],eax
-        fisub   dword [S(vWork)]
-        fst     dword [S(vAge)]
+        mov     [V(vTmp)],eax
+        fisub   dword [V(vTmp)]
+        fst     dword [V(vAge)]
         movzx   ecx,word [rsi+16]
         sub     ecx,eax
-        mov     [S(vWork)],ecx
-        fidiv   dword [S(vWork)]
+        mov     [V(vTmp)],ecx
+        fidiv   dword [V(vTmp)]
         fmul    dword [C(c8)]
-        fstp    dword [S(vShow)]
+        fstp    dword [V(vShow)]
 
         fild    dword [rdi+40]
         fadd    st0,st1
         fld     st0
         fmul    dword [C(cSwift)]
         fadd    dword [C(c09)]
-        fstp    dword [S(vRing)]
+        fstp    dword [V(vRing)]
         fmul    dword [C(cShort)]
         call    bump
-        fstp    dword [S(vSnare)]
+        fstp    dword [V(vSnare)]
         fild    dword [rdi+44]
         fadd    st0,st1
         fld     st0
         fmul    dword [C(cSwift)]
-        fstp    dword [S(vWave)]
+        fstp    dword [V(vWave)]
         fmul    dword [C(cShort)]
         call    bump
-        fstp    dword [S(vKick)]
+        fstp    dword [V(vKick)]
         fiadd   dword [rdi+48]
         fmul    dword [C(cTwist)]
         call    bump
         fisubr  dword [rdi+36]
-        fst     dword [S(vTurn)]
+        fst     dword [V(vTurn)]
         fild    dword [rsi+4]
         fsub    st0,st1
         fxch
         fisub   dword [rsi+8]
         fcomi   st0,st1
         fcmovb  st0,st1
-        fstp    dword [S(vCube)]
+        fstp    dword [V(vCube)]
         fstp    st0
         vmovdqa ymm0,[rdi+5*NS]
         vpsubd  ymm0,ymm0,[rdi-5*NS]
+        vmovdqa ymm1,[rdi+80*NS]        ; against what is usual around it
+        vpsubd  ymm1,ymm1,[rdi-80*NS]
+        vpsrad  ymm1,ymm1,4
+        vpsubd  ymm0,ymm0,ymm1
         call    bass.of
         vmulss  xmm1,xmm1,[C(cBass)]
         vaddss  xmm1,xmm1,[C(kOne)]
-        vmovss  [S(vPush)],xmm1
+        vmovss  xmm0,[V(vSnare)]        ; and so does the snare
+        vfmadd231ss xmm1,xmm0,[C(cTwist)]
+        vmovss  [V(vPush)],xmm1
         vzeroupper
-        pop     rbx
 %endmacro

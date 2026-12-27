@@ -18,13 +18,29 @@
 
 ## Build
 
-[NASM](https://www.nasm.us) 2.16 or newer. Windows: `winget install NASM.NASM`, then open a new terminal. Ubuntu, Debian:
+[NASM](https://www.nasm.us) 2.16 or newer.
+
+Windows, Command Prompt:
+
+```bat
+winget install Git.Git
+winget install NASM.NASM
+```
+
+Then in a new Command Prompt (NASM does not add itself to the path):
+
+```bat
+set "PATH=%PATH%;%ProgramFiles%\NASM;%LocalAppData%\bin\NASM"
+git clone -b realtime-asm https://github.com/hack-fo/artscii.git
+cd artscii
+```
+
+Ubuntu, Debian:
 
 ```bash
 sudo apt install git nasm
-```
-```bash
-git clone -b realtime-asm https://github.com/hack-fo/artscii.git && cd artscii
+git clone -b realtime-asm https://github.com/hack-fo/artscii.git
+cd artscii
 ```
 
 | Program | |
@@ -41,7 +57,7 @@ For NASM, all for both programs except `PLAN`:
 | | | Bytes: own track | Your own song |
 |---|---|---:|---:|
 | `-DSONG` | your own song in place of the own track | | 12,288 |
-| `-DPLAN='"plan.inc"'` | with `-DSONG`: shapes, lengths and colours from this list, not from the song | | 12,288 |
+| `-DPLAN="'plan.inc'"` | with `-DSONG`: shapes, lengths and colours from this list, not from the song | | 12,288 |
 | `-DSIGN="'your text'"` | small line at the bottom right, ASCII, up to 87 characters | 6,144 | 12,800 |
 | `-DTITLE="'LINE 1\|LINE 2'"` | large words in the first four seconds, ASCII, `\|` starts a new line | 6,656 | 13,312 |
 | `-DTEST` | test program with the switches below | 16,896 | 25,088 |
@@ -51,7 +67,7 @@ Without `SIGN` and `TITLE` there is no text in the picture.
 | Test program | |
 |---|---|
 | `--shot SECOND FILE.bmp` | one picture into a file; may be repeated |
-| `--size WxH` | for example `1080x1920` |
+| `--size WxH` | for example `1080x1920`; from 640x360 |
 | `--film FROM FPS COUNT FILE` | raw pictures one after the other, 32 bits a dot |
 | `--bench [SECONDS]` | time per picture |
 | `--scene 0..7` | with `--bench`: only this scene |
@@ -59,7 +75,7 @@ Without `SIGN` and `TITLE` there is no text in the picture.
 | `--window` | window instead of full screen |
 | `--say` | with `-DSONG`: tempo, first bar line, list of shapes, time of each step |
 | `--notes FILE` | with `-DSONG`: what was heard, 64 bytes for each 1/100 s (see `src/hear.inc`) |
-| `--pcm FILE` | with `-DSONG`, FLAC only: the unpacked samples, left and right in turn, 32 bits each |
+| `--pcm FILE` | with `-DSONG`, FLAC only: the unpacked samples, left and right in turn, 32 bits each; then it ends |
 
 ## Run
 
@@ -72,8 +88,8 @@ artscii-song.exe FILE [START [BPM [BEAT]]]
 
 | | | Nothing or 0 |
 |---|---|---|
-| `FILE` | FLAC, MP3 or WAV, told apart by the content. Or drop the file on the program | `song.flac` in the folder the program is started in |
-| `START` | second of the song to begin with | its beginning |
+| `FILE` | FLAC, MP3 or WAV, told apart by the content. Or drop the file on the program. Name: only letters of the Windows code page | `song.flac` in the folder the program is started in |
+| `START` | second of the song to begin with; `88.3` or `88,3` | its beginning |
 | `BPM` | beats a minute, 45 to 360 | found, 90 to 180 |
 | `BEAT` | second at which a bar begins | found |
 
@@ -82,19 +98,19 @@ artscii-song.exe "my song.mp3"
 artscii-song.exe "my song.flac" 60 174 88.3
 ```
 
-Any screen size, wide or upright. Ends with the music, or with Esc, Alt+F4 or Close in the task bar. Own track: black until the music is computed (4.6 to 5 s on the machine below). Linux: `wine explorer /desktop=demo,1920x1080 artscii.exe`
+Any screen size, wide or upright. Ends with the music, or with Esc, Alt+F4 or Close in the task bar. No picture until the music is computed or the song is read: see [Measured](#measured). Linux: `wine explorer /desktop=demo,1920x1080 artscii.exe`
 
 | The song | The show |
 |---|---|
-| changes: two bars against the two before | next shape. 8 to 32 bars each, at most 64 s, multiples of 8 preferred |
+| changes: two bars against the two before; bass that comes in counts three times | next shape, 8 to 32 bars each, at most 64 s, multiples of 8 preferred. It comes together in the bar before |
 | strongest drop | the cube turns during the 8 bars or more before it and is whole on it. No drop: whole at the end |
 | part louder than the average | knot, tunnel, spikes |
 | part softer than the average | whirl of cubes, columns, tower |
 | total loudness | order and colours |
 | loudness now | speed of all movement |
 | kick | light runs along rope, tower, columns, tunnel; the spikes grow |
-| snare | the cubes spring apart; a ring runs over the floor |
-| bass | the blocks move apart |
+| snare | the shape springs open, up to 12 %; a ring runs over the floor |
+| bass, against the 1.6 s around it | the shape opens |
 | kick or snare | one turn of the cube; rope, tower, columns: a jerk |
 | no steady beat | everything half as fast |
 
@@ -103,8 +119,8 @@ Your own plan, [`src/plan.inc`](src/plan.inc): shape, bars, colours. After the l
 ```
 ACT     SPIKES, 24, PINK+16*VIOLET
 ```
-```bash
-nasm -f bin -DSONG -DPLAN='"plan.inc"' -I src/ -o artscii-song.exe src/intro.asm
+```
+nasm -f bin -DSONG -DPLAN="'plan.inc'" -I src/ -o artscii-song.exe src/intro.asm
 ```
 
 The own track: 174 beats a minute, 64 bars. Shapes: `bForm` in `src/tables.inc`; voices: `VOICES` in `src/band.inc`.
@@ -115,8 +131,8 @@ The own track: 174 beats a minute, 64 bars. Shapes: `bForm` in `src/tables.inc`;
 |---|---|
 | FLAC | up to 24 bits |
 | MP3 | MPEG 1, 2 and 2.5 layer III, 8 to 320 kbit/s, constant or variable. Silence added by the encoder is cut off |
-| WAV | 8, 16, 24, 32 bits, float |
-| All others, MP3 with a free bit rate, less than 8,000 samples a second | a message |
+| WAV | 8 to 32 bits, float of 32 bits |
+| All others, MP3 with a free bit rate, less than 8,000 samples a second, `START` behind the end | a message |
 | Channels | of more than two the first two |
 | Length | 76 min at 44.1 kHz; file up to 256 MB. The rest is not played |
 | Tempo | one for the whole song; bars of four beats |
@@ -131,16 +147,16 @@ The own track: 174 beats a minute, 64 bars. Shapes: `bForm` in `src/tables.inc`;
 | Header, with voices and notes or the numbers of the ears in it | 512 | 512 |
 | Windows: 17 or 22 functions from 5 DLLs | 570 | 678 |
 | Numbers, colours, table of the shapes | 355 | 333 |
-| Shapes, movement, camera, light | 2,024 | 1,929 |
+| Shapes, movement, camera, light | 2,026 | 1,921 |
 | Rays, colours, choice of letter, dots | 1,045 | 1,045 |
 | Glow | 74 | 74 |
-| Start: window, font, tables | 451 | 429 |
-| Main loop | 164 | 179 |
-| Threads | 112 | 112 |
-| Voices | 259 | |
+| Start: window, font, tables | 441 | 419 |
+| Main loop, messages | 162 | 181 |
+| Threads | 111 | 111 |
+| Voices | 266 | |
 | Echo, limiter, 16 bit | 62 | |
-| Command line, reading the file, message | | 240 |
-| WAV, which kind of file | | 285 |
+| Command line, reading the file, message | | 252 |
+| WAV, which kind of file | | 291 |
 | FLAC | | 819 |
 | MP3: Huffman codes, bands, other small tables of the standard, packed | | 716 |
 | MP3: unpacking them, making all other tables | | 799 |
@@ -148,19 +164,19 @@ The own track: 174 beats a minute, 64 bars. Shapes: `bForm` in `src/tables.inc`;
 | MP3: loudness, Huffman codes | | 863 |
 | MP3: left and right | | 227 |
 | MP3: filters, 16 bit | | 410 |
-| Ears: loudness of eight bands | | 281 |
+| Ears: loudness of eight bands | | 282 |
 | Ears: tempo 162, steady or not 40 | | 202 |
 | Ears: first beat of the bar | | 282 |
 | Ears: kick and snare | | 167 |
-| Ears: helpers | | 68 |
-| Lead: where the song changes, strongest drop | | 137 |
+| Ears: helpers | | 67 |
+| Lead: where the song changes, strongest drop | | 149 |
 | Lead: length of the acts | | 94 |
-| Lead: shapes and colours | | 166 |
+| Lead: shapes and colours | | 168 |
 | Lead: when the cube is whole | | 60 |
-| Lead: bars to places in the song | | 89 |
-| Lead: act, strokes and bass for every picture | | 287 |
+| Lead: bars to places in the song | | 87 |
+| Lead: act, strokes, bass and snare for every picture | | 301 |
 | Wave header, start of the sound | | 159 |
-| Fill up to a multiple of 512 | 4 | 31 |
+| Fill up to a multiple of 512 | 8 | 4 |
 | **Sum** | **5,632** | **12,288** |
 
 The song is not in the program.
@@ -211,7 +227,7 @@ The song is not in the program.
 
 | Leading the show | |
 |---|---|
-| `%%bar` | what a cut is worth at each bar; strongest drop: bass that comes in x loudness from there on |
+| `%%bar` | what a cut is worth at each bar: change + 2 x bass that comes in; strongest drop: bass that comes in x loudness from there on |
 | `%%cut` | best row of acts, computed from the end back. Always a cut at the drop and 8 bars before it |
 | `%%act` | shapes: one of three loud or three calm ones, each list in turn |
 | `%%whole` | the cube runs backward from the stroke on which it has to be whole |
@@ -250,11 +266,14 @@ Wine 9.0, Xeon 2.3 GHz, 4 virtual cores, other programs running. Real Windows: o
 | Picture | 1920x1080 | 1080x1920 |
 |---|---:|---:|
 | Letters | 160x55 | 90x97 |
-| Processor time per picture, all threads together | 8.9 ms | 9.1 ms |
-| Same, heaviest scene (tunnel) | 12.7 ms | 12.6 ms |
-| Whole-picture flashes in the worst second, own track, 60 pictures a second (allowed: 3) | 2 | 2 |
-| Same, 8 songs, 25 min, 360x640 | | 3 |
+| Processor time per picture, one thread, own track, without Wine | 6.4 ms | 5.7 ms |
+| Same, heaviest scene (tunnel) | 12.2 ms | 10.9 ms |
+| Flashes of the whole picture in the worst second, own track (allowed: 3) | 3 | 2 |
+| Same, 3 songs, 12 min | 3 | 3 |
+| Same, 6 more songs, 16 min | | 3 |
 | 1, 2 or 4 threads | same pictures | |
+
+Flashes: 28 fields, linear light, 60 pictures a second; a rise of 0.1 or more in a quarter of the fields. What only moves does not count.
 
 | Start to the first sound | |
 |---|---:|
@@ -262,6 +281,8 @@ Wine 9.0, Xeon 2.3 GHz, 4 virtual cores, other programs running. Real Windows: o
 | FLAC, 309 s of 24 bits | 0.5 s |
 | MP3, 188 s | 0.6 s |
 | WAV, 88 s | 0.2 s |
+| MP3, 60 min | 7 to 10 s |
+| Esc while the own track is computed: until it ends | 0.1 to 0.7 s |
 
 | Decoders | |
 |---|---:|
@@ -270,23 +291,30 @@ Wine 9.0, Xeon 2.3 GHz, 4 virtual cores, other programs running. Real Windows: o
 | of these: ffmpeg further apart, libmpg123 at most 1 | 3 |
 | 360 MP3 files without their beginning, against the C version | at most 2 of 32,768 apart |
 | WAV against ffmpeg, 20 files (8 to 32 bits, float, 1 to 6 channels) | at most 1 of 32,768 apart |
-| 65,000 broken FLAC, MP3 and WAV files | no crash, no hang |
-| 15 odd files (1 sample, silence, noise, 1 to 192,000 Hz) x 13 sets of numbers | no crash |
+| WAV of 12 and 20 bits, without a length, with a wrong one, 0 to 4,294,967,295 Hz | all samples equal |
+| 65,000 broken FLAC, MP3 and WAV files, decoders only | no crash, no hang |
+| 8,000 broken files with odd numbers, whole song program, forbidden pages between its arrays | no crash, no hang |
+| 125 odd files (1 sample, silence, noise, 0 to 4,294,967,295 Hz, other formats); 12 of them x 13 sets of numbers | no crash |
+| Last three seconds of the 136 pieces below | no crash |
 | Played sound against the decoded song, one FLAC, MP3, WAV each | sample for sample the same |
 | Processor time: FLAC 309 s, MP3 188 s, MP3 60 min | 0.17 s, 0.4 s, 6.7 s |
 
-Ears and lead against 136 pieces whose truth is known (64 real, 72 made, 10 s to 60 min). None of them was used to fit `bBar`; the thresholds were set by hand on them.
+Ears and lead against pieces whose truth is known. Known: 136 (64 real, 72 made, 10 s to 60 min); the thresholds were set by hand on them, `bBar` was fitted on others. Unseen: 57 songs, 52 of them with a beat.
 
-| Right | |
-|---|---:|
-| Tempo | 92 of 125 |
-| Tempo, or half or double | 111 of 125 |
-| Beat, or every second one | 81 of 125 |
-| First beat of the bar | 55 of 123 |
-| Drop, within half a bar, where one was found | 32 of 40 |
-| Borders that are borders in the truth, too (made pieces) | 79 % |
-| Borders of the truth that were found (made pieces) | 62 % |
-| Last three seconds of all pieces | no crash |
+| Right | Known | Unseen |
+|---|---:|---:|
+| Tempo | 92 of 125 | 40 of 52 |
+| Tempo, or half or double | 111 of 125 | 43 of 52 |
+| Beat, or every second one | 83 of 125 | 28 of 52 |
+| First beat of the bar | 57 of 123 | 22 of 52 |
+| Club music only: tempo | 58 of 63 | 22 of 22 |
+| Club music only: beat, or every second one | 58 of 63 | 21 of 22 |
+| Club music only: first beat of the bar | 49 of 61 | 17 of 22 |
+| Drop, within half a bar, where a steady beat was found | 32 of 40 | 6 of 14 |
+| Borders that are borders in the truth, too, where a steady beat was found | 78 % | 78 % * |
+| Borders of the truth that were found, where a steady beat was found | 67 % | 61 % * |
+
+\* before the last change of the cuts, not measured again.
 
 | Test on real Windows (GitHub, `windows-latest`), every push ([`build-asm.yml`](.github/workflows/build-asm.yml)): pictures, WAV, FLAC, full screen, end. MP3 not: no encoder there | yes |
 |---|---|

@@ -6,7 +6,7 @@
 
 ; 65536 samples, left and right in turn; eax: which 65536.
 synth:  push    rbx
-        sub     rsp,40
+        sub     esp,40
         mov     ebx,bRoot
         shl     eax,16
         xchg    edi,eax
@@ -85,9 +85,10 @@ synth:  push    rbx
         inc     edi
         test    di,di
         jnz     .next
-        add     rsp,40
+        add     esp,40
         pop     rbx
-        ret
+        mov     ebp,WP
+        jmp     poll                    ; (Esc ends it, even now)
 
 ; The echo: three sixteenths later, on the other side, without the bass, over and over. Then 16 bit numbers for Windows.
 ; (sin: too loud is not cut off but folded back softly)

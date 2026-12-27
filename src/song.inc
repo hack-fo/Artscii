@@ -346,23 +346,26 @@ MP3END:
         mov     r8d,ecx
 %%digit: lodsb
         cmp     al,'.'
+        je      %%point
+        cmp     al,','
         jne     %%sign
-        mov     r8b,10
+%%point: mov    r8b,10
         jmp     %%digit
 %%sign: sub     al,'0'
         cmp     al,9
         ja      %%end
-        lea     edx,[rdx+rdx*4]
-        lea     edx,[rax+rdx*2]
-        imul    ecx,r8d
+        lea     rdx,[rdx+rdx*4]
+        lea     rdx,[rax+rdx*2]
+        imul    rcx,r8
         jmp     %%digit
 %%end:  cmp     al,100h-'0'
         jne     %%more
         dec     esi
-%%more: mov     [rdi],edx
-        fild    dword [rdi]
-        mov     [rdi],ecx
-        fidiv   dword [rdi]
+%%more: mov     [rdi],rdx
+        fild    qword [rdi]
+        mov     [rdi],rcx
+        fild    qword [rdi]
+        fdivp
         fstp    dword [rdi]
         scasd
         cmp     dil,(vStart-vars+12) & 255
@@ -413,7 +416,7 @@ MP3END:
         lea     rdi,[PCM+rdi*4]
         mov     rax,r15
         sub     rax,rdi
-        jbe     quit
+        jbe     %%bad                   ; (START is behind the end)
         mov     [S(vWork)],eax
         fild    dword [S(vWork)]
         fmul    dword [cQuarter]

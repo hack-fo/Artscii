@@ -210,7 +210,7 @@ strip:  mov     ebp,YP
         shr     eax,28
         vmovd   xmm0,eax
         vpbroadcastb xmm0,xmm0
-        vpsubusb xmm9,xmm9,xmm0
+        vpsubusb ymm9,ymm9,ymm0         ; (all of ymm9: its upper half is the letter on the right)
         mov     esi,COV+16*LETTERS
         push    LETTERS
         pop     rcx

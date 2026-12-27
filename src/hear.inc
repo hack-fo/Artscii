@@ -14,8 +14,8 @@ FINER   equ     23861                   ; 1/30 of a beat a minute
 %define S(x)    rbx-SB+x                ; while it listens and plans
 ; rdi = a note -> ymm0 = how much louder every band is in the r8 bytes of notes from it on than in those before it
 turn:   vmovdqa ymm0,[rdi+r8]
-        mov     rax,rdi
-        sub     rax,r8
+        mov     eax,edi
+        sub     eax,r8d
         vpaddd  ymm0,ymm0,[rax]
         vpsubd  ymm0,ymm0,[rdi]
         vpsubd  ymm0,ymm0,[rdi]
@@ -41,7 +41,7 @@ halves: vextracti128 xmm1,ymm0,1
         mov     eax,[S(vRate)]
         push    HOP
         pop     rcx
-        cdq
+        xor     edx,edx                 ; (a file may state any rate)
         div     ecx
         mov     [S(vHop)],eax
         cmp     eax,80                  ; (there is room for the notes from 8000 samples a second on)
@@ -122,7 +122,7 @@ halves: vextracti128 xmm1,ymm0,1
         mov     ecx,[S(vWork)]
         lea     eax,[rcx-SLOWEST/2]     ; from 45 to 360: that is given
         cmp     eax,SLOWEST*7/2
-        jb      %%given
+        jbe     %%given
         mov     ecx,SLOWEST
         lea     edx,[rcx+rcx]           ; and up to 180
 %%given: mov    r9d,ecx                 ; r9d = the best one

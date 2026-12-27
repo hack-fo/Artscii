@@ -4,7 +4,7 @@ PCMMAX  equ     30000000h               ; 768 MB of sound
 STRIDE  equ     80000h                  ; bytes from the samples of one channel to those of the next
 HEAD    equ     64                      ; so many bytes before the first sample; the first eight: how many low bits are left out
 HOP     equ     100                     ; the listener takes a note 100 times a second
-NOTEMAX equ     PCMMAX/4/80             ; room for the notes, down to a rate of 8000
+NOTEMAX equ     (PCMMAX+STRIDE)/4/80             ; room for the notes, down to a rate of 8000
 NS      equ     64                      ; bytes of a note
 TAIL    equ     1100                    ; notes of silence before and after the song: two of the longest bars
 PLACES  equ     128                     ; places in a bar

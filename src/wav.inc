@@ -5,7 +5,8 @@
 ; ecx bytes of sound at rsi, rdi: what "fmt " says about them, r8 = the end of the file
 samples: mov    ebp,r8d                 ; ebp = bytes of sound: not more than there are
         sub     ebp,esi
-        cmp     ebp,ecx
+        lea     eax,[rcx-1]             ; (0: a recording that was cut off, all there is)
+        cmp     ebp,eax
         cmova   ebp,ecx
         mov     eax,[rdi]
         cmp     al,0FEh
@@ -15,6 +16,7 @@ samples: mov    ebp,r8d                 ; ebp = bytes of sound: not more than th
         mov     [vRate],ebx
         movzx   ebx,word [rdi+12]       ; ebx = bytes a moment
         movzx   ecx,byte [rdi+14]
+        add     ecx,7                   ; (12 bits stand in two bytes)
         shr     ecx,3                   ; rcx = bytes a sample
         jz      decode.none
         xor     edx,edx                 ; edx = from left to right

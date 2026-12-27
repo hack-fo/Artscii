@@ -339,7 +339,9 @@ clock:  sub     rsp,40
 
 ; called after the blocks, after the letters, after the glow
 test_tick:
+        push    rax
         call    clock
+        pop     rax
         cmp     dword [tPart],4
         jb      .no
         mov     dword [tPart],0
@@ -447,6 +449,7 @@ test_save:
 %ifdef SONG
 tTicks  dd      F(1.0e7)
 tSaid   db      "%d Hz, FLAC with %d bits, %d samples; read %.0f ms, notes %.0f ms, tempo %.0f ms, beat and plan %.0f ms",10,0
+tSaid0  db      "%d Hz%.0s, %d samples; read %.0f ms, notes %.0f ms, tempo %.0f ms, beat and plan %.0f ms",10,0
 tSaid2  db      "%.3f beats a minute, first bar line at %.4f s, %d hits, the cube is whole at %.2f s",10,0
 tSaid3  db      "%8.2f s  bar %4d  shape %d  colours %d",10,0
 
@@ -511,6 +514,9 @@ test_song:
         mov     ecx,tSaid
         mov     edx,[V(vRate)]
         mov     r8d,[V(vBits)]          ; FLAC only, one less; 0: another kind of file
+        test    r8d,r8d
+        mov     eax,tSaid0
+        cmovz   ecx,eax
         cmp     r8d,1
         sbb     r8d,-1
         mov     r9d,r15d

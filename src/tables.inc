@@ -51,15 +51,21 @@ BURST   equ     64                      ; spikes
 CUBIC   equ     128                     ; not a rope but the cube
 FORM    equ     18
 HOW     equ     7                       ; where this stands
-; the shapes. The cube, tw: after how many turns it is solved, counted from the beginning of the film (32 a scene)
+; the shapes. The cube, tw: own track: after how many turns it is solved, counted from the beginning (32 a scene);
+; your own song: 1, layers turn (the lead says when)
+%ifdef SONG
+CUBETW  equ     1
+%else
+CUBETW  equ     60
+%endif
 bForm:
 ;               p   q  R  r    k tw flow how           size x y z tilt  dist pitch spin sway   colours A, B x 16   room
         db      0,  0, 0, 0,   0, 0, 0, CUBIC+LOOSE,   44,44,44, 0,     44, 6,16, 0,           0,                  4
-        db      0,  0, 0, 0,   0,60, 0, CUBIC,         50,50,50, 0,     44, 7,16, 0,           0,                  4
+        db      0,  0, 0, 0,   0,CUBETW,0,CUBIC,       50,50,50, 0,     44, 7,14, 0,           0,                  4
         db      8, 12, 6, 3,   0,12, 2, 0,             34,34, 9, 20,    32, 4, 0,12,           2+16*6,             6
-        db      171,0, 7, 0,  40, 5, 1, UP+STAY+SPLIT, 60,13,60, 0,     31, 2,16, 0,           4+16*6,             4
-        db      191,0,18, 0,   0,191,0, UP+STAY+FIELD, 20,16,20, 0,     30,10, 4, 0,           1+16*7,             1
-        db      100,0, 9, 0,  96, 0, 5, STAY+TUNNEL,    8,30,150,25,    48, 0, 0, 0,           4+16*1,             6
+        db      171,0,10, 0,  40, 5, 1, UP+STAY+SPLIT, 42,13,42, 0,     34, 2,16, 0,           4+16*6,             4
+        db      191,0,18, 0,   0,191,0, UP+STAY+FIELD, 20,16,20, 0,     33,17, 4, 0,           1+16*7,             1
+        db      100,0, 9, 0,  96, 0, 5, STAY+TUNNEL,    8,34,185,25,    48, 0, 0, 0,           4+16*1,             6
         db      191,2, 0, 8,   0, 0, 0, BURST,         11,60,11, 8,     34, 4,16, 0,           2+16*1,             1
 %ifndef SONG
         db      0,  0, 0, 0,   0,246,0, CUBIC,         50,50,50, 0,     46, 7,16, 0,           0,                  6
@@ -67,7 +73,7 @@ bForm:
 bShape  db      KNOT1,TUBE,SPIKES       ; the lead takes these when the song is loud,
         db      WHIRL,COLUMNS,TOWER     ; and these when it is calm;
 bPairs  db      VIOLET+16*BLUE, BLUE+16*PINK, GREEN+16*BLUE, PINK+16*VIOLET     ; and these colours;
-        db      ORANGE+16*BLUE, VIOLET+16*PINK, PINK+16*BLUE, ORANGE+16*VIOLET  ; the second one is that of the room, too
+        db      GREEN+16*VIOLET, VIOLET+16*PINK, PINK+16*BLUE, BLUE+16*VIOLET   ; the second one is that of the room, too
 bCube   db      CUBE,VIOLET+16*BLUE
 %endif
 ; the numbers of a shape, as offsets of rbx

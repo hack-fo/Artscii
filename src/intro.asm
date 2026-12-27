@@ -188,7 +188,7 @@ worker: push    rbx
         jmp     .next
 .out:   vzeroupper
         fxrstor [rsp]
-        add     rsp,520+NOTES
+        add     esp,520+NOTES
         pop     rbp
         pop     rdi
         pop     rsi
@@ -283,7 +283,7 @@ start:  mov     ebp,WP
         xor     ecx,ecx
         push    rcx
         push    rcx
-        sub     rsp,32
+        sub     esp,32                  ; (all memory of this program, its stacks, too, is below 2 GB)
         lea     r9d,[V(vAtlas)]
         xor     r8d,r8d
         lea     edx,[V(vBmi)]
@@ -307,7 +307,7 @@ start:  mov     ebp,WP
         push    rax
         push    rax
         push    700
-        sub     rsp,32
+        sub     esp,32
         xor     r9d,r9d
         xor     r8d,r8d
         mov     edx,[V(vCW)]
@@ -322,7 +322,7 @@ start:  mov     ebp,WP
 .type:  push    rdi
         mov     r9d,esp
         push    1
-        sub     rsp,32
+        sub     esp,32
         mov     r8d,r12d
         xor     edx,edx
         mov     ecx,[V(vMem)]
@@ -361,7 +361,7 @@ start:  mov     ebp,WP
         cdq
         div     dword [V(vCW)]
         pop     rdx
-        add     [rbp+rax],dl
+        add     [rax+rbp],dl
         or      dword [rdi+rcx],48484848h ; the paper is not black but a dark tone of the ink
         test    ecx,ecx
         jnz     .dot
@@ -380,11 +380,11 @@ start:  mov     ebp,WP
         rep     stosd
         dec     edx
         jnz     .wide
-        push    8                       ; (vX0 is next)
+        push    8                       ; (vX0 is next; and rsi stands at the second number of kHalf)
         pop     rcx
         fild    dword [V(vCols)]
-        fmul    dword [cLeft]
-.ray:   fadd    dword [cStepX]
+        fmul    dword [rsi+cLeft-kHalf-4]
+.ray:   fadd    dword [rsi+cStepX-kHalf-4]
         fst     dword [rdi]
         scasd
         loop    .ray
@@ -442,7 +442,6 @@ frame:  lea     ecx,[V(vNow)]
         TESTCALL test_tick
         call    blur
         TESTCALL test_tick
-        mov     edi,esp
         push    rax
         push    0CC0020h                ; copy the dots as they are
         imul    eax,[V(vCH)],96
@@ -450,21 +449,25 @@ frame:  lea     ecx,[V(vNow)]
         push    0
         push    qword [V(vMem)]
         push    qword [V(vRect+12)]
-        sub     rsp,32
+        sub     esp,32
         mov     r9d,[V(vRect+8)]
         xor     r8d,r8d
         xor     edx,edx
         mov     ecx,[V(vDC)]
         call    [W(BitBlt)]
-        push    rax
-        push    1                       ; take the message away
-        sub     rsp,32
+        add     esp,80
+        call    poll
+        call    [W(DwmFlush)]           ; sleeps until the screen has shown the last picture
+        jmp     frame
+
+; Is there a message for us? Any thread may ask, only the one that made the window gets an answer.
+poll:   push    1                       ; take the message away
+        sub     esp,32
         xor     r9d,r9d
         xor     r8d,r8d
         xor     edx,edx
         lea     ecx,[V(vMsg)]
         call    [W(PeekMessageA)]
-        mov     esp,edi
         mov     al,[V(vMsg)+16]         ; the key, if it was one
         cmp     al,27                   ; Esc
         je      quit
@@ -473,12 +476,11 @@ frame:  lea     ecx,[V(vNow)]
         cmp     word [V(vMsg)+16],0F060h ; Close in the task bar
         je      quit
         cmp     byte [V(vMsg)+8],10h    ; a request to close
-        je      quit
-        call    [W(DwmFlush)]           ; sleeps until the screen has shown the last picture
-        jmp     frame
-
+        jne     none
 quit:   xor     ecx,ecx
         call    [W(ExitProcess)]
+none:   add     esp,40
+        ret
 
 %ifdef TEST
 %include "test.inc"

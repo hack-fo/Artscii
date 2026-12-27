@@ -21,9 +21,9 @@ cInk    dd      F(0.0056)               ; from the numbers of the palette to lig
 cMirror dd      F(0.002016),F(0.000896),F(0.00252)      ; and in the mirror
 %ifdef SONG
 cTurn   dd      F(2.3283064e-10)        ; 2^-32
-cBass   dd      F(4.8e-6)               ; ten notes, three bands: an octave above the average pushes the blocks 8 % apart
+cBass   dd      F(1.4e-5)               ; ten notes, three bands: an octave louder than around it pushes the blocks 21 % apart
 cShort  dd      F(0.05)                 ; how long a stroke is seen: 20 notes
-cTwist  dd      F(0.12)                 ; a turn of the cube is over after 20
+cTwist  dd      F(0.12)                 ; a turn of the cube is over after 20; and the snare pushes the blocks 12 % apart
 cSwift  dd      F(0.03)                 ; the light of a kick is at the end of the rope after 33
 %else
 c64     dd      F(64.0)
