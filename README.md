@@ -2,6 +2,18 @@
 
 `artscii.exe`: 60,416 bytes, limit 65,536 ([docs/64K.md](docs/64K.md)). Own track and seven scenes inside; plays FLAC, MP3, WAV. No text in the picture unless you ask for it.
 
+## Recordings
+
+`artscii.exe` running live with the whole song, 30 seconds each, 1080x1920, 60 pictures a second. Picture and sound were recorded in Wine 9 while the program ran, then lined up: the stand-in sound card was up to 0.19 s off.
+
+| File | Song | Part |
+|---|---|---|
+| [`and_you_thought`](demo/asm-c_and_you_thought.mp4) | Bare Up - And You Thought | 3:04.5 to 3:34.5 |
+| [`fuck_my_computer`](demo/asm-c_fuck_my_computer.mp4) | Ninajirachi - Fuck My Computer (Frost Children Remix) | 2:04.1 to 2:34.1 |
+| [`if_you_come_down`](demo/asm-c_if_you_come_down.mp4) | Ilya Gadaev, It Alone, safetypleace - If you come down | 2:16 to 2:46 |
+
+The music belongs to its artists; the MIT licence is for the code.
+
 ## Needs
 
 | | |
@@ -18,7 +30,7 @@ Debian, Ubuntu; builds both programs:
 sudo apt install git nasm gcc gcc-mingw-w64-x86-64
 ```
 ```bash
-git clone -b realtime-asm-c https://github.com/hack-fo/artscii.git
+git clone --depth 1 -b realtime-asm-c https://github.com/hack-fo/artscii.git
 ```
 ```bash
 cd artscii && ./build.sh all
@@ -41,14 +53,14 @@ winget install NASM.NASM
 In a new command window (`cmd`, not PowerShell):
 
 ```bat
-git clone -b realtime-asm-c https://github.com/hack-fo/artscii.git
+git clone --depth 1 -b realtime-asm-c https://github.com/hack-fo/artscii.git
 cd artscii
 build.bat
 ```
 
 Result: `build\artscii.exe`, `build\artscii-plain.exe`.
 
-If a virus scanner blocks the packed program: `artscii-plain.exe`.
+Virus scanners: Windows Defender found nothing (27 December 2026); others not tested. `artscii-plain.exe` is the same program, not packed.
 
 ## For your song
 
@@ -226,12 +238,12 @@ Windows Server 2025 on GitHub's machine, 1080x1920, 27 December 2026: four threa
 | 18 songs dropped on the window one after the other, some while another was loading, with Wine | yes; memory 283 to 345 MB, the same in every round |
 | Song dropped at 1080x1920, four cores of a 2.3 GHz Xeon, 6 songs of 2 to 5 min | plays after .1 s, its show after .2 to .45 s; pictures meanwhile 5 to 8 ms, worst 18 |
 | 80 broken and strange files, checks for addresses and overflow; 27,000 more for the decoders | no harm |
-| Windows Server 2025, every push, [`build-asm-c.yml`](.github/workflows/build-asm-c.yml): `build.bat`, pictures and music like Linux, plan file, a program for one song, a wrong plan, window, full screen, own song, end | yes, 27 December 2026, GCC 15.2: 60,416 bytes |
+| Windows Server 2025, every push, [`build-asm-c.yml`](.github/workflows/build-asm-c.yml): `build.bat`, pictures and music like Linux, plan file, a program for one song, a wrong plan, window, full screen, own song, end; Windows Defender | yes, 27 December 2026, GCC 15.2: 60,416 bytes; nothing found |
 | 64 plan files, right, wrong, empty, 30 MB, binary, Windows line ends (`test/plan.sh`): Linux with checks for addresses and overflow; Wine | every wrong line named, no harm |
 | `data/show.txt` with the own track, 12 moments | every pixel as without it |
 | Shows of 136 songs written with `--acts` and read with `--plan` | the same acts; 4 songs: the last one .01 or .02 bars longer or shorter |
 | Acts of 5 s and of 1 s from beginning to end, 3 songs of 3 to 5 min | every cut within .2 s of its place |
-| Flashes with 8 hard plans (acts of one second, of one bar in changing colours, one short piece over and over), own track and 3 songs, 40 to 60 s each, 540x960; own track and 1 song, 960x540 | at most 3; once 4 by one of the two ways of counting |
+| Flashes with 8 hard plans (acts of one second, of one bar in changing colours, one short piece over and over), own track and 3 songs, 40 to 60 s each, 540x960; own track and 1 song, 960x540 | at most 3; acts of one bar in changing colours: 4 at one place in 28 fields, at one in 112 fields |
 | MP3 with a picture or other data before or after the music, up to 5 times as large: 4 songs, 9 kinds each | the same show as without |
 | Real graphics card, real sound card | **no** |
 
