@@ -14,8 +14,8 @@ Windows programs of at most 64 KB that draw a show like `bareup_trip` while your
 
 | Branch | Written in | Size of the program |
 |---|---|---:|
-| [`realtime-asm-c`](https://github.com/hack-fo/artscii/tree/realtime-asm-c) | C and assembler | 60,416 bytes. [Recordings](https://github.com/hack-fo/artscii/tree/realtime-asm-c#recordings) |
-| [`realtime-csharp`](https://github.com/hack-fo/artscii/tree/realtime-csharp) | C#, no .NET inside | 64,000 bytes. [Recordings](https://github.com/hack-fo/artscii/tree/realtime-csharp#recordings) |
+| [`realtime-asm-c`](https://github.com/hack-fo/artscii/tree/realtime-asm-c) | C and assembler | 60,928 bytes. [Recordings](https://github.com/hack-fo/artscii/tree/realtime-asm-c#recordings) |
+| [`realtime-csharp`](https://github.com/hack-fo/artscii/tree/realtime-csharp) | C#, no .NET inside | 64,512 bytes. [Recordings](https://github.com/hack-fo/artscii/tree/realtime-csharp#recordings) |
 | [`realtime-asm`](https://github.com/hack-fo/artscii/tree/realtime-asm) | assembler only | 5,632 bytes with its own track, 12,288 bytes for your song. [Recordings](https://github.com/hack-fo/artscii/tree/realtime-asm#recordings) |
 
 ## The films
