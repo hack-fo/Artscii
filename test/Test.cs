@@ -12,8 +12,9 @@
 //                                                              scene go on without a jump when the show takes over
 //   out/test/artscii --test pool SECONDS                       two threads with short jobs: is every piece done exactly once
 //   out/test/artscii --test decode TIMES FILE [OUT.f32 [RATE]] processor time of all cores together; the samples into a file, at another RATE
-//   out/test/artscii --test light WxH FROM TO OUT.bin [SONG]   60 pictures a second, 8 x 14 floats each: mean of the linear light (sRGB,
-//                                                              Rec. 709) of 8 x 14 fields, every pixel counted. To count flashes
+//   out/test/artscii --test light WxH FROM TO OUT.bin [SONG]   8 x 14 floats a picture: mean of the linear light (sRGB, Rec. 709) of
+//                                                              8 x 14 fields, every pixel counted. To count flashes. 60 pictures a second;
+//                                                              WxH@144: 144
 //   out/test/artscii --test speed WxH STEP TIMES               processor time of a picture, a moment every STEP seconds of the show, best of
 //                                                              TIMES each: average and worst of every act, milliseconds
 //   out/test/artscii --test broken SECONDS FIRST FILE..        broken copies of the files. The input ends 64 bytes before a page
@@ -270,7 +271,9 @@ static unsafe partial class Demo
         {
             w = (int)number(&size); size++;
             h = (int)number(&size);
-            int n = (int)((to - from) * 60 + .5);
+            double rate = 60;
+            if (*size == '@') { size++; rate = number(&size); }
+            int n = (int)((to - from) * rate + .5);
             if (song != null && !song_load(song)) { say(no_song); return 1; }
             show_init();
             show_size(w, h);
@@ -278,9 +281,9 @@ static unsafe partial class Demo
             linear = (float*)mem(256 * 4);
             for (int i = 0; i < 256; i++) linear[i] = i < 11 ? i / (255 * 12.92f) : pow1((i / 255f + .055f) / 1.055f, 2.4f);
             float* all = mean = (float*)mem((nint)n * 112 * 4);
-            for (int k = -10; k < n; k++)                                   // ten more in front, as --shot does it
+            for (int k = -10; k < n; k++)                                   // ten more in front, for the flash limit
             {
-                double t = from + k / 60.0;
+                double t = from + k / rate;
                 picture(t < 0 ? t + music_length() : t, bgra, w);
                 if (k >= 0) { par_for(14, &light_row, null); mean += 112; }
             }

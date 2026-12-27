@@ -19,9 +19,9 @@ tunnel 4
 | Part | |
 |---|---|
 | `SCENE` | table below; or `auto`: what plays there without a plan |
-| `+BAR` | the scene begins with this bar of its own; whole number. Not with `auto` |
+| `+BAR` | the scene begins with this bar of its own; whole number, no space. Not with `auto` |
 | `LENGTH` | `8`: bars of the song, 1 to 9999, also `6.5`. Song without a sure beat: a bar is 4 s |
-| | `12.5s`: seconds, 1 to 9999; ends on the nearest beat, if the song has a beat |
+| | `12.5s`: seconds, 1 to 9999; ends on the nearest beat, if the song has a beat. The difference counts for the line after it, if that is in seconds, too |
 | | `*` or none: up to the next change of the show without a plan, at least 1.9 bars away |
 | `COLOURS` | `rgb` or none: as painted; `brg` `grb` `bgr` `gbr`: table below. Not with `auto` |
 
@@ -31,7 +31,9 @@ tunnel 4
 | after the last line | from the first line on again, up to the end of the song; a first line `auto` is left out then |
 | rest of the song by itself | last line `auto 9999` |
 | `--title` | lies over the first three bars of the own track, over about the first 4 s of a song |
-| wrong line | message with its number and what is allowed; the program ends. `PLAN=`: `./build.sh linux` and `all` stop there; `win` and `build.bat` do not look, so try the file with `--plan` first |
+| wrong line | message with its number and what is allowed; the program ends. With `PLAN=` the build ends |
+| `--plan ""` | switches a built-in plan off |
+| plan written by `--acts` | same scenes, cuts and colours as without a plan; inside an act of a song the movement can differ |
 | file without a line | as without a plan |
 | at most | 999 lines |
 

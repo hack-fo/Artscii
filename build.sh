@@ -1,11 +1,11 @@
 #!/bin/sh
 # Builds artscii.exe (Windows) and artscii (Linux) into out/:   ./build.sh win | linux | all | full | test
 #   full: the Linux program with the .NET library inside, out/full/.   test: with test/Test.cs inside, out/test/; its first lines say how to use it.
-# Needs the .NET 10 SDK; for win also lld and mingw-w64, for the others clang, libX11 and libXext. README. On Windows itself: build.bat.
+# Needs the .NET 10 SDK; for win also lld and mingw-w64, for the others, and for win with PLAN, clang, libX11 and libXext. README. On Windows itself: build.bat.
 #
 #   TITLE="TEXT"    built-in --title        SIGN="TEXT"  built-in --sign
 #   SONG=NAME       started without a song, the program plays the file of this name in its own folder
-#   PLAN=FILE       built-in --plan (docs/PLAN.md)
+#   PLAN=FILE       built-in --plan (docs/PLAN.md). A Linux program is built with `win`, too: it reads the plan and names a wrong line
 #   PACK=0          artscii.exe is the plain program, with the test switches; otherwise it is packed (docs/PRESS.md) and artscii-plain.exe
 #                   lies beside it
 #   PRESS="-t 120"  the packer searches for two minutes; it prints what it found, which is as good as searching again
@@ -19,10 +19,12 @@ OUT=${OUT:-out}
 [ -z "$MAP" ] || mkdir -p "$OUT"
 
 publish() { dotnet publish "$@" "-p:PublishDir=$OUT/" ${MAP:+-p:Map=true}; }
+read_plan() { # a wrong line: say which one, and stop
+    [ -z "$PLAN" ] || text=$("$1" --acts) || { echo "$text"; exit 1; }
+}
 linux() {
     publish -r linux-x64
-    # a wrong line of the plan: say which one, and stop
-    [ -z "$PLAN" ] || "$OUT/artscii" --acts > /dev/null || { "$OUT/artscii" --acts; exit 1; }
+    read_plan "$OUT/artscii"
     ls -l "$OUT/artscii"
 }
 win() {
@@ -41,9 +43,9 @@ win() {
 }
 case ${1:-all} in
     linux) linux;;
-    win)   win;;
+    win)   [ -z "$PLAN" ] || linux; win;;
     all)   linux; win;;
-    full)  dotnet publish -r linux-x64 -p:Full=true "-p:PublishDir=$OUT/full/";;
-    test)  dotnet publish -r linux-x64 -p:Test=true "-p:PublishDir=$OUT/test/";;
+    full)  dotnet publish -r linux-x64 -p:Full=true "-p:PublishDir=$OUT/full/"; read_plan "$OUT/full/artscii";;
+    test)  dotnet publish -r linux-x64 -p:Test=true "-p:PublishDir=$OUT/test/"; read_plan "$OUT/test/artscii";;
     *)     sed -n 2,14p build.sh; exit 1;;
 esac

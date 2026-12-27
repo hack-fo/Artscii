@@ -135,11 +135,15 @@ jobs:
             fc /b work\built-in-%%t.bmp work\switches-%%t.bmp || exit /b 1
             copy work\built-in-%%t.bmp result\song-%%t.bmp
           )
-          rem a wrong line: its number, and the end
+          rem a wrong line: its number, and the end; the build ends there, too
           > work\wrong.txt echo tower 8
           >> work\wrong.txt echo towr 8
           result\artscii-test.exe --plan work\wrong.txt --acts > work\message.txt && exit /b 1
-          findstr /r /c:"^Plan, line *2:" work\message.txt || exit /b 1
+          findstr /b /c:"Plan, line 2 is wrong." work\message.txt || exit /b 1
+          set "PLAN=work\wrong.txt"
+          call build.bat > work\build.txt && exit /b 1
+          findstr /b /c:"Plan, line 2 is wrong." work\build.txt || exit /b 1
+          exit /b 0
 
       # The window itself, on the desktop of the machine: does it open, does it stay alive, what does it look like, does it close?
       - name: Window

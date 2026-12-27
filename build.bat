@@ -13,7 +13,7 @@ rem
 rem Before it, if wanted:
 rem    set "TITLE=TEXT"    built-in --title        set "SIGN=TEXT"   built-in --sign
 rem    set "SONG=NAME"     started without a song, the program plays the file of this name in its own folder
-rem    set "PLAN=FILE"     built-in --plan (docs\PLAN.md)
+rem    set "PLAN=FILE"     built-in --plan (docs\PLAN.md). First a program with the test switches is built: it reads the plan and names a wrong line
 rem    set PACK=0          artscii.exe is the plain program, with the test switches; otherwise it is packed (docs\PRESS.md)
 rem                        and artscii-plain.exe lies beside it
 rem    set PRESS=-t 120    the packer searches for two minutes; it prints what it found, which is as good as searching again
@@ -31,12 +31,11 @@ if errorlevel 1 (
 if /i "%~1"=="full" (
     dotnet publish -r win-x64 -p:Full=true -p:PublishDir=out\full\
     if errorlevel 1 goto failed
+    call :read_plan out\full\artscii.exe
+    if errorlevel 1 goto failed
     for %%f in (out\full\artscii.exe) do echo Done: %%f, %%~zf bytes
     exit /b 0
 )
-
-set MORE=
-if not "%PACK%"=="0" set MORE=-p:Smallest=true
 
 rem Is Visual Studio's linker there? If not: lld-link.
 set VS=
@@ -45,10 +44,7 @@ pushd "%ProgramFiles(x86)%\Microsoft Visual Studio\Installer" 2>nul && (
     popd
 )
 if /i "%LINKER%"=="lld-link" set VS=
-if defined VS (
-    dotnet publish -r win-x64 %MORE%
-    goto done
-)
+if defined VS goto build
 set LIBS=
 for /f "delims=" %%i in ('gcc -print-file-name^=libd3d11.a 2^>nul') do if exist "%%~fi" set "LIBS=%%~dpi"
 where lld-link >nul 2>&1
@@ -57,11 +53,19 @@ if not defined LIBS (
     echo Not found: a linker. The first lines of build.bat say how to get one.
     exit /b 1
 )
-dotnet publish -r win-x64 -p:Lld=true "-p:ImportLibs=%LIBS%." %MORE%
 
-:done
+:build
+set MORE=
+if not defined PLAN if not "%PACK%"=="0" goto small
+call :publish
+if errorlevel 1 goto failed
+call :read_plan out\artscii.exe
 if errorlevel 1 goto failed
 if "%PACK%"=="0" goto size
+:small
+set MORE=-p:Smallest=true
+call :publish
+if errorlevel 1 goto failed
 move /y out\artscii.exe out\artscii-plain.exe >nul
 dotnet build -c Release -v quiet tools\press\press.csproj
 if errorlevel 1 goto failed
@@ -84,4 +88,19 @@ exit /b 1
 
 :failed
 echo Something went wrong, see above.
+exit /b 1
+
+:publish
+if defined VS (
+    dotnet publish -r win-x64 %MORE%
+) else (
+    dotnet publish -r win-x64 -p:Lld=true "-p:ImportLibs=%LIBS%." %MORE%
+)
+exit /b %ERRORLEVEL%
+
+:read_plan
+if not defined PLAN exit /b 0
+%1 --acts > out\acts.txt
+if not errorlevel 1 exit /b 0
+type out\acts.txt
 exit /b 1

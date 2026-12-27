@@ -86,21 +86,28 @@ red, green and blue (`kinds`, `moods` in `Director.cs`; `light_and_choose()` in 
 | | |
 |---|---|
 | Rule | at most three flashes in any second |
-| A flash | within 1/15 s, a quarter of 28 fields more gain a tenth of full light than lose as much, in linear light (after WCAG 2.3.1, ITU-R BT.1702). What only moves is not counted |
-| How | `hold()` in `Engine.cs` knows the light of 28 fields before the picture is shown. After the third flash the light is held just below the next one. It comes back by at most a tenth a picture and goes below .3 only while the picture would still be brighter than the one before |
+| A flash | within 1/15 s, a quarter of 28 fields, or of 112, more gain a tenth of full light than lose as much, in linear light (after WCAG 2.3.1, ITU-R BT.1702). What only moves is not counted |
+| How | `hold()` in `Engine.cs` knows the light of the fields before the picture is shown. After the third flash the light is held just below the next one. It goes below .3 of itself only while the picture would still be brighter than the one before |
+| Light comes back | at most 3 % in 1/60 s, at any picture rate |
+| Key, other song | the last second is one of the clock of the computer, not of the music |
+| Counted in three ways | 1: after a flash, counting goes on 1/15 s later. 2: the next flash counts only after a quarter of the fields has lost a tenth. 3: as 1; a rise without a break counts once |
 
 ## Checked
 
-The 136 songs of [LISTEN.md](LISTEN.md#how-good). "Same": as the assembler + C version, with its strokes mended for songs whose first beat lies at second 0; bars and seconds within .0015.
+The 136 songs of [LISTEN.md](LISTEN.md#how-good). "Same": as the assembler + C version of 10:33 UTC, 27 December 2026; bars and seconds within .0015.
 
 | | Result |
 |---|---|
 | scenes, bars, colours, speeds, end | same in 136 of 136 |
 | what plays before the song is heard | same in 136 of 136 |
-| strokes | same in 135 of 136; 1: 543 against 545, three sixteenths on the limit |
-| letters of the picture, 6 songs, 8 moments each, 1080x1920 | 98.6 to 100 % the same |
+| `--acts` | same text in 136 of 136 |
+| strokes | same in 135 of 136; 1: 543 against 545, the differing ones within .3 bar |
+| letters of the picture, 6 songs, 8 moments each, 1080x1920 (`--shot`) | 99.2 to 100 % the same |
 | same show with the sound card at 44,100, 48,000 and 96,000 Hz | 4 of 4 songs |
-| flashes in any second, 3 whole songs and own track, 540x960 and 960x540 | at most 3; no single dark picture |
+| flashes in any second, linear light of every pixel, in 28 and in 112 fields, counted in three ways, 60 pictures a second: 3 whole songs and own track, 540x960, 960x540, 1080x1920, 1920x1080; the 136 songs, up to 60 s each, 540x960 | at most 3 |
+| the same at 144 pictures a second, 3 whole songs and own track, 540x960 and 960x540; own track, 1920x1080; the 136 songs, up to 12 s round the second with the most flashes, 540x960 | at most 3 |
+| mean light of the own track at 144 pictures a second | 1.3 to 1.7 % less than at 60: the limit acts more often |
+| single pictures darker than .6 of the ones before and after: own track and 3 whole songs; the 136 songs | 1, own track, 77.25 s: the first of a scene that begins in the dark; 13 in 13 songs, all within .07 s of a cut |
 | 11,889 broken files, heard and shown | no crash, no access outside the memory of the file, all memory given back |
 
 ## What it cannot do

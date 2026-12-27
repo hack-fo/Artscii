@@ -57,8 +57,8 @@ static unsafe partial class Demo
 
     // ---- a plan file: docs/PLAN.md --------------------------------------------------------------------------------
     // Shown when a line is wrong. The words of the scenes and of the colours are also what a line is compared with
-    public static byte* plan_words => Text("(0 = no such file)\nSCENE+BAR LENGTH COLOURS # comment\nSCENE: title cube knot tunnel tower whirl mirrors auto\nLENGTH: 1 to 9999 bars, 1s = second, * = up to the next part\nCOLOURS: rgb brg grb bgr gbr\n"u8);
-    public const int NAMES = 61, COLOURS = 179;                                // where they begin: in the order of Show.cs; for every engine_turned what red, green and blue are shown as
+    public static byte* plan_words => Text(" is wrong.\nSCENE+BAR LENGTH COLOURS # comment\nSCENE: title cube knot tunnel tower whirl mirrors auto\nLENGTH: 1 to 9999 bars, 1s = second, * = up to the next part\nCOLOURS: rgb brg grb bgr gbr\n"u8);
+    public const int NAMES = 53, COLOURS = 171;                                // where they begin: in the order of Show.cs; for every engine_turned what red, green and blue are shown as
 
     static byte* blank(byte* p)                                         // on to the next word of the line, or to its end
     {
@@ -90,7 +90,8 @@ static unsafe partial class Demo
         plan_line = (Act*)mem((PLAN_MOST + 1) * sizeof(Act));
         int line = 0;
         byte* end = p + bytes;
-        if (p != null) for (bool wrong = false; !wrong; p++)
+        if (p == null) { say(Text("Cannot read the plan.\n"u8)); return false; }
+        for (bool wrong = false; !wrong; p++)
         {
             if (p > end) return true;
             line++;
@@ -100,11 +101,13 @@ static unsafe partial class Demo
             int scene = l->scene = which(&p, NAMES);
             l[1].scene = SCENES;                                        // behind the last line: go on by yourself
             wrong = scene > SCENES || plan_lines == PLAN_MOST;
-            if (*p == '+' && scene < SCENES)
+            if (*p == '+' && scene < SCENES && (sbyte)p[-1] > ' ')
             {
                 p++;
-                l->from = whole(value(&p));
-                wrong |= l->from < 0 || l->from >= scene_list[scene].bars;
+                double from = number(&p);
+                l->from = (float)from;
+                wrong |= p[-1] <= '.' || from >= scene_list[scene].bars || from != (int)from;                  // no number there, or no whole one
+                p = blank(p);
             }
             if (*p == '*') p = blank(p + 1);
             else if (*p >= '0' && *p <= '9')
@@ -116,7 +119,7 @@ static unsafe partial class Demo
             wrong |= *p != '\n';
         }
         Room room; p = put((byte*)&room, "Plan, line "u8);
-        put(put(num(p, line, 4, 0), ": "u8), plan_words);
+        put(num(p, line, 0, 0), plan_words);
         say((byte*)&room);
         return false;
     }
@@ -329,9 +332,11 @@ static unsafe partial class Demo
         return s;
     }
 
+    static double drawn;                            // when the last picture was
     static void show_draw(double t, uint* bgra, int pitch)
     {
         double from = now();
+        waited = (float)(from - drawn); drawn = from;
         Scene* s = picture(t, bgra, pitch);
         draw[pictures++ % KEEP] = (float)((now() - from) * 1000);
         if (hud != 0) rate_display(bgra, pitch, s->name);
@@ -526,8 +531,13 @@ static unsafe partial class Demo
             else if (same(a, "--sign"u8)) { sign = v; i++; }
             else if (same(a, "--plan"u8))
             {
-                plan = file_load(v, &bytes);
-                if (plan != null) plan[bytes] = (byte)'\n';
+                bytes = 0;                                              // --plan "": none, although one is built in
+                if (*v != 0)
+                {
+                    plan = file_load(v, &bytes);
+                    if (plan != null) plan[bytes] = (byte)'\n';
+                }
+                else plan = Text("\n"u8);
                 i++;
             }
             else if (a[0] != '-' || a[1] != '-') own_song = a;

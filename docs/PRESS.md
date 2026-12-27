@@ -30,10 +30,10 @@ Virus scanners distrust programs that unpack themselves. `PACK=0` avoids that.
 
 | 27 December 2026 | Bytes |
 |---|---:|
-| not packed | 206,336 |
-| packed | 64,000 |
+| not packed | 206,848 |
+| packed | 64,512 |
 
-Header, unpacker, icon: 2,100 bytes, 480 of them for the icon. Unpacking on a busy 2.3 GHz Xeon: .5 to .7 s.
+Header, unpacker, icon: 2,100 bytes, 480 of them for the icon. Unpacking on a busy 2.3 GHz Xeon: .5 to .8 s.
 
 ## Method
 

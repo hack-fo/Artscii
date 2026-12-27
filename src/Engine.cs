@@ -35,7 +35,7 @@ static unsafe partial class Engine
     static float* miss, curve, grain;
     static int* ramps, letter, turns, thirds;
     static byte* shape;
-    static float* told, held, ink, paper, lum, near, far;           // ink ...: one r, one g and one b row for every row of cells
+    static float* told, held, greys, ink, paper, lum, near, far;    // ink ...: one r, one g and one b row for every row of cells
     static float* near_x, far_x, near_y, far_y;                     // blur, measured from the corner between two cells
     static short* down, dither;
     static byte* drawn;                                             // the outlines with places instead of steps
@@ -238,7 +238,7 @@ static unsafe partial class Engine
         int cells = line * rows;
         near = floats((nint)plane * 4 * 6) + FAR * line * 3 + BORDER; far = near + 3 * plane;
         ink = far + 3 * plane; paper = ink + 3 * cells; lum = paper + 3 * cells;
-        told = lum + 3 * cells; held = told + cells; grain = held + cells;
+        told = lum + 3 * cells; held = told + cells; grain = held + cells; greys = grain + cells;
         letter = (int*)mem(cells * 4);
         shine = floats((cells + line) * 3);
         for (int i = 0; i < cells; i++) grain[i] = (hash1(i % line, i / line) - .5f) * .06f;
@@ -466,17 +466,20 @@ static unsafe partial class Engine
     [MethodImpl(INLINE)] static f8 tone(f8 t) { t = t * dim; return vmin(t * mad(t, F(.0625f), F(1)) / (t + F(1)), F(1)) * (254.5f * 128); }
 
     // ---- never more than three flashes a second, whatever a scene does and whatever song plays
-    // The picture is cut into 4 x 7 fields. A flash: within 1/15 s a quarter of them more gain a tenth of full light than lose as much.
-    // Three in the last second: until the first of them is a second old, the light is held just below the next one.
-    const int FIELDS = 28, FLASHES = 3;
-    const float RISE = .10f, SURE = .0125f;                         // SURE: more than fields_() is off (.007 at most), against the pixels on the screen
+    // The picture is cut into 4 x 7 fields, and once more into 8 x 14. A flash: within 1/15 s a quarter of the large ones, or of the small ones,
+    // more gain a tenth of full light than lose as much. Three in the last second: until the first of them is a second old, the light is held
+    // just below the next one.
+    const int SMALL = 112, FIELDS = SMALL + 28, FLASHES = 3;        // the small ones, then the large ones
+    const float RISE = .10f, SURE = .0125f;                         // SURE: fields_() is off against the pixels on the screen by .008 at most in a large field; in a small one by .014, one time in 1,000 more
     struct Held
     {
-        public fixed double flash[FLASHES]; public double was; public float lit;
-        public fixed float lo[FIELDS], hi[FIELDS], rose[FIELDS], fell[FIELDS];      // when a field last rose or fell by a tenth, and what it was between
+        public float was, lit;
+        public fixed float flash[2 * FLASHES], rose[FIELDS], fell[FIELDS];          // when: three of the small fields, three of the large ones; a field, by a tenth
+        public fixed float lo[FIELDS], hi[FIELDS];                  // what a field was since then
         public fixed sbyte up[FIELDS];                              // 2: it rose. 1: perhaps; on the screen it may be a little less, and can still do it. -1: perhaps it fell
     }
     static Held flashes;
+    public static float waited;                                     // seconds since the last picture, by the clock of the computer; 0: test switches, as many as in the music
     static Held* H => at(ref flashes);
 
     static void glow_down(void* _, int y)                           // the glow on the line above row y
@@ -500,28 +503,38 @@ static unsafe partial class Engine
 
     static void fields_(float* v)                                   // light of the fields, 0..1, as the screen will show them with this `dim`
     {
-        float w = width / (4f * cw), h = height / (7f * ch);        // size of a field in cells
-        for (int f = 0; f < FIELDS; f++)
+        for (int y = 0; y < rows; y++) for (int x = 0; x < cols; x += 8)            // of the cells
+            {
+                i8 g = Avx.LoadVector256(letter + y * line + x);
+                f8 full = look(inked, g), thin = look(inked + ALPHABET, g), grey = f8.Zero;
+                for (int k = 0; k < 3; k++)
+                {
+                    int at = (3 * y + k) * line + x;
+                    float* up = shine + at, dn = up + 3 * line;
+                    f8 glow = (load(up) + load(up + 1) + load(dn) + load(dn + 1)) * .25f;
+                    f8 lo = load(paper + at) * 1.9f + glow, a = tone(lo) * (1 / 32640f), b = tone(lo + load(ink + at) * 1.9f + glow) * (1 / 32640f);
+                    f8 cover = mad(full - thin, 2 * a / (a + b + F(1e-9f)), thin);       // the edges of a letter: how much they give depends on the ground
+                    a = real(a);
+                    grey = mad(mad(real(b) - a, cover, a), F(Table<float>([.2126f, .7152f, .0722f])[k]), grey);
+                }
+                store(greys + y * line + x, grey);
+            }
+        float w = width / (8f * cw), h = height / (14f * ch);       // size of a small field in cells
+        for (int f = 0; f < SMALL; f++)
         {
-            float x0 = f % 4 * w, x1 = x0 + w, y0 = f / 4 * h, y1 = y0 + h, sum = 0;
+            float x0 = f % 8 * w, x1 = x0 + w, y0 = f / 8 * h, y1 = y0 + h;
+            f8 sum = f8.Zero;
             for (int y = whole(y0); y < y1 - .01f; y++) for (int x = whole(x0) & ~7; x < x1; x += 8)
                 {
                     f8 i = steps8(x, 1), part = vmax(vmin(i + F(1), F(x1)) - vmax(i, F(x0)), f8.Zero) * (min1(y + 1, y1) - max1(y, y0));      // of a cell in this field
-                    i8 g = Avx.LoadVector256(letter + y * line + x);
-                    f8 full = look(inked, g), thin = look(inked + ALPHABET, g), grey = f8.Zero;
-                    for (int k = 0; k < 3; k++)
-                    {
-                        int at = (3 * y + k) * line + x;
-                        float* up = shine + at, dn = up + 3 * line;
-                        f8 glow = (load(up) + load(up + 1) + load(dn) + load(dn + 1)) * .25f;
-                        f8 lo = load(paper + at) * 1.9f + glow, a = tone(lo) * (1 / 32640f), b = tone(lo + load(ink + at) * 1.9f + glow) * (1 / 32640f);
-                        f8 cover = mad(full - thin, 2 * a / (a + b + F(1e-9f)), thin);       // the edges of a letter: how much they give depends on the ground
-                        a = real(a);
-                        grey = mad(mad(real(b) - a, cover, a), F(Table<float>([.2126f, .7152f, .0722f])[k]), grey);
-                    }
-                    sum += Vector256.Sum(grey * part);
+                    sum = mad(load(greys + y * line + x), part, sum);
                 }
-            v[f] = sum / (w * h);
+            v[f] = Vector256.Sum(sum) / w / h;
+        }
+        for (int f = 0; f < FIELDS - SMALL; f++)
+        {
+            float* a = v + f / 4 * 16 + f % 4 * 2;
+            v[SMALL + f] = (a[0] + a[1] + a[8] + a[9]) / 4;
         }
     }
 
@@ -530,46 +543,68 @@ static unsafe partial class Engine
     static void hold(float t)
     {
         Held* s = H;
-        double* flash = s->flash;
-        Pad pad; float* v = (float*)&pad;
-        if (t < s->was || t > s->was + 1)                           // the music begins again: what was a moment ago still is
+        Room room; float* v = (float*)&room;
+        float since = t - s->was, real = waited;
+        if (brake == 0) { brake = 1; since = -9; }                  // the first picture of all: nothing was before
+        dim = engine_light * brake;
+        if (since == 0) return;                                     // paused
+        if (real == 0) real = since < 0 || since > 1 ? .015f : since;
+        if (since < 0 || since - real > .05f)                       // a key, another song, the music begins again: what was a moment ago still is
         {
-            double jump = t - s->was - .01;
-            for (int i = 0; i < FLASHES; i++) flash[i] += jump;
-            for (int f = 0; f < 2 * FIELDS; f++) s->rose[f] += (float)jump;     // and fell, right behind it
+            for (int i = 0; i < 2 * (FLASHES + FIELDS); i++) s->flash[i] += since - real;       // and rose and fell, right behind it
+            since = real;
         }
         s->was = t;
-        int fallen = 0;                                             // fields that lost their light again since the last flash
-        for (int f = 0; f < FIELDS; f++) if (s->fell[f] > (float)flash[FLASHES - 1]) fallen++;
-        bool same = t - flash[FLASHES - 1] < .062 && fallen < FIELDS / 4;       // the last flash is still coming up
-        int full = !same && t - flash[0] < 1.05 ? 1 : 0;            // that was the last one for now
-        float lit;
-        for (brake = brake == 0 ? 1 : min1(1, brake * 1.1f); ; brake *= .9f)        // the light comes back step by step: no flicker
+        bool fast = since < .0145f;                                 // more than 69 pictures a second: more chances to go over the limit
+        float lit, step = 1;
+        int flash;                                                  // 1: this picture is one in the small fields. 2: in the large ones
+        // The light comes back slowly, or that would be a flash itself: by a tenth in 1/18 s, on every screen.
+        for (brake = min1(1, brake * (1 + 1.8f * min1(since, .05f))); ; brake *= step)
         {
-            int most = 0;
             dim = engine_light * brake;
             fields_(v);
-            lit = 0;
-            for (int f = 0; f < FIELDS; f++) lit += v[f];
-            for (float ago = .008f; ago < .06f; ago += .0165f)      // what falls at the same time counts against it
+            lit = 0; flash = 0;
+            bool over = false;
+            for (int k = 0; k < 2; k++)
             {
-                int n = 0;
-                for (int f = 0; f < FIELDS; f++)
+                int from = k * SMALL, to = k == 0 ? SMALL : FIELDS, quarter = (to - from) / 4, fallen = 0, most = 0;
+                float* last = s->flash + k * FLASHES;
+                for (int f = from; f < to; f++)                     // fallen: fields that lost light since the last flash, or perhaps lost again what it gave them
                 {
-                    if (rises(s, f, v[f]) || t - s->rose[f] < ago) n++;
-                    if (s->hi[f] - v[f] >= RISE + SURE && ((s->up[f] & 1) == 0 || t - s->fell[f] < ago)) n--;
+                    lit += v[f];
+                    if (s->fell[f] > last[FLASHES - 1] || (s->up[f] < 0 && s->rose[f] > last[FLASHES - 1] - .07f)) fallen++;
                 }
-                if (n > most) most = n;
+                bool same = t - last[FLASHES - 1] < .065f && fallen < quarter;       // the last flash is still coming up; longer than `ago`, or it would count twice
+                bool full = !same && t - last[0] < 1.06f;          // that was the last one for now
+                for (float ago = .008f; ago < .07f; ago += .0185f)  // what falls at the same time counts against it
+                {
+                    int n = 0;
+                    for (int f = from; f < to; f++)
+                    {
+                        if (rises(s, f, v[f]) || t - s->rose[f] < ago) n++;
+                        if (s->hi[f] - v[f] >= RISE + SURE && ((s->up[f] & 1) == 0 || t - s->fell[f] < ago)) n--;
+                    }
+                    if (n > most) most = n;
+                }
+                if (most >= quarter && !same) flash |= 1 << k;
+                if (full && most >= quarter - quarter / 7 + (fast ? 1 : 0)) over = true;
             }
-            if (most < FIELDS / 4 - full) break;
-            if (full == 0)
+            if (over && !(brake < .3f && lit <= s->lit))            // a black picture is worse than a flash
             {
-                if (!same) { flash[0] = flash[1]; flash[1] = flash[2]; flash[2] = t; }
-                break;
+                if (step == 1) step = fast ? .774f : .9f;           // .774: five of the small steps at once
+                continue;
             }
-            if (brake < .3f && lit <= s->lit) break;                // a black picture is worse than a flash
+            if (step > .8f) break;
+            brake /= step; step = .95f;                             // back again, and down in small steps
         }
         s->lit = lit;
+        for (int k = 0; k < 2; k++) if ((flash >> k & 1) != 0)
+            {
+                float* last = s->flash + k * FLASHES;
+                last[0] = last[1]; last[1] = last[2]; last[2] = t;
+                // The next pictures come so soon that they still see this flash: what is gone again does not make another one
+                if (fast) for (int f = k * SMALL; f < (k == 0 ? SMALL : FIELDS); f++) if (s->up[f] < 0) s->rose[f] = s->fell[f] = -9;
+            }
         for (int f = 0; f < FIELDS; f++)
         {
             float x = v[f];

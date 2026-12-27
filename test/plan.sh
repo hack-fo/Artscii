@@ -6,9 +6,10 @@ prog=$1; song=$2; dir=$(mktemp -d); file=$dir/plan.txt; n=0; bad=0
 all=$($RUN "$prog" --acts ${song:+"$song"} | awk '{ sum += $2 } END { print sum }')     # bars of this music
 one() { # expected: 0 = a show, else the wrong line; name
     n=$((n + 1))
-    text=$(timeout 100 $RUN "$prog" --plan "$file" --acts ${song:+"$song"} 2>&1 | tr -d '\r')
+    text=$(timeout 100 $RUN "$prog" --plan "$file" --acts ${song:+"$song"} 2>/dev/null | tr -d '\r')
     case $text in
-        "Plan, line"*) got=$(echo "$text" | sed -n '1s/^Plan, line *\([0-9]*\):.*/\1/p');;
+        "Plan, line"*) got=$(echo "$text" | sed -n '1s/^Plan, line \([0-9]*\) is wrong\.$/\1/p');;
+        "Cannot read the plan.") got=none;;
         *) got=$(echo "$text" | awk -v all="$all" '$1 !~ /^(title|cube|knot|tunnel|tower|whirl|mirrors)/ { print "nonsense: " $0; bad = 1; exit } { sum += $2; s = s || last; last = $2 ~ /s$/ }
             END { if (!bad) print ((s || sum > all - .1 && sum < all + 1) ? 0 : sum " bars, not " all) }');;
     esac
@@ -53,6 +54,12 @@ check 1 'cube 99999999999999999999999999999999999999999999999'
 check 1 'cube -4'
 check 1 'cube+32 4'
 check 1 'cube+-1 4'
+check 1 'cube+1.9 4'
+check 1 'cube+1. 4'
+check 1 'cube+ 8'
+check 1 'cube +8'
+check 1 'cube+'
+check 1 'cube+brg'
 check 1 'cube+8s 4'
 check 1 'auto+4 8'
 check 1 'auto 8 brg'
@@ -71,10 +78,12 @@ yes '# much talk' | head -c 30000000 > "$file"; echo tower >> "$file"; one 0 '30
 yes cube | tr -d '\n' | head -c 30000000 > "$file"; one 1 '30 MB in one line'
 head -c 30000000 /dev/zero > "$file"; one 0 '30 MB of zeros'
 head -c 1000000 "$prog" > "$file"; one 1 'a program'
-$RUN "$prog" --acts ${song:+"$song"} > "$file"; one 0 'what --acts wrote'
-[ "$(echo "$text" | wc -l)" = "$(wc -l < "$file")" ] || { echo "what --acts wrote: read back, there are other acts"; bad=$((bad + 1)); }
-rm "$file"; one 0 'no such file'
-[ -z "$text" ] || case $text in "Plan, line    0:"*) ;; *) echo "no such file: no message"; bad=$((bad + 1));; esac
+rm "$file"; one none 'no such file'
+mkdir "$file"; one none 'a folder'
+rm -r "$file"
+$RUN "$prog" --acts ${song:+"$song"} > "$file"                                  # the show as the program makes it, written and read back
+lines=$($RUN "$prog" --plan "$file" --acts ${song:+"$song"} | wc -l)
+[ "$lines" = "$(wc -l < "$file")" ] || { echo "what --acts wrote: read back, there are other acts"; bad=$((bad + 1)); }
 rm -r "$dir"
 echo "$n plan files, $bad wrong"
 [ $bad = 0 ]

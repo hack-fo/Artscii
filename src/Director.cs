@@ -283,6 +283,7 @@ static unsafe partial class Demo
     static void by_hand(Show* w, Song* own)
     {
         float end = w->bars, words = w->plan->scene == TITLE ? w->plan->bars : 0, at = 0, to;
+        double off = 0;
         if (own != null) seconds = Song.length(own) / end;
         w->first = w->acts;
         copy(w, 0, 0, 0, words);
@@ -294,9 +295,12 @@ static unsafe partial class Demo
             to = l->bars != 0 ? at + l->bars : copy(w, 0, 0, 1e9f, free + 1.9f);
             if (l->bars < 0)
             {
-                to = (float)bar_of(own, second_of(own, at) - l->bars);
-                if (w->soft == 0) to = floor1(to * 4 + .5f) / 4;                // on the beat
+                double due = second_of(own, at) + off - l->bars;
+                to = (float)bar_of(own, due);
+                if (w->soft == 0) to = floor1(to * 4 + .5f) / 4;                // on the beat; what that moves counts for the next act, so that it does not add up
+                off = due - second_of(own, to);
             }
+            else off = 0;
             to = max1(to, at + .2f);                            // the last bar may last longer than the song: seconds stand still there
             if (to > end - .1f) to = end;                       // what is left is no act; --acts rounds the bars
             int only = 0;
