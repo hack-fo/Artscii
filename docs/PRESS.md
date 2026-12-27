@@ -105,7 +105,7 @@ Other switches for `scene_mirrors.c`, `scene_whirl.c`, `scene_trip.c` and `decod
 | Wine 9, packed program against the Linux program: 110 pictures, `EXTRAS=1` 5 pictures, `--wav` | the same; in 4 pictures of the tunnel 1 to 3 points by 1 of 255 |
 | `press` built with GCC for Windows, in Wine | the same size as on Linux |
 | Linux, with these switches of GCC and without: 1,806 moments of 128 songs and the own track, `EXTRAS=1` 124 moments, `--wav` | the same |
-| Real Windows | not yet |
+| Windows Server 2025, GCC 15.2: pictures, own track, song, plan, windows, end; the same pictures packed and not packed | yes |
 
 ## Not possible
 

@@ -102,6 +102,19 @@ jobs:
           findstr /b /c:"Plan, line 2 is wrong." work\build.txt || exit /b 1
           exit /b 0
 
+      # What the virus scanner of Windows says to the programs. Only a message: it does not stop the test.
+      - name: Windows Defender
+        timeout-minutes: 10
+        shell: pwsh
+        run: |
+          $scanner = "$env:ProgramFiles\Windows Defender\MpCmdRun.exe"
+          & $scanner -SignatureUpdate
+          foreach ($kind in 'artscii', 'artscii-plain', 'artscii-extras', 'song\artscii-song') {
+            & $scanner -Scan -ScanType 3 -File "$pwd\result\$kind.exe" -DisableRemediation
+            Write-Host "$kind`: exit code $LASTEXITCODE, 0 = nothing found"
+          }
+          exit 0
+
       # The window itself, on the desktop of the machine: does it open, does it stay alive, what does it look like, does it close?
       - name: Window
         shell: pwsh
