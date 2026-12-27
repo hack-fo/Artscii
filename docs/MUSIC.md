@@ -251,8 +251,8 @@ the show: [DIRECTOR.md](DIRECTOR.md). It begins at second 0; after the end the f
 ## 8. Test values
 
 `tools/test_music.c` renders the track, compares it with the first table, and prints the values of `music_at`. The numbers were the
-same bits with GCC and Clang, at -O0 to -O3, with and without AVX2 and FMA switched on, on Linux, and built for Windows (run under
-Wine, not yet on a real Windows). Check sum: FNV-1a over the 32-bit words of the samples (left, right, left, ...): start with
+same bits with GCC and Clang, at -O0 to -O3, with and without AVX2 and FMA switched on, on Linux, and built for Windows
+(Wine, Windows Server 2025). Check sum: FNV-1a over the 32-bit words of the samples (left, right, left, ...): start with
 2166136261; for each word `sum = (sum ^ word) * 16777619`.
 
 **Sections of eight bars, 48000 frames a second.** Section i goes from frame `5826208*i/11` to `5826208*(i+1)/11`.
