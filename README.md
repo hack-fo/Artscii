@@ -10,7 +10,7 @@
 
 ## Recordings
 
-`artscii-song.exe` running live with the whole song, 30 seconds each, 1080x1920, 60 pictures a second. Picture and sound were recorded in Wine 9 while the program ran, then lined up: the stand-in sound card was up to 0.05 s late. The letters are those of Wine's font; on Windows it is Consolas.
+`artscii-song.exe` running live with the whole song, 30 seconds each, 1080x1920. The program drew 60 pictures a second, Wine passed about 25 of them on to the recorder. Picture and sound were recorded in Wine 9 while the program ran, then lined up: the stand-in sound card was up to 0.05 s late. The letters are those of Wine's font; on Windows it is Consolas.
 
 | File | Song | Part |
 |---|---|---|
