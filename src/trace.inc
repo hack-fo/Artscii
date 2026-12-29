@@ -50,7 +50,7 @@ strip:  mov     ebp,YP
         push    ROOM                    ; always, and last
         vunpcklps xmm3,xmm14,xmm15
 %ifdef SONG
-        mov     cl,2*N                  ; (the rest of ecx is 0 here)
+        mov     ecx,2*N
 .cull:  mov     esi,[ORDER+rcx*4]       ; the farthest first: the last one stands on top. (The first place has the room)
         vsubps  xmm0,xmm3,[rsi+96]
         vandps  xmm0,xmm0,[Y(kAbs)]
@@ -60,7 +60,7 @@ strip:  mov     ebp,YP
         jnz     .no
 %else
         mov     esi,BOXES
-        mov     cl,2*N                  ; (the rest of ecx is 0 here)
+        mov     ecx,2*N
 .cull:  vsubps  xmm0,xmm3,[rsi+96]
         vdpps   xmm0,xmm0,xmm0,31h
         vucomiss xmm0,[rsi+104]

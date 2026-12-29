@@ -597,7 +597,7 @@ test_song:
         inc     esi
         cmp     esi,32
         jb      .mine
-        mov     ecx,tHead+38            ; (an end of a line)
+        mov     ecx,tHead+40            ; (an end of a line)
         call    [printf]
         mov     esi,ACTS
 .act:   movzx   ecx,word [rsi]
