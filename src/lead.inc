@@ -94,7 +94,8 @@ form:   movzx   edx,ax                  ; its first bar makes the luck of this a
 %macro  LEAD 0
         ; what belongs to this song alone: luck, and what was heard. The luck is made of steps so wide that FLAC and MP3 of one
         ; song are on the same: how long it is, 0.16 s a step, its tempo, and how loud six bands are against the lowest, 6 dB a step
-        vpsrld  ymm2,[vTone],14
+        vmovdqa ymm2,[vTone]
+        vpsrld  ymm2,ymm2,14
         vpermq  ymm1,ymm2,0FFh
         vpshufd ymm1,ymm1,0F5h
         vpsubd  ymm1,ymm2,ymm1

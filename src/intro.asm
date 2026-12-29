@@ -9,6 +9,7 @@
 
 bits 64
 default rel
+cpu noevex                              ; no AVX-512: most processors do not have it
 
 %define BASE    400000h                 ; fixed address below 2 GB: every pointer fits into 32 bits, which makes shorter code
 %define CODE    1000h
