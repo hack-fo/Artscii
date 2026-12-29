@@ -65,7 +65,7 @@ build.bat
 
 Result: `out\artscii.exe`, `out\artscii-plain.exe`. If Visual Studio's C++ tools are installed, `build.bat` takes their linker, and the last two of the four installs are not needed. `build.bat full` works only with Visual Studio's C++ tools.
 
-Virus scanners: Windows Defender found nothing in the version before this one (27 December 2026); others not tested. `artscii-plain.exe` is the same program, not packed.
+Virus scanners: Windows Defender found nothing (29 December 2026); others not tested. `artscii-plain.exe` is the same program, not packed.
 
 ## For your song
 
@@ -277,7 +277,7 @@ A song plays .1 to .2 s after it was dropped, its show is there after .25 to .7 
 | A plan with a wrong line, `PLAN=`: `build.sh` with every command, `build.bat` | the build ends with the message |
 | `build.sh` with spaces in `OUT` and `PLAN` | yes |
 | `build.bat`, steps and messages, in Wine with stand-ins for `dotnet`, `gcc`, `lld-link`, `vswhere` | yes |
-| Windows Server 2025, every push, [`build-csharp.yml`](.github/workflows/build-csharp.yml): `build.bat` with Microsoft's linker and with `lld-link`, pictures and music like Linux, plan file, a program for one song, window, full screen, own song, end; Windows Defender, packed and plain | the version before this one: yes, 27 December 2026; nothing found |
+| Windows Server 2025, every push, [`build-csharp.yml`](.github/workflows/build-csharp.yml): `build.bat` with Microsoft's linker and with `lld-link`, pictures and music like Linux, plan file, a program for one song, window, full screen, own song, end; Windows Defender, packed and plain | yes, 29 December 2026; nothing found |
 | Real graphics card, real sound card | **no** |
 
 ## Files
