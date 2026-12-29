@@ -291,6 +291,7 @@ void show_draw(double t, uint32_t *bgra, int pitch) {
 static char report[8192];
 // --bench: every act of the show for as long as it is, as fast as it goes. "least" is the number to compare on a busy machine.
 static int bench(double seconds) {
+    direct();
     uint32_t *bgra = mem((size_t)width * height * 4);
     char *p = report;
     double bar = 0, all = 0, all_sum = 0, all_worst = 0;

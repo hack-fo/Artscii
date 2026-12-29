@@ -230,7 +230,7 @@ ONCE Map map_at(f8 x, f8 y, f8 dot) {
 }
 
 // ---- colours -----------------------------------------------------------------------------------------------------------------------
-VEC v3 tint(const float *c) { return V1(c[0], c[1], c[2]); }
+VEC v3 paint3(const float *c) { return V1(c[0], c[1], c[2]); }
 VEC v3 glow3(v3 c, v3 l, f8 k) { return V(mad(l.x, k, c.x), mad(l.y, k, c.y), mad(l.z, k, c.z)); }       // c + l k
 // how much of a line of this width the dot sees
 VEC f8 line_at(f8 x, f8 half, f8 dot) { return clamp01((half - vabs(x)) / dot + .5f); }
@@ -253,7 +253,7 @@ ONCE v3 spots(v3 P, v3 N) {
         v3 l = V(spot[i].x - P.x, spot[i].y - P.y, spot[i].z - P.z);
         f8 q = dot3(l, l), k = clamp01(1.f - q / (spot[i].reach * spot[i].reach));
         if (!any(gt(k, F(0)))) continue;
-        c = glow3(c, tint(spot[i].c), k * k * (.25f + .75f * vmax(dot3(N, l) * inv_sqrt(q + 1.f), F(0))));
+        c = glow3(c, paint3(spot[i].c), k * k * (.25f + .75f * vmax(dot3(N, l) * inv_sqrt(q + 1.f), F(0))));
     }
     return c;
 }
@@ -267,7 +267,7 @@ ONCE v3 rings(v3 P) {
         f8 off = (q - n) * RING / (4.f + r * 2.2f), odd = lt(vfract(n * .5f), F(.25f));
         off = 1.f / (1.f + off * off);
         f8 k = keep(both(gt(n, F(ring[i].first - .5f)), lt(n, F(ring[i].last))), off * off * vexp(r * -.36f));
-        c = add3(c, sel3(odd, mul3(tint(CYAN), k * .75f), mul3(tint(PINK), k * 1.2f)));
+        c = add3(c, sel3(odd, mul3(paint3(CYAN), k * .75f), mul3(paint3(PINK), k * 1.2f)));
     }
     return c;
 }
@@ -473,11 +473,11 @@ static const float MOONWARD[3] = { -.42f, -.62f, .66f };
 // A house, a boat, the lighthouse: P is on piece p, edge = distance to its nearest edge in dots.
 ONCE v3 surface(const Piece *p, v3 P, f8 t, f8 dot, f8 edge, f8 *made) {
     f8 seam, on = lit_up(P, dot, &seam);
-    v3 N = tint(p->n), c = V1(0, 0, 0), ring_ = rings(P);
+    v3 N = paint3(p->n), c = V1(0, 0, 0), ring_ = rings(P);
     int m = any(on), lights = p->made == GLOW;
     *made = F(M_WALL);
     if (m) {                                                                // the real thing
-        v3 body = tint(paint[p->colour]), shine = V1(0, 0, 0);
+        v3 body = paint3(paint[p->colour]), shine = V1(0, 0, 0);
         f8 x = P.x * p->u[0] + P.y * p->u[1] - p->o, y = P.z - p->foot;
         float sun = max1(0, p->n[0] * MOONWARD[0] + p->n[1] * MOONWARD[1] + p->n[2] * MOONWARD[2]);
         v3 l = add3(glow3(NIGHT, MOON, F(sun)), spots(P, N));
@@ -493,7 +493,7 @@ ONCE v3 surface(const Piece *p, v3 P, f8 t, f8 dot, f8 edge, f8 *made) {
             int across = (int)max1(1, (p->len - .5f) / wide + .5f);
             wide = p->len / across;
             f8 below = lt(y, F(ship ? -1.f : p->old ? 1.7f : .8f));
-            body = sel3(below, tint(paint[p->below]), body);
+            body = sel3(below, paint3(paint[p->below]), body);
             f8 i = vfloor(x / wide), j = vfloor((y - low) / high), fx = x - (i + .5f) * wide, fy = y - low - (j + .55f) * high;
             float hw = ship && p->tall < 2.2f ? p->len * .42f : min1(.55f, wide * .3f), hh = ship && p->tall < 2.2f ? p->tall * .26f : .66f;
             f8 far = smooth(F(.7f), F(1.8f), dot), pane = line_at(fx, F(hw), dot) * line_at(fy, F(hh), dot);
@@ -518,7 +518,7 @@ ONCE v3 surface(const Piece *p, v3 P, f8 t, f8 dot, f8 edge, f8 *made) {
             shine = mul3(V1(1.f, .88f, .60f), in * (1.f - hand) * 1.1f);
         } else if (p->made == HULL) {
             f8 k = y / p->tall;
-            body = sel3(both(gt(k, F(.62f)), lt(k, F(.82f))), tint(paint[p->below]), body);
+            body = sel3(both(gt(k, F(.62f)), lt(k, F(.82f))), paint3(paint[p->below]), body);
         }
         // floodlight
         if (p->lit && p->made >= PLAIN && p->made != CABINS && p->made != GLOW) shine = glow3(shine, body, F(p->lit * (.42f / 255)));
@@ -538,7 +538,7 @@ ONCE v3 surface(const Piece *p, v3 P, f8 t, f8 dot, f8 edge, f8 *made) {
         c = sel3(on, c, w);
         *made = sel(on, *made, F(M_WIRE));
     }
-    return glow3(c, tint(PINK), seam);
+    return glow3(c, paint3(PINK), seam);
 }
 
 // The ground, the streets, the quay.
@@ -570,7 +570,7 @@ VEC v3 earth(v3 P, f8 t, f8 dot, Map g, f8 quay, f8 slope, f8 *made) {
         c = sel3(on, c, w);
         *made = sel(on, F(M_ANY), F(M_WIRE));
     } else *made = F(M_ANY);
-    return glow3(c, tint(PINK), seam);
+    return glow3(c, paint3(PINK), seam);
 }
 
 // wave: how it throws the mirror image about; glance: how much of a mirror it is
@@ -599,7 +599,7 @@ VEC v3 water(v3 P, v3 d, f8 t, f8 dot, f8 coast, float time, f8 *made, f8 *wave_
         c = sel3(on, c, w);
     }
     *made = sel(on, F(M_WATER), F(M_WIRE));
-    return glow3(c, tint(PINK), seam);
+    return glow3(c, paint3(PINK), seam);
 }
 
 static void rows(const Beat *beat, Field *o, int y0, int y1) {
@@ -616,7 +616,7 @@ static void rows(const Beat *beat, Field *o, int y0, int y1) {
     for (int y = y0; y < y1; y++) { ROWS(y); for (int x = 0; x < pitch; x += 8) _mm256_store_ps(Z + x, F(1e9f)); }
 
     int row = y0 / o->sy;
-    const v3 at = tint(eye.p);
+    const v3 at = paint3(eye.p);
     // 1. the pieces, near ones first
     if (row < cell_rows) for (int n = direct.row_start[row]; n < direct.row_start[row + 1]; n++) {
         const Flat *q = direct.flat + direct.in_row[n];

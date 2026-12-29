@@ -15,7 +15,7 @@ enum { SAMPLES = 1 << 20, WIDEST = 8192, SHADOW = 360, STRIP = 24, CHUNK = 256, 
 
 // ---------------------------------------------------------------- small things for frame()
 static float dot1(const float *a, const float *b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
-static void cross1(float *o, const float *a, const float *b) {
+void cross1(float *o, const float *a, const float *b) {
     float x = a[1] * b[2] - a[2] * b[1], y = a[2] * b[0] - a[0] * b[2], z = a[0] * b[1] - a[1] * b[0];
     o[0] = x; o[1] = y; o[2] = z;
 }
@@ -137,6 +137,7 @@ static struct {
     float tx, ty;                                               // the picture reaches this far to the side and up, one unit ahead
     Cam cam; Look look;
     float lamp[3][3];                                           // towards the light, and the two directions across
+    float warm;                                                 // see stage_rows(); 0: the built-in show
     int mirror, rays, lines;                                    // lines of the depth pictures: one or two for every row
     unsigned char full[8192];                                   // is there anything solid in this line?
     float left[8192], beside[8192];                             // what of this line touches the left edge, and how dark that makes it, see stage_show()
@@ -172,23 +173,6 @@ void stage_box(const float p[3], const float half[3], const float *R, const floa
         stage_face(v[0], v[1], v[2], v[3], n, rgb[k], glow);
     }
 }
-void stage_cube(const float p[3], float half, const float *R, int outer, float within, float glow) {
-    static const float body[6][3] = { { .035f, .035f, .035f }, { .035f, .035f, .035f }, { .035f, .035f, .035f }, { .035f, .035f, .035f }, { .035f, .035f, .035f }, { .035f, .035f, .035f } };
-    const float k = half * .96f, size[3] = { k, k, k };
-    stage_box(p, size, R, body, 0);
-    // The plates are the six sides of three boxes; the two sides of each box that stick out are used.
-    int n = S.n;
-    float rgb[6][3];
-    for (int i = 0; i < 18; i++) rgb[i / 3][i % 3] = SIDES[i / 3][i % 3] * (outer >> (i / 3) & 1 ? 1 : within);
-    for (int i = 0; i < 3; i++) {
-        const float plate[3] = { k * (i == 0 ? 1.03f : .83f), k * (i == 1 ? 1.03f : .83f), k * (i == 2 ? 1.03f : .83f) };
-        int m = S.n;
-        stage_box(p, plate, R, rgb, glow);
-        for (int j = 0; j < 2; j++, n++) if (m + 2 * i + j < S.n) for (int c = 0; c < 8; c++) skin[n][c] = skin[m + 2 * i + j][c], corner[n][c / 4][c % 4] = corner[m + 2 * i + j][c / 4][c % 4], corner[n][2][c % 4] = corner[m + 2 * i + j][2][c % 4];
-        S.n = n;
-    }
-}
-
 // ---------------------------------------------------------------- 1: faces become triangles
 VEC void add_tri(Layer *l, int at, const float *x, const float *y, const float *i, int b) {
     float x0 = x[0], y0 = y[0], x1 = x[b], y1 = y[b], x2 = x[b + 1], y2 = y[b + 1];
@@ -320,13 +304,28 @@ static void depths(void *ctx, int part) {
 }
 
 Look stage_look(void) {
-    return (Look){ .light = { -.55f, .80f, .50f }, .reach = 3.4f, .power = 1.05f, .amb = .13f, .gloss = .55f, .sharp = 26, .rim = { .10f, .14f, .34f },
+    Look k = { .light = { -.55f, .80f, .50f }, .reach = 3.4f, .power = 1.05f, .amb = .13f, .gloss = .55f, .sharp = 26, .rim = { .10f, .14f, .34f },
         .near = 2, .far = 9, .dark = .10f, .halo = 5, .trace = 1, .nearest = .12f, .sky = { .012f, .008f, .050f }, .foot = { .012f, .007f, .044f }, .floor = -99, .roof = 5, .room = 11,
         .field = 1, .thick = .018f, .line = { .16f, .34f, .95f }, .shine = .8f, .mirror = .5f, .see = 16, .expo = 1.7f, .rays = 1 };
+    // Every song has a place of its own: its deep colour in the dark (never without blue, that would be brown), light from the other side, other fields
+    enum { ROOM = OWN_LUCK + 96 };
+    for (int i = 0; i < 3; i++) {
+        const float c = (i < 2 ? VIOLET[i] : max1(VIOLET[2], VIOLET[0]) * 1.1f) * .02f;
+        k.sky[i] = vary(ROOM + 1, c, 3 * c, k.sky[i]); k.foot[i] = vary(ROOM + 2, c, 3 * c, k.foot[i]); k.rim[i] = vary(0, 12 * c, 12 * c, k.rim[i]);
+    }
+    k.light[0] = vary(ROOM + 3, -.8f, .8f, k.light[0]); k.thick = vary(ROOM + 5, .012f, .028f, k.thick);
+    k.field = vary(ROOM + 4, .7f, 2, 1); k.deep = vary(ROOM + 8, .7f, 3, 1); k.tiles = vary(ROOM, 0, 1, 0);
+    return k;
 }
 
 void stage_show(const Cam *cam, const Look *look) {
-    S.cam = *cam; S.look = *look;
+    S.cam = *cam; S.look = *look; S.warm = vary(0, .6f, .6f, 0);
+    for (int i = 0; i < 2; i++) {                               // in the dark gold and fire would be brown: they become pink and red
+        float *c = i ? S.look.line2 : S.look.line, blue = max1(c[1], c[2]);
+        if (c[0] > blue && S.warm) c[1] = .4f * min1(c[1], c[2]), c[2] = blue;
+    }
+    S.look.shine *= min1(1, .036f / (S.look.thick * (1 / S.look.field + 1 / S.look.deep)));         // many thick wires are no brighter all together, or every stroke would be a flash
+    S.look.roof += (S.look.roof - S.look.floor) * vary(OWN_LUCK + 102, 0, .5f, 0); S.look.mirror *= vary(OWN_LUCK + 103, .7f, 1.4f, 1);
     float wide = S.tx > 1 ? S.tx : 1, high = S.tx > 1 ? 1 : S.ty;                   // S.tx, S.ty came from the shape of the picture
     S.tx = wide * cam->lens; S.ty = high * cam->lens;
     if (S.line > WIDEST) return;                                // a picture that wide stays black, see stage_rows()
@@ -444,9 +443,10 @@ VEC v3 room(const Look *k, v3 d, f8 near, f8 down, f8 mirror, i8 who, f8 *dist_)
     v3 q = along(V1(p[0], p[1], p[2]), d, t);
     f8 left = lt(zx, zq);                                       // on a wall to the side the wires count along z
     f8 u = sel(level, q.x, sel(left, q.z, q.x)), v = sel(level, q.z, q.y - k->floor);
-    f8 field = sel(level, F(k->field), F(2 * k->field)), thick = sel(level, F(k->thick), F(2.4f * k->thick));
+    f8 field = sel(level, F(k->field), F(2 * k->field)), deep = sel(level, F(k->deep), F(2 * k->deep)), thick = sel(level, F(k->thick), F(2.4f * k->thick));
     f8 wide = t * s * (1.2f * 2 * S.tx / S.w), slant = 1.f / vmax(vabs(d.y), F(.05f));
-    f8 w = vmax(wire(u, field, thick, wide), wire(v, field, thick, sel(level, wide * slant, wide)));
+    f8 w = vmax(wire(u, field, thick, wide), wire(v, deep, thick, sel(level, wide * slant, wide)));
+    if (k->tiles > .7f) w = sel(floor, keep(gt(vsin(u * 1.2f) * vsin(v * 1.2f), F(0)), F(.3f)), w);
     f8 b = 1.f - vmin(F(1), t * sel(level, sel(floor, F(1 / k->see), F(1 / (1.7f * k->see))), F(1 / (2.4f * k->see))));
     b = b * sel(floor, b, vsqrt(b));
     f8 sh = F(1);
@@ -527,6 +527,10 @@ void stage_rows(const Beat *beat, Field *o, int y0, int y1) {
             // Colours a little stronger than they are; what loses its colour goes towards ice, not towards grey.
             f8 grey = (a.x * .3f + a.y * .59f + a.z * .11f) * -.15f, loud = F(k->expo * part);
             a = V(vmax(F(0), mad(a.x, F(1.15f), grey * .30f)) * loud, vmax(F(0), mad(a.y, F(1.15f), grey * .95f)) * loud, vmax(F(0), mad(a.z, F(1.15f), grey * 1.75f)) * loud);
+            // In a song colours do not only get darker in the shade, or gold and fire were brown and turquoise a dull green:
+            // the darker, the more green goes over into red where it is warm, and into blue where it is cold
+            f8 w = S.warm / (a.x * a.x + a.y * a.y + .6f), hot = vmax(F(0), vmin(a.x, a.y) - a.z) * w, cold = vmax(F(0), a.y - a.x) * w * .4f;
+            a = V(mad(hot, F(1.2f), a.x), a.y - hot - cold, mad(hot * w, .5f * w, a.z) + cold);
             _mm256_store_ps(o->r + at + x, a.x);
             _mm256_store_ps(o->g + at + x, a.y);
             _mm256_store_ps(o->b + at + x, a.z);

@@ -1,5 +1,5 @@
-// scene_mirrors.c - 820 small mirrors hang in the air over black water: a burst, and on the last beat of every bar
-// they are in the next figure: a ring, a cube, a knot, a ball, and into the ball we fly.
+// scene_mirrors.c - 820 small mirrors hang in the air over black water, and on the last beat of every bar they are in the
+// next figure: a burst, a ring, a cube, a knot, a ball, and into the ball we fly. A song has five others.
 //
 //   frame()   where every mirror is, how it is lit; then, on all cores, all of them as discs with a glow, and once more upside down
 //   rows()    smoke in the sky, the water with everything in it
@@ -8,9 +8,9 @@
 enum { BARS = 4, MIRRORS = 820, FIGURES = 5, FOIL = 156, SAMPLES = 1 << 19, STRIP = 8, PAPER = 998 };
 #define FALL 13.7f                                              // how fast a stroke dies away, a bar
 static const float MID = 1.2122f, WATER = -.42f;
-static const float hue[7][4] = { {1,.16f,.50f}, {1,.40f,.12f}, {1,.64f,.18f}, {1,.84f,.40f}, {.10f,.92f,.90f}, {.16f,.64f,1}, {.56f,.28f,1} };
-static const float foil[5][3] = { {1,.22f,.34f}, {1,.74f,.20f}, {.22f,.90f,1}, {.60f,.34f,1}, {1,.56f,.10f} };
-static const float smoke[4][4] = { {.30f,.08f,1}, {1,.06f,.46f}, {.50f,.04f,.90f}, {.50f,.04f,.90f} };       // red and blue may change places (engine_turned): no yellow then
+static float hue[12][4] = { {1,.16f,.50f}, {1,.40f,.12f}, {1,.64f,.18f}, {1,.84f,.40f}, {.10f,.92f,.90f}, {.16f,.64f,1}, {.56f,.28f,1},    // round about
+    {1,.22f,.34f}, {1,.74f,.20f}, {.22f,.90f,1}, {.60f,.34f,1}, {1,.56f,.10f} };                                                          // the foil
+static float smoke[4][4] = { {.30f,.08f,1}, {1,.06f,.46f}, {.50f,.04f,.90f}, {.50f,.04f,.90f} };       // red and blue may change places (engine_turned): no yellow then
 
 typedef struct { float x, y, d, r, far, c[3]; } Disc;           // on the picture: where, how far away, radius, how far it glows, colour
 static struct {
@@ -20,7 +20,7 @@ static struct {
 } S;
 static struct {
     float p[FIGURES][MIRRORS][3], n[FIGURES][MIRRORS][3], foil[FOIL][5];
-    float cloud[3][64 * 32 + 8];
+    float cloud[3][64 * 48 + 8];
 } *T;
 static Disc over_[MIRRORS], under_[MIRRORS];
 typedef struct { float *r, *g, *b, *z; } Sheet;
@@ -29,51 +29,116 @@ static Sheet above, below;
 
 VEC float scatter(int i) { float x = i * .61803398875f; return x - floor1(x); }
 
-// ------------------------------------------------------------------------------------------------ the five figures
-COLD void figure(int f, int j, float *p, float *n) {
-    const int N = MIRRORS;
-    const float gold = (j + .5f) * 2.39996323f, a = TAU * (j + .5f) / N;
-    float s = 1;
-    if (f == 4) {                                               // a ball
-        n[1] = 1 - 2 * (j + .5f) / N; s = sqrt1(1 - n[1] * n[1]);
-        n[0] = cos1(gold) * s; n[2] = sin1(gold) * s;
-        for (int k = 0; k < 3; k++) p[k] = n[k] * 1.02f;
-    } else if (f == 0) {                                        // a burst of 46 rays, that hang a little
-        int k = j % 46;
-        n[1] = 1 - 2 * (k + .5f) / 46; s = sqrt1(1 - n[1] * n[1]);
-        n[0] = cos1(k * 2.39996323f) * s; n[2] = sin1(k * 2.39996323f) * s;
-        float r = .25f + 1.25f * pow1((j / 46 + .5f) / (N / 46.f), .8f);
-        for (int i = 0; i < 3; i++) p[i] = n[i] * r;
-        p[1] -= .16f * pow1(r, 2.2f);
-    } else if (f == 1) {                                        // a ring, 14 mirrors round it
-        float v = TAU * (j % 14) / 14, c = cos1(v), r = 1.12f + .34f * c;
-        n[0] = c * cos1(a); n[1] = c * sin1(a); n[2] = sin1(v);
-        p[0] = r * cos1(a); p[1] = r * sin1(a); p[2] = .34f * n[2];
-    } else if (f == 2) {                                        // a cube, 11 x 11 on every side
-        int m = 11, side = j % 6, w = j / 6 % (m * m), x = side / 2;
-        n[x] = 1 - 2 * (side & 1);
-        p[x] = n[x] * .80f; p[(x + 1) % 3] = ((w % m + .5f) / m * 2 - 1) * .80f; p[(x + 2) % 3] = ((w / m + .5f) / m * 2 - 1) * .80f;
-    } else {                                                    // a knot, 7 round it
-        float at[3][3], t[3], v = TAU * (j % 7) / 7;
+// ------------------------------------------------------------------------------------------------ what the song decides
+// Everything from -1 to 1, 0 in the built-in show: first what was heard in the song (OWN_BASS ..), then luck of the act.
+//   much bass    large mirrors, the camera low          many strokes   more rays, faster turns
+//   much melody  it tips over further                   quiet and loud parts far apart   they fly out wide
+enum { TWIST = 5, LINE, ROW, WISHES };                          // how twisted a body is; above 0: they set out one after the other along the line; which figures
+static float own_[WISHES];
+
+// ------------------------------------------------------------------------------------------------ the figures
+// A song has five of these, one for every bar: the last one closed all round, the others so many steps further in the list each.
+//   RING   A from the middle, THICK, so many mirrors ROUND it; FLAT: the ring is a band, HALVES: with so many half turns
+//   TUBE   the same round a closed line, A + B cos(Q u) from the middle and 1.4 B sin(Q u) deep, P times round
+//   BODY   |x|^e + |y|^e + |z|^e = 1, e = E/10; 0: a cube. BALL, BURST. All three: BIG more, then so much HIGHer, WIDEr with the height, twisted (SCREW)
+// Lengths in 1/100. Only what is one clear solid from every side: 820 mirrors on a thin line look like something else in every other picture.
+enum { RING, TUBE, BODY, BALL, BURST, KINDS = 11 };             // a prime number: whatever the step, five different ones
+enum { A = 1, THICK, ROUND, B, P, Q, FLAT, HALVES,      BIG = 1, E, HIGH, WIDE, SCREW };
+static const signed char form[KINDS + 1][9] = {
+    { BODY, -26, 80, 0, -45 },                  // a pyramid
+    { RING, 100, 44, 14, 0, 0, 0, 85, 1 },      // a band with one side
+    { BODY, -42, 80, 70, 0, 100 },              // a twisted pillar
+    { BURST },
+    { BODY, -20 },                              // a cube
+    { BALL, 2 },                                // a ball
+    { BODY, 32, 10 },                           // eight sides
+    { BODY, 45, 10, -40 },                      // .. flat
+    { BODY, 10, 10, 60 },                       // .. tall
+    { BALL, 20, 0, -60 },                       // a lens
+    { RING, 112, 34, 14 },                      // a ring
+    { TUBE, 80, 17, 7, 40, 2, 3 },              // a knot, only in the built-in show
+};
+
+// The built-in show must not change by a hair: these are calls, so that no compiler makes one constant out of two.
+ONCE float one_of(float many) { return 1.f / many; }
+ONCE float angle(int many) { return one_of(many) * TAU; }
+ONCE float half_way(int k) { return (k + .5f) * (1.f / 11); }
+
+static void swing(float *v, float t) { const float c = cos1(t), s = sin1(t), x = v[0]; v[0] = x * c - v[2] * s; v[2] = v[2] * c + x * s; }
+
+COLD void figure(const signed char *o, int j, float *p, float *n) {
+    const int N = MIRRORS, kind = *o;
+    float L[9];
+    for (int k = 0; k < 9; k++) L[k] = o[k] * .01;
+    if (kind <= TUBE) {
+        const float a = TAU * (j + .5f) / N, h = a * o[HALVES] * .5f, v = j % o[ROUND] * angle(o[ROUND]), f = 1 - L[FLAT], deep = o[B] * -.014025f;
+        float c[3] = { cos1(v), 0, sin1(v) * f }, m[3] = { cos1(v) * f, 0, sin1(v) }, at[3][3], t[3];        // the edge, and which way it looks
+        swing(c, h); swing(m, h);
+        if (kind == RING) {
+            const float r = L[A] + L[THICK] * c[0];
+            n[0] = m[0] * cos1(a); n[1] = m[0] * sin1(a); n[2] = m[2];
+            p[0] = r * cos1(a); p[1] = r * sin1(a); p[2] = L[THICK] * c[2];
+            return;
+        }
         for (int k = 0; k < 3; k++) {
-            float u = a + (k - 1) * .01f, r = .80f + .40f * cos1(3 * u);
-            at[k][0] = r * cos1(2 * u) * 1.02f; at[k][1] = r * sin1(2 * u) * 1.02f; at[k][2] = -.561f * sin1(3 * u);
+            const float u = a + (k - 1) * .01f, r = L[A] + L[B] * cos1(o[Q] * u), w = o[P] * u;
+            at[k][0] = r * cos1(w) * 1.02f; at[k][1] = r * sin1(w) * 1.02f; at[k][2] = deep * sin1(o[Q] * u);
         }
         for (int k = 0; k < 3; k++) t[k] = at[2][k] - at[0][k];
         float l = 1 / sqrt1(t[0] * t[0] + t[1] * t[1] + t[2] * t[2]), l2 = 1 / sqrt1(t[0] * t[0] + t[1] * t[1] + 1e-12f);
         float x[3] = { t[1] * l2, -t[0] * l2, 0 }, y[3];        // across it; and across both
         for (int k = 0; k < 3; k++) t[k] *= l;
         for (int k = 0; k < 3; k++) y[k] = t[(k + 1) % 3] * x[(k + 2) % 3] - t[(k + 2) % 3] * x[(k + 1) % 3];
-        for (int k = 0; k < 3; k++) n[k] = x[k] * cos1(v) + y[k] * sin1(v), p[k] = at[1][k] + .17f * n[k];
+        for (int k = 0; k < 3; k++) n[k] = x[k] * m[0] + y[k] * m[2], p[k] = at[1][k] + L[THICK] * (x[k] * c[0] + y[k] * c[2]);
+    } else {
+        const float e = L[E] * 10;
+        float s, y;
+        if (kind == BODY) {                                     // 11 x 11 on every side
+            const int m = 11, side = j % 6, at = j / 6 % (m * m), x = side / 2;
+            n[x] = 1 - 2 * (side & 1); n[(x + 1) % 3] = n[(x + 2) % 3] = 0;
+            p[x] = n[x]; p[(x + 1) % 3] = half_way(at % m) * 2 - 1; p[(x + 2) % 3] = half_way(at / m) * 2 - 1;
+        } else {                                                // evenly all round; the rays hang a little
+            const int rays = kind == BALL ? N : (int)(46 + 18 * own_[OWN_BUSY]), k = j % rays;
+            const float half = kind == BALL ? .5f : 0, r = kind == BALL ? 1 : .25f + 1.25f * pow1((j / rays + .5f) * one_of(N / (float)rays), .8f);
+            n[1] = 1 - (k + .5f) * (2.f / rays); s = sqrt1(1 - n[1] * n[1]);
+            n[0] = cos1((k + half) * 2.39996323f) * s; n[2] = sin1((k + half) * 2.39996323f) * s;
+            for (int i = 0; i < 3; i++) p[i] = n[i] * r;
+            if (kind == BURST) p[1] -= .16f * pow1(r, 2.2f);
+        }
+        s = 1;
+        if (e) {
+            s = 0;
+            for (int k = 0; k < 3; k++) {
+                const float to = p[k] < 0 ? -1 : 1;
+                y = p[k] * to; y /= 1 + (1 - y) / (e * e);      // evenly on it, not on the cube
+                s += pow1(y, e); n[k] = pow1(y, e - 1) * to; p[k] = y * to;
+            }
+            s = pow1(s, -1 / e);
+        }
+        s *= 1 + L[BIG]; y = p[1] * s;
+        const float w = (1 + L[WIDE] * y) * s, t = y * (L[SCREW] + .7f * own_[TWIST]);
+        p[0] *= w; p[1] = y * (1 + L[HIGH]); p[2] *= w;
+        swing(p, t), swing(n, t);
+    }
+}
+
+COLD void make(void) {                                          // on one thread, when vary() has other answers than before
+    for (int i = 0; i < WISHES; i++) own_[i] = vary(i < 5 ? i : OWN_ACT + 43 + i, -1, 1, 0);
+    const int row = (int)(13.5f + 13.4f * own_[ROW]), last = 4 + row % 3, step = 2 + row / 3, kinds = own_[LINE] ? KINDS : 13;     // 13: then the second last is the knot
+    for (int f = 0; f < FIGURES; f++) for (int j = 0; j < MIRRORS; j++)
+        figure(form[(last + (FIGURES - 1 - f) * step) % kinds], j, T->p[f][j], T->n[f][j]);
+    // Four of the six colours of the show. The smoke takes its green from none of them: the sky must not be green or brown.
+    if (own_[LINE]) for (int i = 0; i < 12; i++) for (int k = 0; k < 3; k++) {
+        hue[i][k] = tint[2 + i / 3][k];
+        if (k != 1) smoke[i / 3][k] = hue[i][k] * .5f + k * .2f;
     }
 }
 
 COLD void init(void) {
     T = mem(sizeof *T);
-    for (int f = 0; f < FIGURES; f++) for (int j = 0; j < MIRRORS; j++) figure(f, j, T->p[f][j], T->n[f][j]);
     for (int j = 0; j < FOIL; j++) for (int k = 0; k < 5; k++) T->foil[j][k] = hash1(j, k + 60);
     static const int round_[3] = { 19, 41, 11 };     // the clouds come round again after so many
-    for (int k = 0; k < 3; k++) for (int i = 0; i < 64 * 32; i++) T->cloud[k][i] = hash1(i % 64 % round_[k], i / 64 + 100 * k);
+    for (int k = 0; k < 3; k++) for (int i = 0; i < 64 * 48; i++) T->cloud[k][i] = hash1(i % 64 % round_[k], i / 64 + 100 * k);
     above = (Sheet){ ink[0], ink[1], ink[2], ink[3] }; below = (Sheet){ ink[4], ink[5], ink[6], ink[7] };
 }
 
@@ -96,7 +161,7 @@ COLD void camera_(float b) {
         float p = key[i][k], q = key[i + 1][k], u2 = u * u, u3 = u2 * u;
         v[k] = i == 4 ? p + (q - p) * u3 : (2 * u3 - 3 * u2 + 1) * p + (u3 - 2 * u2 + u) * h * slope(i, k) + (3 * u2 - 2 * u3) * q + (u3 - u2) * h * slope(i + 1, k);
     }
-    S.yaw = v[1] + .022f * wander(t * .55f, 1); S.pitch = v[2] + .010f * wander(t * .6f, 2);
+    S.yaw = v[1] + .022f * wander(t * .55f, 1); S.pitch = v[2] + .010f * wander(t * .6f, 2) - .25f * own_[OWN_BASS];
     float roll = v[5] + .008f * wander(t * .7f, 3), cy = cos1(S.yaw), sy = sin1(S.yaw), cp = cos1(S.pitch), sp = sin1(S.pitch), wide = smooth1(2.3f, 3.4f, v[3]);
     float r[3] = { cy, 0, sy }, up[3] = { sp * sy, cp, -sp * cy };
     S.cr = cos1(roll); S.sr = sin1(roll);
@@ -172,7 +237,7 @@ COLD void scraps(float beat) {
         float thin = max1(.6f, size * 1.35f * (f < 0 ? -f : f)), glint = max1(0, cos1(turn + 1.1f)), e = w * (.35f + .75f * (f < 0 ? -f : f));
         glint = pow1(glint, 24) * 1.3f * w;
         float ca = cos1(r1 * 40 + turn * .13f), sa = sin1(r1 * 40 + turn * .13f);
-        const float *c = foil[(int)(r1 * 97) % 5];
+        const float *c = hue[7 + (int)(r1 * 97) % 5];
         int h = (int)min1(24, max1(size, thin) * .75f + 1);
         for (int yy = (int)d.y - h; yy <= (int)d.y + h + 1; yy++) for (int xx = (int)d.x - h; xx <= (int)d.x + h + 1; xx++) {
             if (xx < 0 || yy < 0 || xx >= S.w || yy >= S.h) continue;
@@ -190,6 +255,8 @@ COLD void frame(const Beat *q, int cols, int rows, float aspect) {
     const Drums *d = stage_drums(q, BARS);
     S.cols = cols; S.rows = rows; S.w = cols * 3; S.h = rows * 5; S.line = (S.w + 15) & ~15;
     if (S.h > SAMPLES / S.line) S.h = SAMPLES / S.line;
+    static int is = -1;
+    if (is != made) is = made, make();
     camera_(b);
     S.kick = hit(&d->kick, b, FALL); S.snare = hit(&d->snare, b, FALL * .83f); S.beat = beat;
 
@@ -201,18 +268,19 @@ COLD void frame(const Beat *q, int cols, int rows, float aspect) {
         if (x >= 0) near = exp1(-x / .55f), turn += 1.76f * (1 - near);
         step[i] = x + .98f;                                     // it sets out nearly a beat before
     }
-    turn *= .55f;
-    const float t = .42f * sin1(beat * PI / 8 + .6f), ca = cos1(turn), sa = sin1(turn), ct = cos1(t), st = sin1(t);
+    turn *= .55f + .2f * own_[OWN_BUSY];
+    const float t = (.42f + .4f * own_[OWN_LEAD]) * sin1(beat * PI / 8 + .6f), ca = cos1(turn), sa = sin1(turn), ct = cos1(t), st = sin1(t);
     const float size = (1 + .10f * S.kick + .16f * near) * ease1(in / .9f), cy = cos1(S.yaw), sy = sin1(S.yaw);
     const float sun[3] = { cy * -.42f - sy * .66f, .62f, sy * -.42f + cy * .66f };
+    const float wide = .030f + .006f * own_[OWN_BASS];
     for (int j = 0; j < MIRRORS; j++) {
-        float p[3], n[3], late = scatter(j), tw = late * TAU, l = 0;
+        float p[3], n[3], tw = scatter(j) * TAU, late = own_[LINE] > 0 ? j * (1.f / MIRRORS) : scatter(j), l = 0;
         for (int k = 0; k < 3; k++) p[k] = T->p[0][j][k], n[k] = T->n[0][j][k];
         for (int i = 0; i < FIGURES - 1; i++) {
             float u = (step[i] - late * .40f) * (1 / .594f);
             if (u <= 0) break;
             u = min1(u, 1);
-            float e = u * u * (3 - 2 * u), s = sin1(tw * 5), out = 1 + .55f * sin1(PI * u) * (.4f + .6f * s * s);
+            float e = u * u * (3 - 2 * u), s = sin1(tw * 5), out = 1 + (.55f + .4f * own_[OWN_WIDE]) * sin1(PI * u) * (.4f + .6f * s * s);
             for (int k = 0; k < 3; k++) p[k] = mix1(p[k], T->p[i + 1][j][k], e) * out, n[k] = mix1(n[k], T->n[i + 1][j][k], e);
         }
         for (int k = 0; k < 3; k++) l += n[k] * n[k];
@@ -226,8 +294,8 @@ COLD void frame(const Beat *q, int cols, int rows, float aspect) {
         int c = (int)f % 7;
         f = h - f; f = f * f * (3 - 2 * f);
         float g2 = g * g, g4 = g2 * g2, f3 = fl * fl * fl, f6 = f3 * f3, f12 = f6 * f6, white = g4 * g4 * g4 * g2 * 2.2f + f12 * f12 * 1.6f, e = .42f + .75f * g + .7f * near + .35f * S.snare;
-        over_[j] = disc(p[0], p[1], p[2], .030f);
-        under_[j] = disc(p[0], 2 * WATER - p[1], p[2], .030f);
+        over_[j] = disc(p[0], p[1], p[2], wide);
+        under_[j] = disc(p[0], 2 * WATER - p[1], p[2], wide);
         for (int k = 0; k < 3; k++) over_[j].c[k] = under_[j].c[k] = mix1(hue[c < 0 ? c + 7 : c][k], hue[(c < 0 ? c + 7 : c + 1) % 7][k], f) * e + white * (k == 2 ? 1.1f : 1.05f);
     }
 

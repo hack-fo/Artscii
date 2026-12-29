@@ -50,8 +50,17 @@ extern const char engine_orders[];                                          // t
 extern float engine_light;                                                  // 0 dark .. 1 as always
 extern float waited;                                                        // seconds since the last picture, by the clock of the computer
 
+// What belongs to the song alone, and makes its show a demo of its own: director.c works it out, every scene asks for it.
+// what < OWN_LUCK: heard in the song. From OWN_LUCK on: luck, the same in the whole show; from OWN_ACT on: other luck every time the scene comes back.
+// Every scene has numbers of its own from OWN_LUCK and OWN_ACT on, or two would vary alike. The built-in music: always `usual`, the show as it was composed.
+enum { OWN_BASS, OWN_BRIGHT, OWN_BUSY, OWN_WIDE, OWN_LEAD, OWN_LUCK = 8, OWN_ACT = 128 };   // much bass; much treble; many strokes; loud and soft parts far apart; much melody or voice
+float vary(int what, float from, float to, float usual);                    // somewhere between the two
+int   choose(int what, int many, int usual);                                  // 0 .. many-1
+extern int made;                                                            // another number: the answers have changed, tables have to be made anew
+extern float tint[6][3], sides[6][3];                                        // the colours of the show, see stage.h
+
 // show.c: what plays when. The acts follow each other; after the last one the first comes again.
-typedef struct { const Scene *scene; float from, bars; int turned; } Act;  // from: the bar of the scene where the act begins
+typedef struct { const Scene *scene; float from, bars; int turned; } Act;  // from: the bar of the scene where the act begins. turned: engine_turned; in a song the order of its colours, see colours_of() in director.c
 extern const Act *show_plan;
 extern int show_acts;
 void show_title(void);                                                      // the first act shows the words of text_title

@@ -23,7 +23,8 @@ tunnel 4
 | `LENGTH` | `8`: bars of the song, 1 to 9999, also `6.5`. Song without a sure beat: a bar is 4 s |
 | | `12.5s`: seconds, 1 to 9999; ends on the nearest beat, if the song has a beat. The difference counts for the line after it, if that is in seconds, too |
 | | `*` or none: up to the next change of the show without a plan, at least 1.9 bars away |
-| `COLOURS` | `rgb` or none: as painted; `brg` `grb` `bgr` `gbr`: table below. Not with `auto` |
+| `COLOURS` | built-in track: `rgb` or none as painted; `brg` `grb` `bgr` `gbr`: table below. Not with `auto` |
+| | a song: which of its own colours goes where. `rgb` or none: as in its quiet acts; `brg`: as in the loud ones; `grb`: as in what comes back; `bgr`, `gbr`: two more |
 
 | | |
 |---|---|
@@ -38,6 +39,8 @@ tunnel 4
 | at most | 999 lines |
 
 ## Scenes
+
+Colours: built-in track.
 
 | Name | Bars | `rgb` | `brg` | `grb` | `bgr` | `gbr` |
 |---|---:|---|---|---|---|---|

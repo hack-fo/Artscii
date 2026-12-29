@@ -14,10 +14,15 @@
 #include "demo.h"
 #include "vec.h"
 
-static const float ICE[3] = { .16f, .80f, 1.25f }, GOLD[3] = { 1.25f, .80f, .16f }, PINK[3] = { 1.30f, .22f, .72f },
-                   VIOLET[3] = { .50f, .26f, 1.35f }, MINT[3] = { .10f, 1.10f, .62f }, FIRE[3] = { 1.35f, .40f, .10f };
-// the sides of a cube: right left top foot front back = pink orange white yellow blue green
-static const float SIDES[6][3] = { { 1.25f, .20f, .66f }, { 1.15f, .30f, .06f }, { .98f, .98f, 1.10f }, { 1.20f, .86f, .10f }, { .10f, .62f, 1.30f }, { .10f, 1.02f, .42f } };
+// Six colours, and those of the sides of a cube: right left top foot front back. The built-in show: as named, and pink orange white yellow blue green.
+// A song has its own: director.c, colours_of()
+#define ICE tint[0]
+#define GOLD tint[1]
+#define PINK tint[2]
+#define VIOLET tint[3]
+#define MINT tint[4]
+#define FIRE tint[5]
+#define SIDES sides
 
 // ---------------------------------------------------------------- time
 VEC float lin1(float b, float from, float to) { return max1(0, min1(1, (b - from) / (to - from))); }
@@ -45,6 +50,7 @@ Cam between(const Cam *, const Cam *, float g);                 // on the way fr
 
 // ---------------------------------------------------------------- what stands there
 void turn3(float R[9], float x, float y, float z, float angle); // a turn about an axis, as three rows
+void cross1(float *o, const float *a, const float *b);          // o = a x b
 VEC void mul33(float *o, const float *a, const float *b) { for (int i = 0; i < 9; i++) o[i] = a[i / 3 * 3] * b[i % 3] + a[i / 3 * 3 + 1] * b[i % 3 + 3] + a[i / 3 * 3 + 2] * b[i % 3 + 6]; }
 VEC void mul3v(float *o, const float *a, const float *v) { for (int i = 0; i < 3; i++) o[i] = a[3 * i] * v[0] + a[3 * i + 1] * v[1] + a[3 * i + 2] * v[2]; }
 
@@ -54,8 +60,10 @@ void stage_begin(int cols, int rows, float aspect);
 void stage_face(const float a[3], const float b[3], const float c[3], const float d[3], const float n[3], const float rgb[3], float glow);
 // Middle, half sizes, turn (NULL: none), one colour for each side (right left top foot front back), own light.
 void stage_box(const float p[3], const float half[3], const float *R, const float rgb[6][3], float glow);
-// A small cube with coloured plates on a black body. outer: bit k = side k shows on the whole cube, the others have `within` of their colour.
-void stage_cube(const float p[3], float half, const float *R, int outer, float within, float glow);
+// Piece i of the cube of this song (scene_cube.c). M: where its three axes point to, and where it is.
+// back: how far it is moved back from its place in the cube; the same as size: it is alone, 0: M is the middle of the whole cube.
+// The sides that show on the whole cube have their full colour, the others `within` of it.
+void cube_piece(int i, const __m128 *M, float size, float back, float within, float glow);
 
 // ---------------------------------------------------------------- how it is lit
 typedef struct {
@@ -70,6 +78,7 @@ typedef struct {
     float sky[3], foot[3];                  // what is nowhere: at the top and at the bottom of the picture
     float floor, roof, room;                // heights, and half the width of the room. floor < -90: no room at all
     float field, thick, line[3], shine, mirror, see;    // wires: how far apart, how thick, colour, light; how much the floor mirrors; how far one sees
+    float deep, tiles;                                  // how far apart the wires are that lie across; .7 and more: a floor of tiles
     float line2[3], reached;                // the wires have another colour as far as this from the middle, squared
     float expo;
     int   rays;                             // 1, or 2: smoother edges, for things with narrow gaps; the picture takes half as long again

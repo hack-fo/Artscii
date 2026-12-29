@@ -9,7 +9,7 @@
 #   PACK=0        artscii.exe is the plain program; otherwise it is packed (docs/PRESS.md) and artscii-plain.exe lies beside it
 #   PRESS="-t 120"  the packer searches for two minutes; it prints what it found, which is as good as searching again
 #   EXTRAS=1      the long show: with the flight over Torshavn and the ride down the canal; may be larger than 64 KB
-#   NOASM=1       letters.c and decode_hot.c, the same loops in plain C, instead of letters.asm and decode_hot.asm
+#   NOASM=1       letters.c and decode_hot.c, the same loops in plain C, instead of letters.asm and decode_hot.asm; larger than 64 KB
 #   OUT=dir       somewhere else than build/      DEFS=... EXTRA=...  more switches and files, for tests
 set -e
 cd "$(dirname "$0")"
@@ -109,5 +109,5 @@ if [ $WHAT != linux ]; then
     fi
     size=$(wc -c < "$OUT/artscii.exe")
     echo "$OUT/artscii.exe: $size bytes, limit $LIMIT"
-    if [ $size -gt $LIMIT ] && [ "$PACK" != 0 ] && [ -z "$EXTRAS" ]; then echo "Too large for 64k."; exit 1; fi
+    if [ $size -gt $LIMIT ] && [ "$PACK" != 0 ] && [ -z "$EXTRAS$NOASM" ]; then echo "Too large for 64k."; exit 1; fi
 fi

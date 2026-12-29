@@ -53,17 +53,18 @@ static void hear_and_play(const float *pcm, long frames, int rate, int all) {
         h->sure = h->parts = 0;
         for (int k = 0; k < 6; k++) h->level[k][h->steps - 1] = 0;
     }
-    // A number that belongs to this song, from its first 20 seconds: is each sixteenth of them louder than the one before? The last bit: does it begin loud?
-    const int64_t many = smaller(frames, 20.f * rate);
-    float sum = 0, before = 0, top = 0, early = 0;
+    // A number that belongs to this song, from its first 20 seconds: is each sixteenth of them louder than the one before? By more than a hair,
+    // and without the highs, or the same song as MP3 often had another one. The last bit: does it begin loud?
+    const int part = (int)(smaller(frames, 20.f * rate) / 16);
+    float low = 0, sum = 0, before = 0, top = 0, early = 0;
     s->mark = 1;
-    for (int64_t i = 1; i <= 1 << 16; i++) {
-        const float x = pcm[((i * many - 1) >> 16) * 2];
-        sum += x < 0 ? -x : x;
-        if (i & 0xfff) continue;
-        s->mark = s->mark * 2 + (sum > before); before = sum;
+    for (int i = 1; i <= 16 * part; i++) {
+        low += (pcm[i * 2 - 2] - low) * .1f;
+        sum += low < 0 ? -low : low;
+        if (i % part) continue;
+        s->mark = s->mark * 2 + (sum > before * 1.02f); before = sum;
         top = larger(top, sum);
-        if (i <= 0x2000) early = larger(early, sum);
+        if (i <= 2 * part) early = larger(early, sum);
         sum = 0;
     }
     s->mark = s->mark * 2 + (early > .5f * top);

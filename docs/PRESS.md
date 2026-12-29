@@ -23,20 +23,20 @@
 
 ## Size
 
-| Bytes, 27 December 2026 | GCC 13.3 | GCC 14.2 | GCC 16.2 |
-|---|---:|---:|---:|
-| `artscii-plain.exe` | 166,400 | 166,912 | 164,864 |
-| `artscii.exe` | 60,928 | 60,928 | 60,928 |
-| used of it | 60,579 | 60,645 | 60,435 |
-| `NOASM=1` | 63,488 | | |
-| `EXTRAS=1` | 155,648 | | |
+| 29 December 2026, GCC 13.3 | Bytes |
+|---|---:|
+| `artscii-plain.exe` | 174,592 |
+| `artscii.exe` | 63,488 |
+| used of it | 63,486 |
+| `NOASM=1` | 66,560 |
+| `EXTRAS=1` | 158,720 |
 
 Files are multiples of 512. Limit: 65,536. `PRESS="-t 120"`: 6 to 19 bytes less, by the load of the machine.
 
 | Part of `artscii.exe`, GCC 13.3 | Bytes | Packed |
 |---|---:|---:|
-| code | 137,640 | 48,813 |
-| data and the names of 69 Windows functions | 27,872 | 9,622 |
+| code | 145,048 | 51,363 |
+| data and the names of 69 Windows functions | 28,032 | 9,978 |
 | unpacker, with 23 bytes of tables | | 995 |
 | icon | | 488 |
 | header, with 162 bytes of tables of the unpacker | | 512 |
