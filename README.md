@@ -371,7 +371,7 @@ A rise that lasts longer than 1/15 s can count twice. Own track, 28 fields, seco
 | WAV against ffmpeg, 20 files (8 to 32 bits, float, 1 to 6 channels) | at most 1 of 32,768 apart |
 | WAV of 12 and 20 bits, without a length, with a wrong one, 0 to 4,294,967,295 Hz | all samples equal |
 | 65,000 broken FLAC, MP3 and WAV files, decoders only | no crash, no hang |
-| 8,000 broken files with odd numbers, whole song program of 12,288 bytes, forbidden pages between its arrays | no crash, no hang |
+| 8,000 broken files with odd numbers, whole song program of 27 December (12,288 bytes), forbidden pages between its arrays | no crash, no hang |
 | 122 odd files (1 sample, silence, noise, 0 to 4,294,967,295 Hz, other formats) | no crash |
 | The 136 pieces below, 8 pictures each | no crash |
 | Played sound against the decoded song, one FLAC, MP3, WAV each | sample for sample the same |
@@ -395,6 +395,7 @@ Ears and lead against pieces whose truth is known. Known: 136 (64 real, 72 made,
 \* before the last change of the cuts, not measured again.
 
 | Test on real Windows (GitHub, `windows-latest`), every push ([`build-asm.yml`](.github/workflows/build-asm.yml)): pictures, WAV, FLAC, full screen, end. MP3 not: no encoder there | yes |
+| There, processor without AVX-512 (AMD EPYC 7763), own song: 1080x1920, 1024x768, 1920x1080, 20 times each | always the same picture |
 |---|---|
 | Build | all four programs, twice, same bytes |
 | Own track | pictures, music, times; full screen, closes |
