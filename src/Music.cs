@@ -14,7 +14,7 @@ static unsafe partial class Demo
 {
     static void music_init(int rate) => Track.init(rate);
     public static float music_length() { Song* o = Song.own; return o != null ? Song.length(o) : Track.length(); }
-    public static void music_at(double t, Beat* b) { Song* o = Song.own; if (o != null) Song.at(o, t, b); else Track.at(t, b); }
+    [MethodImpl(ONCE)] public static void music_at(double t, Beat* b) { Song* o = Song.own; if (o != null) Song.at(o, t, b); else Track.at(t, b); }
     static void music_render(float* stereo, long first, long frames)
     {
         Song* o = Song.own;
@@ -144,7 +144,7 @@ static unsafe class Track
         if (x < -3) return -1;
         return x * (27 + x * x) / (27 + 9 * x * x);
     }
-    static float knee(float x)                                              // straight up to .65, then bending over to 1
+    [MethodImpl(INLINE)] static float knee(float x)                                              // straight up to .65, then bending over to 1
     {
         float a = x < 0 ? -x : x;
         if (a <= .65f) return x;

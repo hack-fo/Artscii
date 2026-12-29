@@ -153,6 +153,8 @@
       <IlcArg Include="--reflectiondata:none;--noinlinetls" />
       <!-- what packs better: loops as they are written, without padding. docs/PRESS.md -->
       <IlcArg Include="--codegenopt:JitAlignLoops=0;--codegenopt:JitLoopInversionSizeLimit=0;--codegenopt:JitEnableInductionVariableOpts=0;--codegenopt:JitEnableStrengthReduction=0;--codegenopt:JitEnablePostorderLocalAssertionProp=0" />
+      <!-- the optimizer goes three times over every function (%2A = *) -->
+      <IlcArg Include="--codegenopt:JitOptRepeat=%2A;--codegenopt:JitOptRepeatCount=3;--codegenopt:JitDisableSimdVN=2" />
     </ItemGroup>
   </Target>
   <!-- ... not even RUNTIME_IDENTIFIER=win-x64: the build script always writes it into the compiler's list of arguments,

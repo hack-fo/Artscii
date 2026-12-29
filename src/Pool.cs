@@ -5,6 +5,7 @@
 // together, and as long as it holds a valid piece the job cannot end and `fn` cannot change.
 // (.NET has Parallel.For for this. It makes 10 KB of objects for every picture.
 // To compare: dotnet publish -p:Full=true -p:Parallel=true, then --bench.)
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics.X86;
 using System.Threading;
@@ -76,7 +77,7 @@ static unsafe partial class Demo
         => System.Threading.Tasks.Parallel.For(0, n, options, i => fn(ctx, i));
     public static void spare_for(int n, delegate*<void*, int, void> fn, void* ctx) => par_for(n, fn, ctx);
 #else
-    static void pool_init(int n) { while (--n > 0) sys_thread(&Worker, null); }
+    [MethodImpl(INLINE)] static void pool_init(int n) { while (--n > 0) sys_thread(&Worker, null); }
 
     static void share(Pieces* j, int n, delegate*<void*, int, void> fn, void* ctx)
     {

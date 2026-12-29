@@ -1,10 +1,10 @@
 # artscii, real time: C#
 
-`artscii.exe`: 64,512 bytes, limit 65,536 ([docs/64K.md](docs/64K.md)). Own track and seven scenes inside; plays FLAC, MP3, WAV. No text in the picture unless you ask for it. Machine code by NativeAOT, no .NET library inside.
+`artscii.exe`: 64,000 bytes, limit 65,536 ([docs/64K.md](docs/64K.md)). Own track and seven scenes inside; plays FLAC, MP3, WAV. No text in the picture unless you ask for it. Machine code by NativeAOT, no .NET library inside.
 
 ## Recordings
 
-`artscii.exe` running live with the whole song, 30 seconds each, 1080x1920, 60 pictures a second. Picture and sound were recorded in Wine 9 while the program ran, then lined up: the stand-in sound card was up to 0.03 s late.
+`artscii.exe` of 27 December 2026, before every song had shapes and colours of its own, running live with the whole song, 30 seconds each, 1080x1920, 60 pictures a second. Picture and sound were recorded in Wine 9 while the program ran, then lined up: the stand-in sound card was up to 0.03 s late.
 
 | File | Song | Part |
 |---|---|---|
@@ -65,7 +65,7 @@ build.bat
 
 Result: `out\artscii.exe`, `out\artscii-plain.exe`. If Visual Studio's C++ tools are installed, `build.bat` takes their linker, and the last two of the four installs are not needed. `build.bat full` works only with Visual Studio's C++ tools.
 
-Virus scanners: Windows Defender found nothing (27 December 2026); others not tested. `artscii-plain.exe` is the same program, not packed.
+Virus scanners: Windows Defender found nothing in the version before this one (27 December 2026); others not tested. `artscii-plain.exe` is the same program, not packed.
 
 ## For your song
 
@@ -140,7 +140,7 @@ out\artscii.exe
 
 `artscii` or `artscii.exe`: own track. `artscii song.flac`, or drop a song on the window (Windows): FLAC, MP3 or WAV.
 
-The song plays at once, from second 0. The program hears all of it while it plays and makes a show for it; the same song always gets the same one ([docs/DIRECTOR.md](docs/DIRECTOR.md)). How often beats and bars are right: [docs/LISTEN.md](docs/LISTEN.md#how-good). A song dropped while another one is still being heard is ignored.
+The song plays at once, from second 0. The program hears all of it while it plays and makes a show for it; the same song always gets the same one ([docs/DIRECTOR.md](docs/DIRECTOR.md); what in a song decides what in the picture: [shapes](docs/DIRECTOR.md#5-shapes), [colours](docs/DIRECTOR.md#3-colours)). How often beats and bars are right: [docs/LISTEN.md](docs/LISTEN.md#how-good). A song dropped while another one is still being heard is ignored.
 
 | Switch | |
 |---|---|
@@ -212,27 +212,27 @@ Own track: `src/Show.cs`, 88 bars of 1.38 s, 2:01, then from the start again:
 
 ## Size
 
-`artscii.exe`, 27 December 2026. Used: 64,141 bytes; files are multiples of 512. Not packed: 206,848. With `SONG`, `PLAN` (12 lines) and `TITLE`: 64,512, used 64,295.
+`artscii.exe`, 29 December 2026. Used: 63,807 bytes; files are multiples of 512. Not packed: 219,648. With `SONG`, `PLAN` (12 lines) and `TITLE`: 64,000, used 63,950.
 
 | Part, packed | Bytes |
 |---|---:|
-| hears songs: `Listen.cs`, `Song.cs` | 9,100 |
-| makes the show for a song, or from a plan file: `Director.cs` | 3,100 |
-| scenes | 11,500 |
-| FLAC, MP3, WAV: `Decode.cs`, `Flac.cs`, `Mp3.cs` | 7,800 |
-| 3D stage: `Stage.cs`, `Vec.cs` | 6,200 |
-| letters, glow, flashes: `Engine.cs` | 6,200 |
-| window, sound, threads, start, reads plan files: `Windows.cs`, `Main.cs`, `Pool.cs`, `Show.cs`, `Mini.cs` | 5,800 |
-| own track: `Music.cs`, `Tone.cs` | 4,100 |
-| texts: `Text.cs`, without `SceneTitle.cs` | 400 |
+| hears songs: `Listen.cs`, `Song.cs` | 8,300 |
+| makes the show for a song, or from a plan file: `Director.cs` | 3,500 |
+| scenes | 13,300 |
+| FLAC, MP3, WAV: `Decode.cs`, `Flac.cs`, `Mp3.cs` | 7,200 |
+| 3D stage: `Stage.cs`, `Vec.cs` | 5,800 |
+| letters, glow, flashes: `Engine.cs` | 5,600 |
+| window, sound, threads, start, reads plan files: `Windows.cs`, `Main.cs`, `Pool.cs`, `Show.cs`, `Mini.cs` | 5,500 |
+| own track: `Music.cs`, `Tone.cs` | 3,800 |
+| texts: `Text.cs`, without `SceneTitle.cs` | 300 |
 | letter shapes: `Glyphs.cs` | 2,700 |
-| other tables | 4,400 |
-| names of 65 Windows functions | 600 |
-| unpacker, header, icon | 2,100 |
+| other tables | 4,600 |
+| names of 65 Windows functions, start, small parts | 800 |
+| unpacker, header, icon | 2,500 |
 
 ## Speed
 
-Processor time for one picture on **one core** of a Xeon 2.3 GHz, Linux, own track, 26 December 2026, milliseconds. Every half second of the show, best of 6 runs; smallest result of 5 rounds, because other programs were running. "Worst": the slowest of these moments. 60 pictures a second allow 16.7 ms. Measured with `out/test/artscii --test speed`. The version of 27 December 2026 needs .5 to 4.3 % fewer instructions a picture (counted by valgrind, 7 moments, 1080x1920).
+Processor time for one picture on **one core** of a Xeon 2.3 GHz, Linux, own track, 26 December 2026, milliseconds. Every half second of the show, best of 6 runs; smallest result of 5 rounds, because other programs were running. "Worst": the slowest of these moments. 60 pictures a second allow 16.7 ms. Measured with `out/test/artscii --test speed`. The version of 27 December 2026 needs .5 to 4.3 % fewer instructions a picture (counted by valgrind, 7 moments, 1080x1920); that of 29 December 1.3 % fewer to .9 % more than that (12 moments, 540x960).
 
 | Scene | 1080x1920 | 1920x1080 | 2560x1440 | 3840x2160 |
 |---|---:|---:|---:|---:|
@@ -245,6 +245,8 @@ Processor time for one picture on **one core** of a Xeon 2.3 GHz, Linux, own tra
 | **average** | **4.5** | **4.3** | **4.9** | **7.8** |
 | **worst** | **7.1** | **7.0** | **7.4** | **10.7** |
 
+Songs, 1080x1920, one core, 3 songs, average of a whole `--bench`, middle of 5 rounds on a busy machine: 3.9 to 5.0; the version of 27 December in the same rounds 3.7 to 5.0.
+
 | Song of 121 s, 48,000 Hz | FLAC, 16 bits | MP3, 192 kbit/s | WAV |
 |---|---:|---:|---:|
 | decode, processor time, ms, best of 20 | 63 | 145 | 57 |
@@ -255,37 +257,27 @@ A song plays .1 to .2 s after it was dropped, its show is there after .25 to .7 
 
 | | |
 |---|---|
-| Linux, X11 (Xvfb), song of 5 min, 18 s: start, keys, end | yes; memory 127 MB, at most 202 MB |
-| `artscii.exe` with Wine 9: start with and without a song, `--plan`, wrong plan, end; built with `SONG`, `PLAN`, `TITLE`, the song beside it | yes; memory 281 MB at most, with a song of 5 min 455 MB |
-| .. 15 drops in 33 s, 3 of them while another song was loading | yes; memory 340, 341, 341 MB after each third |
-| Same picture Linux/Windows (Wine), 3 songs and own track, 2 moments each | yes, every pixel |
-| Same beats, bars, parts Linux/Windows (Wine), 6 songs | yes, every digit |
-| 64 plan files, right, wrong, empty, 30 MB, binary, Windows line ends (`test/plan.sh`): Linux, own track and 3 songs; Wine, own track | every wrong line named, the acts fill the music |
-| `data/show.txt` with `--plan` and with `PLAN=`, own track, 12 moments | every pixel as without it |
-| 30 plan files in this and the assembler + C version, own track and 3 songs | the same acts; 30 pictures: 99.78 to 100 % of the pixels within 8 of 255 |
-| Acts of 5 s and of 1 s from beginning to end, 3 songs of 3 to 5 min | every cut within .2 s of its place |
-| Shows of 136 songs written with `--acts` and read with `--plan` | the same acts, lengths within .02 bar |
+| Linux, X11 (Xvfb), a song: start, keys, end | yes |
+| `artscii.exe` with Wine 9: start with and without a song, keys, end; built with `SONG`, `PLAN`, `TITLE`, the song beside it | yes; memory 231 to 235 MB after 16 s |
+| Same picture Linux/Windows (Wine), own track 10 moments, 5 songs 6 moments each | yes, every pixel |
+| Same picture with one thread and four, own track and 12 songs, 5 moments each | yes, every pixel |
+| Same picture as the assembler + C version, 12 songs and own track, 10 moments each, 540x960 and 960x540 | 99.97 % and 99.98 % of the pixels within 8 of 255; worst picture 99.2 %: [docs/DIRECTOR.md](docs/DIRECTOR.md#checked) |
+| Same beats, bars, parts and acts Linux/Windows (Wine), 6 songs | yes, every digit |
+| 64 plan files, right, wrong, empty, 30 MB, binary, Windows line ends (`test/plan.sh`): Linux, own track and a song; Wine, own track | every wrong line named, the acts fill the music |
+| `data/show.txt` with `--plan`, own track, 12 moments | every pixel as without it |
+| A plan with every scene and every order of colours, a song, here and in the assembler + C version | the same acts; 12 pictures: 99.69 to 100 % of the pixels within 8 of 255 |
+| Shows of 139 songs written with `--acts` and read with `--plan` | the same acts; 6 songs: one up to .02 bars longer or shorter; 2 songs: mirrors of more than 28 bars become two acts |
 | Sound of the assembler + C version: 4 songs, 8,000 to 96,000 Hz | same samples in 3; the 4th: 1,096 of 9.7 million differ by 1 of 32,768 |
-| Show of the assembler + C version, 136 songs | same scenes, bars, colours (`--acts`), speeds; strokes differ in 1: [docs/DIRECTOR.md](docs/DIRECTOR.md#checked) |
-| Flashes in any second, linear light of every pixel (`--test light`), in 28 and in 112 fields, counted in [three ways](docs/DIRECTOR.md#flashes), 60 pictures a second: own track and 3 whole songs, 540x960, 960x540, 1080x1920, 1920x1080 | at most 3 |
-| .. 136 songs, up to 60 s each, 540x960 | at most 3 |
-| .. at 144 pictures a second: own track and 3 whole songs, 540x960 and 960x540; own track, 1920x1080; 136 songs, up to 12 s round the second with the most flashes, 540x960; 17 stretches of 30 to 40 s with plans | at most 3 |
-| .. at 30, 75, 100 and 120, own track, 540x960; at 165 and 240, 5 stretches of 30 to 42 s | at most 3 |
-| .. at uneven moments (pictures missing, up to 4 ms early or late, 4 to 25 ms apart, up to 2 s late), 36 stretches of 30 to 40 s, own track, a song, a hard plan | at most 3 in 34; 4 in one of the three ways in 2 |
-| .. key Right pressed 25 to 98 times in 14 to 30 s, plans with acts of one bar: 10 runs in a window (X11); 72 computed ones, jumps forward and back | at most 3 |
-| .. .. computed at 144 pictures a second, 48 runs | at most 3 in 46; in 2 one rise is counted twice by one or two of the three ways |
-| .. with 76 random plans, acts of 1 s to 4 bars in changing colours, own track and 32 songs, 40 s each, 540x960, 960x540, 1080x608 | at most 3 |
-| .. with 8 hard plans (acts of one second, of one bar in changing colours, one short piece over and over), 48 stretches of 45 to 60 s, own track and 3 songs | at most 3 |
-| .. single pictures darker than .6 of the ones before and after: own track and 3 whole songs | 1, own track, 77.25 s: the first of a scene that begins in the dark |
-| .. .. 136 songs; with the plans | 13 in 13 songs; 95 in 37 of 124 stretches. All but one of them within .07 s of a cut |
-| .. counted without what gets darker at the same time (things that move) | up to 6 in 28 fields, 14 in 112 |
+| Show of the assembler + C version, 139 songs | same text of `--acts`: [docs/DIRECTOR.md](docs/DIRECTOR.md#checked) |
+| Flashes in any second, linear light of every pixel (`--test light`), in 28 and in 112 fields, counted in one way, 60 pictures a second: own track and 3 whole songs, 540x960; two of them, 960x540; 15 songs, 60 s round the middle, 540x960 | at most 3 |
 | Decoders: 78 FLAC and 10 WAV files against the assembler + C version; 121 MP3 files against libmpg123 | same bits; same length, at most -106 dB apart |
-| 14,596 broken FLAC, MP3 and WAV files | no crash, no access outside the memory of the file |
-| `./build.sh full`: .NET library inside | same picture, 2 moments; with `--plan`, 1 moment |
+| 14,596 broken FLAC, MP3 and WAV files, decoders alone; 2,448 more, 1,449 of them heard and shown | no crash, no access outside the memory of the file |
+| 10 files of silence, noise, speech or a few seconds, 3 that are no music, against the assembler + C version | the same acts, 40 pictures: 99.78 to 100 % of the pixels within 8 of 255; the 3 end with the message |
+| `./build.sh full`: .NET library inside | same picture, 1 song, 2 moments |
 | A plan with a wrong line, `PLAN=`: `build.sh` with every command, `build.bat` | the build ends with the message |
 | `build.sh` with spaces in `OUT` and `PLAN` | yes |
 | `build.bat`, steps and messages, in Wine with stand-ins for `dotnet`, `gcc`, `lld-link`, `vswhere` | yes |
-| Windows Server 2025, every push, [`build-csharp.yml`](.github/workflows/build-csharp.yml): `build.bat` with Microsoft's linker and with `lld-link`, pictures and music like Linux, plan file, a program for one song, window, full screen, own song, end; Windows Defender, packed and plain | yes; nothing found |
+| Windows Server 2025, every push, [`build-csharp.yml`](.github/workflows/build-csharp.yml): `build.bat` with Microsoft's linker and with `lld-link`, pictures and music like Linux, plan file, a program for one song, window, full screen, own song, end; Windows Defender, packed and plain | the version before this one: yes, 27 December 2026; nothing found |
 | Real graphics card, real sound card | **no** |
 
 ## Files

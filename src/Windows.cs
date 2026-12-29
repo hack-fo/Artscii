@@ -74,8 +74,8 @@ static unsafe partial class Demo
     }
     static int cores() { Pad room; int* s = (int*)&room; GetSystemInfo(s); return s[8]; }
 
-    static void sys_thread(delegate* unmanaged<void*, uint> fn, void* arg) => CloseHandle(CreateThread(null, 0, fn, arg, 0, null));
-    static void sys_sleep_on(ref int p, int seen) { fixed (int* q = &p) WaitOnAddress(q, &seen, 4, 0xffffffff); }
+    [MethodImpl(ONCE)] static void sys_thread(delegate* unmanaged<void*, uint> fn, void* arg) => CloseHandle(CreateThread(null, 0, fn, arg, 0, null));
+    [MethodImpl(ONCE)] static void sys_sleep_on(ref int p, int seen) { fixed (int* q = &p) WaitOnAddress(q, &seen, 4, 0xffffffff); }
     static void sys_wake(ref int p) { fixed (int* q = &p) WakeByAddressAll(q); }
 
     // This thread: numbers near zero count as zero, they are slow otherwise. C# has no word for that switch. But Windows can
@@ -121,7 +121,7 @@ static unsafe partial class Demo
 
     const int PATH = 2048;                                                  // letters of a path at most
     struct Path { public fixed char at[PATH]; }
-    static nint file_open(byte* path, uint access, uint share, uint how)
+    [MethodImpl(INLINE)] static nint file_open(byte* path, uint access, uint share, uint how)
     {
         Path room; char* wide = (char*)&room;
         return MultiByteToWideChar(65001, 0, path, -1, wide, PATH) != 0 ? CreateFileW(wide, access, share, null, how, 0, 0) : -1;
@@ -182,7 +182,7 @@ static unsafe partial class Demo
     // ---- COM: an object is a pointer to a table of functions, a method is its number in that table ----------------
     static void** table(void* o) => *(void***)o;
     [MethodImpl(ONCE)] static void drop(ref void* o) { if (o != null) call(o, 2); o = null; }
-    static bool ask(void* o, int method, int kind, out void* p)             // methods like QueryInterface(iid, &p)
+    [MethodImpl(ONCE)] static bool ask(void* o, int method, int kind, out void* p)             // methods like QueryInterface(iid, &p)
     {
         void* q = null;
         int r = call(o, method, Text(iids) + kind * 16, &q);
@@ -386,7 +386,7 @@ static unsafe partial class Demo
     struct Texture { public int w, h, mips, slices, format, samples, quality, usage, bind, cpu, misc; }
     struct Mapped { public void* data; public int pitch, depth; }
 
-    static void screen_close()
+    [MethodImpl(ONCE)] static void screen_close()
     {
         drop(ref texture);
         if (ready != 0) CloseHandle(ready);
@@ -616,7 +616,7 @@ static unsafe partial class Demo
         return DefWindowProcA(w, msg, key, more);
     }
 
-    static void show_window()
+    [MethodImpl(INLINE)] static void show_window()
     {
         Pad room; int* p = (int*)&room; nint* m = (nint*)&room + 1;
         dirty = new_screen = 1;

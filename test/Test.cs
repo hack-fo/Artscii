@@ -4,9 +4,9 @@
 //                                                              other switches (--plan FILE) before --test:
 //   out/test/artscii --test track                              the own track against the check sums in docs/MUSIC.md
 //   out/test/artscii --test song FILE [OUT.bin]                what Listen.cs hears, all of it into a file
-//   out/test/artscii --test acts FILE [RATE]                   the shows for a song: before it is heard, and after. Bar, scene, first bar of
-//                                                              the scene, bars, colours, pace, age; then bar and kind of every stroke. RATE:
-//                                                              of the sound card, default 48000
+//   out/test/artscii --test acts FILE [RATE]                   the shows for a song: before it is heard, and after. What was heard for the
+//                                                              first act and for the others; bar, scene, first bar of the scene, bars, colours, pace, age; then
+//                                                              bar and kind of every stroke. RATE: of the sound card, default 48000
 //   out/test/artscii --test drop WxH FILE                      a song is dropped on the running show, 60 pictures a second: when does it
 //                                                              play, when is its show there, how long do pictures take meanwhile, does the
 //                                                              scene go on without a jump when the show takes over
@@ -104,7 +104,9 @@ static unsafe partial class Demo
         {
             double bar = 0;
             Show* w = Song.own->show;
-            word("song "u8); word(Song.own->mark & 0xffff, 0); word(" end "u8); word(w->end, 2); word(" bars "u8); word(w->bars, 0); line();
+            word("song "u8); word(Song.own->mark & 0xffff, 0); word(" end "u8); word(w->end, 2); word(" bars "u8); word(w->bars, 0); word(" heard"u8);
+            for (int i = 0; i < 2 * OWN_LUCK; i++) if (i % OWN_LUCK < 5) { word(" "u8); word(w->heard[i], 4); }     // for the first act, for the others
+            line();
             for (int i = 0; i < w->acts; bar += w->plan[i++].bars)
             {
                 Act* p = w->plan + i;
@@ -156,9 +158,9 @@ static unsafe partial class Demo
                 if (from > start + .5) { sum[part] += ms; sum[part + 2]++; if (ms > sum[part + 1]) sum[part + 1] = ms; }
                 if (plays != 0)
                 {
-                    if (before >= 0 && (before != act_scene || turned != engine_turned)) jumps++;
+                    if (before >= 0 && (before != act_scene || turned != made)) jumps++;
                     else if (before >= 0) { double v = (act_bar - place) / (from - was); if (v < slowest) slowest = v; if (v > fastest) fastest = v; }
-                    before = act_scene; turned = engine_turned; place = act_bar; was = from;
+                    before = act_scene; turned = made; place = act_bar; was = from;
                     if (show->opening == 0 && !taken) { taken = true; n = pictures; }
                 }
                 next += 1 / 60.0;

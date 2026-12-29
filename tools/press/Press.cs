@@ -73,7 +73,7 @@ static unsafe class Press
         Model.Init();
         bool choose = Model.bits == 0;
         if (choose) Model.bits = 24;                                            // 64 MB while it unpacks
-        Exe.RewriteCalls();
+        Exe.Rewrite();
         Exe.FindPacked();
         if (force) { uint third = (Exe.dataEnd - Exe.data) / 3; Exe.raw = Exe.data + third; Exe.rawEnd = Exe.raw + third; }
         if (weigh) { Console.WriteLine($"weight {Exe.Total():0.0}"); return 0; }
@@ -109,7 +109,6 @@ static unsafe class Press
                 Model.Run(mem, at, n, data, null, again);
                 if (data && Exe.raw != 0) Copy(mem, Exe.raw, Exe.rawEnd - Exe.raw);
             }
-            Exe.Unrefs(mem);
         }
         int wrong = memory.AsSpan(0, want.Length).CommonPrefixLength(want);
         if (wrong < want.Length) throw new Fail($"unpacking gives something else at {wrong:x}");
@@ -128,6 +127,7 @@ static unsafe class Press
             File.WriteAllBytes(Path.Combine(folder, "press.bin"), stream);
             File.WriteAllBytes(Path.Combine(folder, "press.raw"), raw);
             File.WriteAllBytes(Path.Combine(folder, "press.res"), icon);
+            File.WriteAllBytes(Path.Combine(folder, "press.mnd"), MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(Exe.mend)).ToArray());
             File.WriteAllText(Path.Combine(folder, "press.inc"), ForNasm(numbers, (uint)icon.Length));
         }
         byte[] file = Unpacker.Write(numbers, icon, raw, stream);
@@ -147,14 +147,14 @@ static unsafe class Press
             ["FIXING"] = Model.Bits(Model.fix * 8388608f), ["WEIGHT"] = Model.Bits(Model.FirstWeight),
             ["ENTRY"] = *(uint*)(Exe.opt + 16), ["CODE"] = Exe.code, ["CODELEN"] = Exe.codeEnd - Exe.code, ["GAP"] = Exe.data - Exe.codeEnd,
             ["DATALEN"] = first - Exe.data, ["RAWLEN"] = Exe.rawEnd - Exe.raw, ["TAILLEN"] = Exe.raw != 0 ? Exe.dataEnd - Exe.rawEnd : 0,
-            ["PLACES"] = Exe.places, ["LIMIT"] = Exe.limit, ["MARK"] = Exe.mark, ["IMAGESIZE"] = Exe.end, ["IATPLACE_CODE"] = Exe.iat - Exe.code, ["NAMES"] = Exe.names,
+            ["CONSTANTS"] = Exe.constants, ["MENDS"] = (uint)Exe.mend.Count / 2, ["CODEBACK"] = 0 - Exe.codeEnd, ["MARK"] = Exe.mark, ["IMAGESIZE"] = Exe.end, ["IATPLACE_CODE"] = Exe.iat - Exe.code, ["NAMES"] = Exe.names,
             ["WINDOWS"] = Half(48) | (uint)Half(50) << 16, ["SUBSYSTEM"] = Half(68), ["STACK"] = *(uint*)(Exe.opt + 72), ["STACKNOW"] = *(uint*)(Exe.opt + 80),
         };
     }
     static string ForNasm(Dictionary<string, uint> n, uint icon)
     {
         var s = new StringBuilder();
-        foreach (var (name, v) in n) if (name is not ("SHIFT" or "WINDOWS" or "IATPLACE_CODE")) s.Append($"%define {name} 0{v:x}h\n");
+        foreach (var (name, v) in n) if (name is not ("SHIFT" or "WINDOWS" or "IATPLACE_CODE" or "CODEBACK")) s.Append($"%define {name} 0{v:x}h\n");
         s.Append($"%define BITS {Model.bits}\n%define N {Model.N}\n%define SETS {Model.SETS}\n%define IATPLACE 0{Exe.iat:x}h\n%define WINDOWS {n["WINDOWS"] & 0xffff},{n["WINDOWS"] >> 16}\n%define RESSIZE {icon}\n");
         void List<T>(string name, IEnumerable<T> v) => s.Append($"%define {name} {string.Join(',', v)}\n");
         for (int k = 0; k < 2; k++) { List($"MASKS{k}", Model.masks.Skip(k * Model.N).Take(Model.N).Select(m => m | 0x80)); List($"LOOKS{k}", Model.looks.Skip(k * Model.SETS).Take(Model.SETS)); }

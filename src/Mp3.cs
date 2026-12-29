@@ -160,7 +160,7 @@ static unsafe partial class Decode
     }
 
     // 32 moments of sound out of the last 16 rows of 64, v = the newest: from the 1st row the left half, from the 2nd the right..
-    static void fold(float* to, float* v)
+    [MethodImpl(INLINE)] static void fold(float* to, float* v)
     {
         f8 a = f8.Zero, b = a, c = a, d = a;
         float* w = window;

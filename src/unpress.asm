@@ -25,11 +25,12 @@ IMAGE   equ BASE + UP(PAGE+TEXTSIZE,PAGE)       ; the place for the old program:
 
 ; ------------------------------------------------------------------------------------------------ header
 section head start=0 vstart=BASE align=1
-        db      "MZ"
+        db      "MZ",0,0
 ; The numbers for the unpacker lie where Windows does not look: here and behind the header, up to byte 512.
-LIST0:  db      LISTS0                  ; what comes behind an opcode, see LIST1
-        times   60-($-$$) db 0
-        dd      64                      ; where the new header is
+MASK:   dw      MASKS0                  ; the code: which of the sixteen bytes each guesser looks at
+        dd      NEWHEAD-BASE
+        db      LOOKS0                  ; which of them choose the weights; 0 = how many guessers see something new
+NEWHEAD:
         db      "PE",0,0
         dw      8664h,2                 ; for 64 bit Intel and AMD, two sections
         dd      0,0,0
@@ -62,12 +63,12 @@ SECTS:  db      ".text",0,0,0
         dd      IMAGESIZE,IMAGE-BASE,0,0,0,0,0
         dd      0C0000080h              ; empty; read, write
 
-FIX:    dd      FIXING
-LEARN:  dd      LEARNING                ; how much is learnt from a wrong guess
-        db      LOOKS0                  ; the code: which of the sixteen bytes choose the weights; 0 = how many guessers see something new
-MASK:   dw      MASKS0                  ; which of them each guesser looks at
-        db      LOOKS1                  ; the data
-MASKD:  dw      MASKS1
+; What comes behind an opcode: up to this one that. 20h = a ModRM byte, and so many bytes more; 40h = the bytes are a jump; 80h = a
+; second opcode byte, from LIST0 or, with 1 to 3 more, behind 0F, 0F 38, 0F 3A; C0h = one byte of VEX before it, E0h = two. Good
+; enough for what compilers write; a wrong guess costs a few bits, and 8 bytes for a jump that leads behind it (MEND). Up to 3F only the last three bits count, for ADD, OR .. CMP are
+; all alike; 0F lands on 7.
+LIST0:  db      LISTS0
+LIST1:  db      LISTS1
         times   FILE-($-$$) db 0
 
 ; ------------------------------------------------------------------------------------------------ what Windows reads
@@ -102,15 +103,25 @@ LIBRARY: db     "kernel32.dll",0
 ; ------------------------------------------------------------------------------------------------ the unpacker
 ; ebp, r13d, r14d: the arithmetic decoder: how wide its range is, where in it the packed number lies, how many bits are read
 ; rdi: the byte that is being written.  r12: the masks.  ecx: the last bit.  rdx: the memory of the guessers:
-;   -BELOW  weights             -16  what the guessers look at, 16 bytes (.byte)
-;   -FACE   what they say       0    where they looked last
-;   -17     how many are new    OVER what they counted, 4 bytes for every situation; behind that the corrections of the sum
-FACE    equ     18 + 4*(N+4)
+;   -BELOW  weights             -17  how many are new
+;   -FACE   what they say       -16  what the guessers look at, 16 bytes (.byte)
+;   -LAST   last ModRM byte     0    where they looked last
+;   -STACK0, -MANY, -FUNCS      OVER what they counted, 4 bytes for every situation; behind that the corrections of the sum
+FACE    equ     50 + 4*(N+4)
+LAST    equ     50                      ; of the usual instructions, and 16 bytes further on of those with VEX
+STACK0  equ     48                      ; where the list of places on the stack begins
+MANY    equ     32                      ; how many instructions
+FUNCS   equ     28                      ; how many functions
 BELOW   equ     FACE + (SETS+1)*256*4*(N+4)
 OVER    equ     UP(BELOW+8*N,64)-BELOW
-FIXES   equ     OVER + (4 << BITS)
+FIXES   equ     OVER + (4 << BITS) + 64
 AFTER   equ     FIXES + (4*32 << 16)
-MEMORY  equ     BELOW + AFTER + (2 << 16)
+TWO     equ     0C80000h                ; what came last: first by field, opcode, ModRM, from here on by two bytes
+BEGIN   equ     AFTER + TWO + (1 << 16) ; where every instruction begins, 8 bytes
+JUMP    equ     BEGIN + (8 << 16)       ; the number of the instruction to which the one before it jumps, or 0; 10000h more if that
+MARKS   equ     JUMP + (4 << 16)        ;   distance has four bytes.  A 1 for every instruction to which there is a jump
+FUNC    equ     MARKS + (2 << 16)       ; where every function begins
+MEMORY  equ     BELOW + FUNC + (4 << 11)
 %macro  LENGTH 1                        ; r15d is 0 when a piece is done
 %if %1 < 65536
         mov     r15w,%1
@@ -131,7 +142,7 @@ start:  sub     rsp,28h                 ; room that Windows wants to have on the
 %if GAP
         add     rdi,GAP                 ; on to the data
 %endif
-        add     r12,MASKD-MASK
+        lea     r12,[MASKD]
         LENGTH  DATALEN
         call    unpack
 %if RAWLEN
@@ -142,32 +153,19 @@ start:  sub     rsp,28h                 ; room that Windows wants to have on the
         call    unpack
 %endif
 
-; Calls say how far away their target is, and so do most instructions that use a variable. The packer wrote down the place
-; itself instead, because that is the same number every time, highest byte first. Here it becomes a distance again.
         lea     rbx,[OLD+CODE]
-        push    rbx
-        pop     rsi
-        mov     ecx,CODELEN
-.look:  lodsb
-        cmp     al,0E8h
-        je      .place                  ; a call
-        and     al,0C7h
-        cmp     al,5
-        jne     .no                     ; 05 0D 15 .. 3D: a variable, seen from here
-.place: mov     eax,[rsi]
-        bswap   eax
-        sub     eax,PLACES
-        cmp     eax,LIMIT
-        jae     .no                     ; not a place inside the program
-        sub     eax,esi
-        add     eax,ebx
-        mov     [rsi],eax
+%if MENDS
+        lea     rsi,[MEND]              ; jumps into the middle of what the unpacker takes for an instruction: by hand
+        mov     ecx,MENDS
+.mend:  lodsd
+        xchg    eax,edx
         lodsd
-        sub     ecx,4
-.no:    loop    .look
-
+        mov     [rbx+rdx-4],eax
+        loop    .mend
+%endif
 ; Pointers in the data were written as places inside the program, with a mark in the upper half.
 %if MARK
+        lea     rsi,[rbx+CODELEN]
 .ptr:   lodsd
         cmp     dword [rsi],MARK
         jne     .none
@@ -237,6 +235,7 @@ unpack: pop     qword [rsp+20h]
         neg     eax
         stosd
         pop     rdi
+        mov     [rdx-STACK0],rsp
         mov     eax,DOUBTS              ; what we have "seen" before we have seen anything
         movd    xmm4,eax
         unpcklps xmm4,xmm4
@@ -245,78 +244,152 @@ unpack: pop     qword [rsp+20h]
         mov     r11b,16
 
 ; What the guessers look at: the last seven bytes, this byte (no mask has it), and eight more that say where in an instruction we
-; are: field, opcode, ModRM, prefix; the same of the instruction before; the opcode before that. For data the field is the place
-; inside a group of four bytes, and nothing else.
+; are: field, opcode, ModRM, prefix; the opcode, ModRM and prefix of the instruction before; the opcode before that. For data the
+; field is the place inside a group of four bytes, and the last five are older bytes (.data). In place of the oldest byte stands what
+; came the last time after the same two bytes; in place of three more something better, as soon as it is known.
 .byte:  mov     bl,[rdi-1]
+        mov     rax,[rdi-7]
+        movzx   esi,word [rdi-2]
+        lea     r10,[rdx+rsi+AFTER+TWO]
+        mov     al,[r10]
+        mov     [rdx-16],rax
         mov     al,[rdx-8]
         lea     rsi,[LIST0]
-        test    r12b,16                 ; the masks of the data stand where this bit is set
+        test    r12b,(MASKD-TEXT) & 71h ; the masks of the code stand at 4, those of the data where one of these bits is set
         jnz     .data
         test    al,al
         js      .vex
         jz      .opcode
         test    al,20h
-        jnz     .modrm
-        dec     eax                     ; one byte less to come
+        jz      .less
+        test    al,40h
+        jnz     .sib
+        mov     [rdx-6],bl              ; ModRM
+        movzx   esi,al
+        and     esi,10h
+        mov     [rdx+rsi-LAST],bl
+        sub     al,20h
+        cmp     bl,0C0h
+        jae     .step                   ; only registers
+        mov     ah,bl
+        and     ah,7
+        sub     ah,4
+        jnz     .nosib
+        add     al,60h
+.nosib: add     bl,bl
+        jc      .byte4                  ; four bytes of distance
+        js      .byte1
+        dec     ah
+        jnz     .step
+        push    rdi                     ; to a variable, seen from here: see .place
+.byte4: add     al,3
+.byte1: add     al,2
+.less:  dec     eax                     ; one byte less to come
+.step:  jmp     .done
+.sib:   sub     al,60h
+        and     bl,7
+        cmp     bl,5
+        jne     .done
+        cmp     byte [rdx-6],40h
+        jb      .byte4                  ; no register, but four bytes
         jmp     .done
-.data:  mov     eax,edi
+.data:  mov     eax,[rdi-32]            ; what stood here in the last row of a table
+        mov     [rdx-5],eax
+        mov     al,[rdi-8]
+        mov     [rdx-1],al
+        mov     eax,edi
         and     al,3
-        jmp     .field
+        mov     [rdx-8],al
+        jmp     .after
 .vex:   test    al,40h
         jz      .opcode
-        mov     [rdx-5],bl
+        mov     [rdx-7],bl
         test    al,20h
         jz      .single
         and     bl,3                    ; the first of two bytes says which list
-        lea     eax,[rbx-40h]
+        lea     eax,[rbx-30h]
         jmp     .done
 .single: and    al,0BFh
         jmp     .done
-.opcode: mov    [rdx-7],bl
+.opcode: mov    ah,bl
+        xchg    ah,[rdx-7]
+        mov     [rdx-5],ah              ; what stood there was only a prefix
         and     al,3
         jz      .first
-        lea     rsi,[LIST1]
-        cmp     al,3
-        jne     .find
+        add     rsi,LIST1-LIST0
+        cmp     al,2
+        jb      .find
         mov     bl,0C6h                 ; 0F 3A: every opcode is like this one, with one byte behind the ModRM byte
-.first: cmp     bl,40h
+        ja      .find
+        mov     bl,al                   ; 0F 38: and here with none
+.first: cmp     bl,0E8h
+        jne     .other
+        push    rdi                     ; a call: see .place
+.other: cmp     bl,40h
         jae     .find
         and     bl,7
 .find:  lodsw
         cmp     bl,al
         ja      .find
-        mov     al,ah
-        jmp     .done
-.modrm: mov     [rdx-6],bl
-        sub     al,20h
-        cmp     bl,0C0h
-        jae     .done                   ; only registers
-        mov     ah,bl
-        and     ah,7
-        sub     ah,4
-        jnz     .nosib
-        inc     eax
-.nosib: add     bl,bl
-        jc      .byte4                  ; four bytes of distance
-        js      .byte1
-        dec     ah
+        mov     al,[rdx-8]
+        and     al,10h                  ; VEX: until the end of the instruction
+        or      al,ah
+        cmp     al,8                    ; MOV with a whole number: only with REX.W it has eight bytes
+        jne     .done
+        test    [rdx-5],al
         jnz     .done
-.byte4: add     al,3
-.byte1: inc     eax
-.done:  test    al,al
+        shr     al,1
+.done:  test    al,0AFh
         jnz     .field
+        inc     dword [rdx-MANY]        ; the end of an instruction, the next one begins here
+        mov     esi,[rdx-MANY]
+        mov     [rdx+rsi*8+BEGIN],rdi
+        test    al,40h
+        mov     al,[rdx-7]
+        jz      .end
+        movsx   ebx,bl                  ; it was a jump. The packer wrote how many instructions, not how many bytes
+        cmp     al,0EBh
+        je      .short
+        test    al,al
+        jns     .short
+        mov     ebx,[rdi-4]
+        bswap   ebx
+.short: add     ebx,esi
+        mov     [rdx+rsi*4+JUMP],ebx
+        movzx   ebx,bx
+        mov     byte [rdx+rbx+MARKS],1
+.end:   test    dil,3                   ; behind NOP and RET a function may begin
+        jnz     .inside
+        cmp     al,90h
+        je      .begin
+        cmp     al,0C3h
+        jne     .inside
+.begin: inc     dword [rdx-FUNCS]
+        mov     eax,[rdx-FUNCS]
+        mov     [rdx+rax*4+FUNC],edi
+.inside: xor    eax,eax
+        mov     [rdx-8],al
         shl     qword [rdx-8],24        ; the next instruction
 .field: mov     [rdx-8],al
-        movzx   esi,word [rdx-8]
-        lea     r9,[rdx+rsi+AFTER]      ; what came the last time in this field after this opcode?
-        movzx   esi,word [rdi-2]
-        lea     r10,[rdx+rsi+AFTER+10000h]      ; .. and after these two bytes?
-        mov     rax,[rdi-7]
-        mov     al,[r10]
-        mov     [rdx-16],rax
+        movzx   esi,al
+        and     esi,10h
+        mov     al,[rdx+rsi-LAST]       ; the register that was named last
+        and     al,38h
+        mov     [rdx-16],al
+        mov     al,[rdx-6]              ; the ModRM byte without this register
+        and     al,0C7h
+        mov     [rdx-13],al
+        mov     esi,[rdx-MANY]
+        push    64
+        pop     rax
+        tzcnt   rax,[rdx+rsi+MARKS]     ; how far is it to the next mark, if it is one of eight? An old processor takes this for BSF
+        mov     [rdx-15],al             ; and leaves the 64 there if there is none
+.after: mov     esi,[rdx-8]
+        and     esi,0C7FFFFh
+        lea     r9,[rdx+rsi+AFTER]      ; what came the last time in this field after this opcode and ModRM byte?
         mov     al,[r9]
         mov     [rdx-14],al
-        inc     byte [rdx-9]            ; a one in front of the bits shows when all eight are there
+        inc     byte [rdx-9]            ; from 0 to 1, for here is nothing yet: a one in front of the bits shows when all eight are there
 .next_bit: test r11b,16
         jz      .bit
         push    N-1
@@ -334,6 +407,7 @@ unpack: pop     qword [rsp+20h]
         mov     [rdx+rbx*4+4*N],esi
         shr     esi,32-BITS
         prefetcht0 [r8+rsi*4]           ; all four answers; the memory can look for those of all guessers at once
+        prefetcht0 [r8+rsi*4+64]        ; the second place
         dec     ebx
         jns     .guesser
         push    1
@@ -342,7 +416,7 @@ unpack: pop     qword [rsp+20h]
         pop     rbx
         mov     [rdx-17],bl
 .model: mov     esi,[rdx+rbx*4]         ; where it looked for the bit before. rcx = that bit
-        lea     rsi,[r8+rsi*4]
+        add     rsi,r8
         add     rsi,rcx
         add     byte [rsi],1            ; seen once more, up to 255 times
         sbb     byte [rsi],0
@@ -353,14 +427,24 @@ unpack: pop     qword [rsp+20h]
         mov     eax,esi
         shr     esi,32-BITS
         xor     sil,r11b                ; the next bits of this byte: only the last step, so four answers lie side by side
-        mov     [rdx+rbx*4],esi
         lea     rsi,[r8+rsi*4]
+        push    rbx
+        mov     bx,[rsi]
         cmp     [rsi+2],ax              ; the rest of the number tells whether this is the same situation
         je      .known
-        shl     eax,16
-        mov     [rsi],eax               ; no: nothing seen yet
+        add     rsi,64                  ; no: there is a second place
+        cmp     [rsi+2],ax
+        je      .known
+        cmp     bx,[rsi]                ; nothing seen yet. The place that knows less is free now
+        jae     .new
+        sub     rsi,64
+.new:   shl     eax,16
+        mov     [rsi],eax
         inc     byte [rdx-17]
-.known: movd    xmm0,[rsi]              ; zeros, ones
+.known: pop     rbx
+        movd    xmm0,[rsi]              ; zeros, ones
+        sub     rsi,r8
+        mov     [rdx+rbx*4],esi
         punpcklbw xmm0,xmm7
         punpcklwd xmm0,xmm7
         cvtdq2ps xmm0,xmm0
@@ -415,8 +499,10 @@ unpack: pop     qword [rsp+20h]
 .one:   sbb     ecx,ecx                 ; -1 = one, 0 = zero
         jnc     .zero
         subss   xmm0,xmm5
-.zero:  movaps  xmm3,xmm0               ; how wrong was the guess?
-        mulss   xmm3,[LEARN]
+.zero:  mov     eax,LEARNING            ; how much is learnt from a wrong guess: with every instruction a little less
+        sub     eax,[rdx-MANY-1]
+        movd    xmm3,eax
+        mulss   xmm3,xmm0               ; how wrong was the guess?
         shufps  xmm3,xmm3,0
         mulss   xmm0,[FIX]
         cvtss2si eax,xmm0
@@ -434,6 +520,50 @@ unpack: pop     qword [rsp+20h]
         dec     r15d
         jnz     .byte
 
+; Jumps: from instructions to bytes
+        mov     esi,[rdx-MANY]
+.jump:  mov     ecx,[rdx+rsi*4+JUMP]
+        jrcxz   .stays
+        btr     ecx,16
+        mov     rax,[rdx+rsi*8+BEGIN]
+        mov     ecx,[rdx+rcx*8+BEGIN]
+        pushfq
+        sub     ecx,eax
+        popfq
+        mov     [rax-1],cl
+        jnc     .stays
+        mov     [rax-4],ecx
+.stays: dec     esi
+        jns     .jump
+
+; Calls say how far away their target is, and so do most instructions that use a variable. The packer wrote down something that
+; repeats more often, highest byte first: 256 + the number of the function, or up to 128 bytes more or less than the last constant,
+; or the place itself. Here it becomes a distance again. The last round is one too many and changes a weight that nobody needs.
+        mov     rsi,[rdx-STACK0]
+        mov     r9d,CONSTANTS
+        std
+.place: lodsq
+        mov     ecx,[rax]
+        bswap   ecx
+        mov     ebx,ecx
+        shr     ebx,11
+        jnz     .far
+        test    ch,ch
+        jz      .near
+        mov     ecx,[rdx+rcx*4+FUNC-4*256]
+        sub     ecx,4
+        jmp     .seen
+.near:  lea     ecx,[r9+rcx-128]
+        cmp     ecx,r9d
+        jbe     .far
+        mov     r9d,ecx
+.far:   lea     ecx,[rdi+rcx-CODE-CODELEN]
+.seen:  sub     ecx,eax
+        mov     [rax],ecx
+        cmp     rsi,rsp
+        jae     .place
+        cld
+        mov     rsp,[rdx-STACK0]
         pop     rcx
         xor     edx,edx
         mov     r8d,8000h
@@ -445,10 +575,13 @@ unpack: pop     qword [rsp+20h]
 weigh:  xorps   xmm0,xmm0
         push    SETS
         pop     rbx
-.set:   movzx   eax,byte [r12+rbx-SETS-1]
+.set:   movzx   eax,byte [r12+rbx+2*N+4-1]
         movzx   eax,byte [rdx+rax-17]
         mov     ah,bl
-        imul    eax,eax,4*(N+4)
+        shl     eax,7                   ; 4 * (N+4) bytes for each
+%if N != 28
+%error "another shift is needed here"
+%endif
         lea     rsi,[rdx+rax-BELOW]
         push    4*N
         pop     rax
@@ -467,13 +600,16 @@ weigh:  xorps   xmm0,xmm0
 CODEEND:
 
 ; ------------------------------------------------------------------------------------------------ the packed bytes
+        times   1/(((CODEEND-TEXT) & 71h)+1) db 0       ; so that one of the bits at "test r12b" is set
+MASKD:  dw      MASKS1                  ; the data: like MASK and LOOKS0, as far apart
+FIX:    dd      FIXING                  ; how much the last correction learns
+        db      LOOKS1
+%if MENDS
+MEND:   incbin  "press.mnd"
+%endif
 %if RAWLEN
 RAW:    incbin  "press.raw"
 %endif
-; What comes behind an opcode: up to this one that. 20h = a ModRM byte, and so many bytes more; 80h = a second opcode byte, from
-; LIST0 or LIST1 (behind 0F); C0h = one byte of VEX before it, E0h = two. Good enough for what compilers write; a wrong guess
-; costs a few bits. Up to 3F only the last three bits count, for ADD, OR .. CMP are all alike; 0F lands on 7.
-LIST1:  db      LISTS1
 STREAM: incbin  "press.bin"
 TEXTSIZE equ    $-TEXT
         align   FILE,db 0

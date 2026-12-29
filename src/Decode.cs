@@ -18,7 +18,6 @@ static unsafe partial class Decode
     const int STRETCH = 1 << 16;                                            // frames for one core at a time
 
     [MethodImpl(ONCE)] static long least(long a, long b) => a < b ? a : b;
-    static uint little(byte* p, int n) { uint v = 0; while (n-- != 0) v = v << 8 | p[n]; return v; }
     [MethodImpl(INLINE)] static bool usual(int rate) => rate >= 8000 && rate <= 400000;
     [MethodImpl(ONCE)] static int pieces(long all, int size) => (int)((all + size - 1) / size);
     static void zero(void* p, nint bytes)
@@ -44,7 +43,7 @@ static unsafe partial class Decode
     // If this is set, decode() calls it when about the first minute is there. The rest follows, much faster than it is listened to.
     public static delegate*<float*, long, int, void> begun;
     struct Rest { public delegate*<void*, int, void> fn; public void* ctx; public int first; }
-    static void rest(void* ctx, int i) { Rest* r = (Rest*)ctx; r->fn(r->ctx, r->first + i); }
+    [MethodImpl(ONCE)] static void rest(void* ctx, int i) { Rest* r = (Rest*)ctx; r->fn(r->ctx, r->first + i); }
 
     static void in_order(int n, delegate*<void*, int, void> fn, void* ctx, float* pcm, long frames, int rate)      // all pieces on all cores
     {
@@ -65,29 +64,29 @@ static unsafe partial class Decode
             for (int side = 0; side < 2; side++)
             {
                 byte* p = w->data + k * w->block + (side != 0 && w->block > w->size ? w->size : 0);
-                uint v = little(p, w->size) << (32 - 8 * w->size);
+                uint v = *(uint*)(p + w->size - 4) & ~0u << 32 - 8 * w->size;   // what stands in front of it is cut off
                 if (w->size == 8) { float f = (float)*(double*)p; v = *(uint*)&f; }
                 if (w->kind == 3 && v << 1 >= 0x90000000) v = 0;            // a float that is no number, or far too large for a sound
                 w->pcm[2 * k + side] = w->kind == 3 ? *(float*)&v : (int)(w->size == 1 ? v ^ 0x80000000 : v) * (1 / 2147483648f);
             }
     }
 
-    static bool decode_wav(byte* file, nint bytes, float** stereo, long* frames, int* rate)
+    [MethodImpl(INLINE)] static bool decode_wav(byte* file, nint bytes, float** stereo, long* frames, int* rate)
     {
         Wav w = default;
         nint at = 12, size;
         for (; at + 8 <= bytes; at += 8 + size + (size & 1))                // a row of boxes: name, size, content
         {
             byte* p = file + at + 8;
-            size = (nint)least(little(p - 4, 4), bytes - at - 8);           // cut off, or never filled in
-            uint name = little(p - 8, 4);
+            size = (nint)least(*(uint*)(p - 4), bytes - at - 8);                // cut off, or never filled in
+            uint name = *(uint*)(p - 8);
             if (name == 0x20746d66 && size >= 16)                           // "fmt "
             {
-                w.kind = (int)little(p, 2);
-                if (w.kind == 0xfffe && size >= 26) w.kind = (int)little(p + 24, 2);
-                *rate = (int)little(p + 4, 4);
-                w.block = (int)little(p + 12, 2);
-                w.size = (int)(little(p + 14, 2) + 7) / 8;
+                w.kind = *(ushort*)p;
+                if (w.kind == 0xfffe && size >= 26) w.kind = *(ushort*)(p + 24);
+                *rate = *(int*)(p + 4);
+                w.block = *(ushort*)(p + 12);
+                w.size = (*(ushort*)(p + 14) + 7) / 8;
             }
             if (name != 0x61746164) continue;                               // "data"
             if (!usual(*rate) || w.size < 1 || w.block < w.size || !(w.kind == 1 ? w.size <= 4 : w.kind == 3 && w.size is 4 or 8)) return false;
@@ -105,16 +104,16 @@ static unsafe partial class Decode
     // ---- which is it? ----------------------------------------------------------------------------------------------
     public static bool decode(byte* file, nint bytes, float** stereo, long* frames, int* rate)
     {
-        while (bytes > 10 && (little(file, 4) & 0xffffff) == 0x334449)      // "ID3": names and pictures of an MP3 (some put it before others, too)
+        while (bytes > 10 && (*(uint*)file & 0xffffff) == 0x334449)       // "ID3": names and pictures of an MP3 (some put it before others, too)
         {
             nint skip = 10 + (file[6] << 21 | file[7] << 14 | file[8] << 7 | file[9]);
             if (skip >= bytes) return false;
             file += skip; bytes -= skip;
         }
         if (bytes < 44) return false;
-        uint name = little(file, 4);
+        uint name = *(uint*)file;
         return name == 0x43614c66 ? decode_flac(file, bytes, stereo, frames, rate)                                          // "fLaC"
-             : name == 0x46464952 && little(file + 8, 4) == 0x45564157 ? decode_wav(file, bytes, stereo, frames, rate)      // "RIFF" "WAVE"
+             : name == 0x46464952 && *(uint*)(file + 8) == 0x45564157 ? decode_wav(file, bytes, stereo, frames, rate)      // "RIFF" "WAVE"
              : decode_mp3(file, bytes, stereo, frames, rate);
     }
 

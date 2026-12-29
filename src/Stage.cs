@@ -43,6 +43,7 @@ unsafe struct Look
     public fixed float sky[3], foot[3];                                 // what is nowhere: at the top and at the bottom of the picture
     public float floor, roof, room;                                     // heights, and half the width of the room. floor < -90: no room at all
     public float field, thick; public fixed float line[3]; public float shine, mirror, see;     // wires: how far apart, how thick, colour, light; how much the floor mirrors; how far one sees
+    public float deep, tiles;                                           // how far apart the wires are that lie across; .7 and more: a floor of tiles
     public fixed float line2[3]; public float reached;                  // the wires have another colour as far as this from the middle, squared
     public float expo;
     public float rays;                                                  // 1, or 2: smoother edges, for things with narrow gaps; the picture takes half as long again
@@ -53,14 +54,13 @@ static unsafe class Stage
 {
     const MethodImplOptions INLINE = MethodImplOptions.AggressiveInlining, ONCE = MethodImplOptions.NoInlining;
 
-    public static float* ICE => Table<float>([.16f, .80f, 1.25f]);
-    public static float* GOLD => Table<float>([1.25f, .80f, .16f]);
-    public static float* PINK => Table<float>([1.30f, .22f, .72f]);
-    public static float* VIOLET => Table<float>([.50f, .26f, 1.35f]);
-    public static float* MINT => Table<float>([.10f, 1.10f, .62f]);
-    public static float* FIRE => Table<float>([1.35f, .40f, .10f]);
-    // the sides of a cube, three numbers each: right left top foot front back = pink orange white yellow blue green
-    public static float* SIDES => Table<float>([1.25f, .20f, .66f, 1.15f, .30f, .06f, .98f, .98f, 1.10f, 1.20f, .86f, .10f, .10f, .62f, 1.30f, .10f, 1.02f, .42f]);
+    // Six colours, and those of the sides of a cube: right left top foot front back. The own track: as named, and pink orange white yellow blue green.
+    // A song has its own: Director.cs, colours_of()
+    public static float* ICE => tint;
+    public static float* GOLD => tint + 3;
+    public static float* PINK => tint + 6;
+    public static float* VIOLET => tint + 9;
+    public static float* SIDES => sides;
 
     const int SAMPLES = 1 << 20, WIDEST = 8192, SHADOW = 360, STRIP = 24, CHUNK = 256, RIM = 9;
     public const int FACES_MAX = 10240;
@@ -113,7 +113,7 @@ static unsafe class Stage
     public static float over1(float x, float k) { x = max1(0, min1(1, x)) - 1; return 1 + (k + 1) * x * x * x + k * x * x; }   // there, a little too far, and back
 
     // ---------------------------------------------------------------- small things for frame()
-    static float dot1(float* a, float* b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    [MethodImpl(ONCE)] static float dot1(float* a, float* b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
     public static void cross1(float* o, float* a, float* b)
     {
         float x = a[1] * b[2] - a[2] * b[1], y = a[2] * b[0] - a[0] * b[2], z = a[0] * b[1] - a[1] * b[0];
@@ -219,7 +219,7 @@ static unsafe class Stage
         for (int i = 0; i < 3; i++) { float r = c.r[i], u = c.u[i]; c.r[i] = r * k + u * q; c.u[i] = u * k - r * q; }
         return c;
     }
-    public static Cam orbit(Drums* d, float b, Ride r, float yaw, float pitch, float away, float* to, float fov, float roll)
+    [MethodImpl(INLINE)] public static Cam orbit(Drums* d, float b, Ride r, float yaw, float pitch, float away, float* to, float fov, float roll)
     {
         float q = side_of(d, b, r.took);
         yaw += q * r.swing / 2; pitch += .06f * q;
@@ -275,31 +275,6 @@ static unsafe class Stage
                 v[c] = q + a + b; v[3 + c] = q - a + b; v[6 + c] = q - a - b; v[9 + c] = q + a - b;
             }
             stage_face(v, v + 3, v + 6, v + 9, n, rgb, glow);
-        }
-    }
-    // A small cube with coloured plates on a black body. outer: bit k = side k shows on the whole cube, the others have `within` of their colour.
-    public static void stage_cube(float* p, float half, float* R, int outer, float within, float glow)
-    {
-        State* s = S;
-        Pad pad; float* rgb = (float*)&pad, size = rgb + 18;
-        float k = half * .96f;
-        for (int i = 0; i < 21; i++) rgb[i] = i < 18 ? .035f : k;
-        stage_box(p, size, R, rgb, 0);
-        // The plates are the six sides of three boxes; the two sides of each box that stick out are used.
-        int n = s->n;
-        for (int i = 0; i < 18; i++) rgb[i] = SIDES[i] * ((outer >> (i / 3) & 1) != 0 ? 1 : within);
-        for (int i = 0; i < 3; i++)
-        {
-            for (int j = 0; j < 3; j++) size[j] = k * (i == j ? 1.03f : .83f);
-            int m = s->n;
-            stage_box(p, size, R, rgb, glow);
-            m += 2 * i;
-            for (int j = 0; j < 2; j++, n++, m++) if (m < s->n)
-                {
-                    for (int c = 0; c < 12; c++) s->corner[12 * n + c] = s->corner[12 * m + c];
-                    for (int c = 0; c < 8; c++) s->skin[8 * n + c] = s->skin[8 * m + c];
-                }
-            s->n = n;
         }
     }
 
@@ -448,18 +423,41 @@ static unsafe class Stage
     }
 
     // The usual one; change what is different.
-    [MethodImpl(INLINE)] public static Look stage_look() => *(Look*)Table<float>([
-        -.55f, .80f, .50f,  0, 0, 0,  3.4f,                     // light, mid, reach
-        1.05f, .13f, 0, .55f, 26,  .10f, .14f, .34f,            // power, amb, head, gloss, sharp, rim
-        2, 9, .10f, 5, 1, 0, .12f,                              // near, far, dark, halo, trace, open, nearest
-        .012f, .008f, .050f,  .012f, .007f, .044f,              // sky, foot
-        -99, 5, 11,  1, .018f, .16f, .34f, .95f, .8f, .5f, 16,  // floor, roof, room, field, thick, line, shine, mirror, see
-        0, 0, 0, 0,  1.7f, 1]);                                 // line2, reached, expo, rays
+    [MethodImpl(ONCE)] public static Look stage_look()
+    {
+        Look l = *(Look*)Table<float>([
+            -.55f, .80f, .50f,  0, 0, 0,  3.4f,                 // light, mid, reach
+            1.05f, .13f, 0, .55f, 26,  .10f, .14f, .34f,        // power, amb, head, gloss, sharp, rim
+            2, 9, .10f, 5, 1, 0, .12f,                          // near, far, dark, halo, trace, open, nearest
+            .012f, .008f, .050f,  .012f, .007f, .044f,          // sky, foot
+            -99, 5, 11,  1, .018f, .16f, .34f, .95f, .8f, .5f, 16,      // floor, roof, room, field, thick, line, shine, mirror, see
+            1, 0,  0, 0, 0, 0,  1.7f, 1]);                      // deep, tiles, line2, reached, expo, rays
+        // Every song has a place of its own: its deep colour in the dark (never without blue, that would be brown), light from the other side, other fields
+        const int ROOM = OWN_LUCK + 96;
+        if (luck == 0) return l;
+        for (int i = 0; i < 3; i++)
+        {
+            float c = (i < 2 ? VIOLET[i] : max1(VIOLET[2], VIOLET[0]) * 1.1f) * .02f;
+            l.sky[i] = vary(ROOM + 1, c, 3 * c, 0); l.foot[i] = vary(ROOM + 2, c, 3 * c, 0); l.rim[i] = 12 * c;
+        }
+        l.light[0] = vary(ROOM + 3, -.8f, .8f, 0); l.thick = vary(ROOM + 5, .012f, .028f, 0);
+        l.field = vary(ROOM + 4, .7f, 2, 0); l.deep = vary(ROOM + 8, .7f, 3, 0); l.tiles = vary(ROOM, 0, 1, 0);
+        return l;
+    }
 
     public static void stage_show(Cam* cam, Look* look)
     {
         State* s = S;
         s->cam = *cam; s->look = *look;
+        look = &s->look;
+        for (int i = 0; i < 2; i++)                             // in the dark gold and fire would be brown: they become pink and red
+        {
+            float* c = i != 0 ? look->line2 : look->line;
+            float blue = max1(c[1], c[2]);
+            if (c[0] > blue && luck != 0) { c[1] = .4f * min1(c[1], c[2]); c[2] = blue; }
+        }
+        look->shine *= min1(1, .036f / (look->thick * (1 / look->field + 1 / look->deep)));     // many thick wires are no brighter all together, or every stroke would be a flash
+        look->roof += (look->roof - look->floor) * vary(OWN_LUCK + 102, 0, .5f, 0); look->mirror *= vary(OWN_LUCK + 103, .7f, 1.4f, 1);
         float wide = s->tx > 1 ? s->tx : 1, high = s->tx > 1 ? 1 : s->ty;       // tx, ty came from the shape of the picture
         s->tx = wide * cam->lens; s->ty = high * cam->lens;
         int line = s->line;
@@ -553,7 +551,7 @@ static unsafe class Stage
     }
 
     // A solid. t: distance along d (which is 1 long straight ahead), i = 1 / t, near = how near its neighbours are.
-    [MethodImpl(INLINE)] static v3 solid(Look* k, v3 d, f8 i, f8 t, f8 near, i8 who)
+    static v3 solid(Look* k, v3 d, f8 i, f8 t, f8 near, i8 who)
     {
         State* s = S;
         Skin a_;
@@ -582,11 +580,14 @@ static unsafe class Stage
         return V(mad(c.x, mine, mad(fr, F(k->rim[0]), white)), mad(c.y, mine, mad(fr, F(k->rim[1]), white)), mad(c.z, mine, mad(fr, F(k->rim[2]), white)));
     }
 
+    [MethodImpl(ONCE)] static f8 tile(f8 u, f8 v) => keep(gt(vsin(u * 1.2f) * vsin(v * 1.2f), f8.Zero), F(.3f));       // every second one is lit
+
     // The room: floor, roof and four walls, all of them drawn with wires.
     [MethodImpl(INLINE)] static v3 room(Look* k, v3 d, f8 near, f8 down, f8 mirror, i8 who, f8* dist)
     {
         State* s = S;
-        v3 c = V(vmix(F(k->sky[0]), F(k->foot[0]), down), vmix(F(k->sky[1]), F(k->foot[1]), down), vmix(F(k->sky[2]), F(k->foot[2]), down));
+        v3 c = d; f8* o = &c.x;
+        for (int i = 0; i < 3; i++) o[i] = vmix(F(k->sky[i]), F(k->foot[i]), down);
         *dist = f8.Zero;
         if (k->floor < -90) return c;
         float* p = s->cam.p, L = s->lamp;
@@ -599,16 +600,17 @@ static unsafe class Stage
         v3 q = along(V1(p[0], p[1], p[2]), d, t);
         f8 left = lt(zx, zq);                                   // on a wall to the side the wires count along z
         f8 u = sel(level, q.x, sel(left, q.z, q.x)), v = sel(level, q.z, q.y - F(k->floor));
-        f8 field = sel(level, F(k->field), F(2 * k->field)), thick = sel(level, F(k->thick), F(2.4f * k->thick));
+        f8 more = sel(level, one, F(2)), thick = sel(level, F(k->thick), F(2.4f * k->thick));
         f8 wide = t * vsqrt(dot3(d, d)) * (1.2f * 2 * s->tx / s->w), slant = one / vmax(vabs(d.y), F(.05f));
-        f8 w = vmax(wire(u, field, thick, wide), wire(v, field, thick, sel(level, wide * slant, wide)));
+        f8 w = vmax(wire(u, more * k->field, thick, wide), wire(v, more * k->deep, thick, sel(level, wide * slant, wide)));
+        if (k->tiles > .7f) w = sel(floor, tile(u, v), w);
         f8 b = one - vmin(one, t * sel(level, sel(floor, F(1 / k->see), F(1 / (1.7f * k->see))), F(1 / (2.4f * k->see))));
         b = b * sel(floor, b, vsqrt(b));
         f8 sh = one;
         if (any(floor) != 0 && k->power > 0) sh = sel(floor, lit_at(q), one);
         f8 g = mad(w * sel(floor, mad(sh, F(.75f), F(.25f)), one), F(k->shine), sel(floor, sh * .05f, F(.035f))) * b;
         f8 other = clamp01((F(k->reached) - dot3(q, q)) * .05f);
-        c = V(mad(g, vmix(F(k->line[0]), F(k->line2[0]), other), c.x), mad(g, vmix(F(k->line[1]), F(k->line2[1]), other), c.y), mad(g, vmix(F(k->line[2]), F(k->line2[2]), other), c.z));
+        for (int i = 0; i < 3; i++) o[i] = mad(g, vmix(F(k->line[i]), F(k->line2[i]), other), o[i]);
 
         f8 seen = both(floor, gt(mirror, zero));
         if (any(seen) != 0)                                     // what hangs over the floor, the higher the fainter
@@ -683,11 +685,15 @@ static unsafe class Stage
                     t = sel(first, t, far); m = sel(first, m, made); on = sel(first, on, hits);
                 }
                 // Colours a little stronger than they are; what loses its colour goes towards ice, not towards grey.
-                f8 grey = (a.x * .3f + a.y * .59f + a.z * .11f) * -.15f, loud = F(k->expo / rays);
+                f8 zero = f8.Zero, grey = (a.x * .3f + a.y * .59f + a.z * .11f) * -.15f, loud = F(k->expo / rays);
+                a = mul3(V(vmax(zero, mad(a.x, F(1.15f), grey * .30f)), vmax(zero, mad(a.y, F(1.15f), grey * .95f)), vmax(zero, mad(a.z, F(1.15f), grey * 1.75f))), loud);
+                // In a song colours do not only get darker in the shade, or gold and fire were brown and turquoise a dull green:
+                // the darker, the more green goes over into red where it is warm, and into blue where it is cold
+                f8 w = F(luck != 0 ? .6f : 0) / (a.x * a.x + a.y * a.y + F(.6f)), hot = vmax(zero, vmin(a.x, a.y) - a.z) * w, cold = vmax(zero, a.y - a.x) * w * .4f;
                 int at = y * line + x;
-                store(o->r + at, vmax(f8.Zero, mad(a.x, F(1.15f), grey * .30f)) * loud);
-                store(o->g + at, vmax(f8.Zero, mad(a.y, F(1.15f), grey * .95f)) * loud);
-                store(o->b + at, vmax(f8.Zero, mad(a.z, F(1.15f), grey * 1.75f)) * loud);
+                store(o->r + at, mad(hot, F(1.2f), a.x));
+                store(o->g + at, a.y - hot - cold);
+                store(o->b + at, mad(hot * w, w * .5f, a.z) + cold);
                 store(o->z + at, keep(on, t));                  // the room counts as empty sky: a calm ground of small letters
                 store(o->m + at, m);
             }

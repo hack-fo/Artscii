@@ -12,7 +12,7 @@ static unsafe class Exe
     public const int EXPORTS = 0, IMPORTS = 1, RESOURCES = 2, UNWIND = 3, POINTERS = 5, DEBUG = 6;
 
     // What has to be packed, and in which pieces: code, data, perhaps something that is packed already, the rest of the data.
-    public static uint code, codeEnd, data, dataEnd, raw, rawEnd, end, limit, places, mark;         // mark 0: no pointers
+    public static uint code, codeEnd, data, dataEnd, raw, rawEnd, end, constants, mark;         // mark 0: no pointers
 
     static ushort U16(byte* p) => *(ushort*)p;
     static uint U32(byte* p) => *(uint*)p;
@@ -212,38 +212,73 @@ static unsafe class Exe
         return false;
     }
 
-    // ---- calls and variables --------------------------------------------------------------------------------------
-    // Behind E8 (call) and the bytes 05 0D 15 .. 3D (an instruction uses a variable) stands how far away the target is. Its place in the
-    // program is the better number, because it is the same from everywhere; and it is written with the highest byte first, for that one
-    // is guessed best. Such bytes also stand where they mean something else; that costs a little and does no harm, as long as the way back
-    // is exact: `places` is added so that no other number behind such a byte looks like a place.
+    // ---- calls, variables, jumps ----------------------------------------------------------------------------------
+    // Behind E8 (call) and the ModRM bytes 05 0D 15 .. 3D (an instruction uses a variable) stands how far away the target is. Instead
+    // of that is written, with the highest byte first, for that one is guessed best:
+    //   0..255      128 + the distance to `constants`, if it is short. The compiler lays the constants of a function in the order in
+    //               which they are used, so `constants` moves on to every one that lies further back
+    //   256..2047   256 + the number of the function that begins there: the unpacker counts them as it goes
+    //   more        the place in the program, minus 4
+    // Behind a jump stands how many instructions it is to the target, not how many bytes; in four bytes NEAR more, highest byte first.
+    const uint FAR = Model.STEP + Model.FUNCTIONS;
     static bool IsRef(byte b) => b == 0xe8 || (b & 0xc7) == 5;
     static uint Swap(uint v) => System.Buffers.Binary.BinaryPrimitives.ReverseEndianness(v);
-    static bool Refs()                                          // from the start to the end; false = this `places` does not work here
+    public static readonly List<uint> mend = [];                // for the unpacker: behind this place in the code, these four bytes in front of it
+    public static void Rewrite()
     {
-        for (uint i = code + 1; i <= codeEnd; i++)
-            if (IsRef(image[i - 1]))
-            {
-                uint a = U32(image + i), t = a + i - code;
-                if (t < limit && i + 4 <= codeEnd) { *(uint*)(image + i) = Swap(t + places); i += 4; }
-                else if (Swap(a) - places < limit) return false;                // the unpacker would take it for a place
-            }
-        return true;
-    }
-    public static void Unrefs(byte* p)                          // and back
-    {
-        for (uint i = code + 1; i <= codeEnd; i++)
-            if (IsRef(p[i - 1]) && Swap(U32(p + i)) - places is uint t && t < limit) { *(uint*)(p + i) = t - i + code; i += 4; }
-    }
-    public static void RewriteCalls()
-    {
-        byte[] kept = new Span<byte>(image + code, (int)(codeEnd - code)).ToArray();
-        limit = size;
-        for (places = 1 << 24; !Refs(); places += 1 << 24)
+        Model.Look* l = Model.Walk(image, code, (int)(codeEnd - code));
+        uint[] target = new uint[l->places];
+        for (int i = 0; i < target.Length; i++) target[i] = U32(image + l->place[i]) + l->place[i];
+        if (target.Length > 0 && l->place[target.Length - 1] > codeEnd - 4) throw new Fail("the code ends inside an instruction");
+        int most = -1;
+        for (int i = 0; i < target.Length && i < 300; i++)      // where to begin? Where the most are reached by short steps
         {
-            if (places >> 24 == 255) throw new Fail("found no way to rewrite the calls");
-            Marshal.Copy(kept, 0, (nint)(image + code), kept.Length);
+            uint near = target[i] - 4;
+            int n = 0;
+            foreach (uint t in target) if (t - near + 128 < 256) { n++; near = Math.Max(near, t); }
+            if (n > most && near > data) { most = n; constants = target[i] - 4; }
         }
+        Dictionary<uint, uint> number = [];
+        for (int i = 1; i <= l->functions && i < Model.FUNCTIONS; i++) number[l->function[i] - 4] = (uint)i;
+        uint last = constants;
+        for (int i = 0; i < target.Length; i++)
+        {
+            uint t = target[i], v = t;
+            if (t - last + 128 < 256) { v = t - last + 128; last = Math.Max(last, t); }
+            else if (number.TryGetValue(t, out uint f)) v = Model.STEP + f;
+            else if (t < FAR) throw new Fail("a call or a variable leads into the header");
+            *(uint*)(image + l->place[i]) = Swap(v);
+        }
+        number.Clear();
+        for (int i = 1; i <= l->many; i++) number[l->begin[i]] = (uint)i;
+        for (int i = 1; i <= l->many; i++)
+        {
+            if (l->size[i] == 0) continue;
+            byte* to = image + l->begin[i];
+            uint t = l->begin[i] + (l->size[i] == 1 ? (uint)(sbyte)to[-1] : U32(to - 4));
+            if (!number.TryGetValue(t, out uint v)) { mend.Add(l->begin[i] - code); mend.Add(U32(to - 4)); v = (uint)i; }
+            v -= (uint)i;
+            if (l->size[i] == 1) to[-1] = (byte)v; else *(uint*)(to - 4) = Swap(v + Model.NEAR);
+        }
+        NativeMemory.Free(l);
+    }
+    public static void Back(byte* p, Model.Look* l)
+    {
+        uint last = constants;
+        for (int i = 0; i < l->places; i++)
+        {
+            uint at = l->place[i], v = Swap(U32(p + at));
+            if (v < 256) { v += last - 128; last = Math.Max(last, v); }
+            else if (v < FAR) v = l->function[v - Model.STEP] - 4;
+            *(uint*)(p + at) = v - at;
+        }
+        for (int i = l->many; i > 0; i--)
+        {
+            byte* to = p + l->begin[i];
+            uint v = l->begin[(ushort)l->jump[i]] - l->begin[i];
+            if (l->size[i] == 1) to[-1] = (byte)v; else if (l->size[i] == 4) *(uint*)(to - 4) = v;
+        }
+        for (int i = 0; i < mend.Count; i += 2) *(uint*)(p + code + mend[i] - 4) = mend[i + 1];
     }
 
     // ---- is there a piece that is packed already? Where guessing costs more than copying, it is copied.

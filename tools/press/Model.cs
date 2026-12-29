@@ -11,22 +11,27 @@ static unsafe class Model
     // N guessers. Each looks at some of sixteen bytes (its mask) and counts what came next the last times it saw the same. Four more
     // say always the same. All answers are weighed and added; which weights count depends on SETS of these bytes, too (looks).
     //
-    //   0       what came the last time after the same two bytes
-    //   1, 3..6 the last six bytes without the fifth, 6 = the last one
-    //   2       what came the last time in the same field after the same opcode
+    //   0       the register that the last ModRM byte named, among the usual instructions or among those with VEX, as this one is
+    //   1       how many instructions it is to the next one to which there is a jump, times 8; 64 = more than seven
+    //   2       what came the last time in the same field after the same opcode and ModRM byte, without its register
+    //   3       the ModRM byte of this instruction without its register
+    //   4..6    the last three bytes, 6 = the last one
     //   7       this byte as far as it is known: every mask has it
     //   8..11   field, opcode, ModRM, prefix of this instruction
     //   12..15  opcode, ModRM, prefix of the one before, and the opcode before that
-    // For data 8 is the place inside a group of four bytes, 9..15 are 0.
+    // For data 0 is what came the last time after the same two bytes, 1 and 3..6 are the last six bytes without the fifth, 8 is the
+    // place inside a group of four bytes, 11..14 are the bytes 32 to 29 before this one, 15 is the eighth before it, 9 and 10 are 0.
     // In the list of looks the numbers are higher by one; 0 there is how many guessers see something new.
-    public const int N = 20, SETS = 8, W = N + 4;
+    public const int N = 28, SETS = 8, W = N + 4;               // 4 * W = 128: the unpacker shifts by 7
     public static int bits;
-    public static float doubt = .0984f, learn = .00032f, weight = .12f, fix = .0256f;
+    public static float doubt = .064f, learn = .00031f, weight = .072f, fix = .032f;
     public static uint prime = 0x2F0B4C47;
     public static readonly ushort[] masks = [                   // N for the code, N for the data
-        0x60, 0x301, 0x110, 0x131, 0x3540, 0x148, 0x140, 0x4b00, 0x9b00, 0x920c, 0x1300, 0x62, 0x504, 0x100, 0x1244, 0x30, 0x120, 0x2100, 0x05, 0x710a,
-        0x160, 0x140, 0x20, 0x60, 0x70, 0x0c, 0x130, 0x2c, 0x100, 0x30, 0x177, 0x101, 0x2a, 0x50, 0x40, 0x00, 0x42, 0x54, 0x7c, 0x02];
-    public static readonly byte[] looks = [5, 6, 7, 8, 9, 10, 13, 0, 2, 6, 7, 8, 9, 5, 15, 0];
+        0x6, 0x301, 0x980e, 0x150, 0x5e01, 0x144, 0x120, 0x3308, 0x9300, 0x121c, 0x1108, 0xd49, 0x48, 0x100,
+        0x8, 0x30, 0x4b00, 0x6108, 0x904, 0xf769, 0x1301, 0xb0a, 0x900, 0x7c7a, 0x103, 0x8b0a, 0x148, 0x1126,
+        0x160, 0x140, 0x20, 0x60, 0x70, 0x4, 0x130, 0x24, 0x100, 0x58, 0x74, 0x101, 0x26, 0x50,
+        0x40, 0x0, 0x42, 0xf902, 0x804c, 0x2, 0x974, 0x7940, 0x8000, 0x8140, 0x5974, 0x800, 0x30, 0x4140];
+    public static readonly byte[] looks = [4, 6, 7, 8, 9, 10, 13, 0, 2, 6, 10, 8, 9, 7, 5, 0];
 
     public static uint Bits(float f) => BitConverter.SingleToUInt32Bits(f);
     public static float Float(uint i) => BitConverter.UInt32BitsToSingle(i);
@@ -42,46 +47,94 @@ static unsafe class Model
 
     // Before every byte: what the guessers look at. `image` = the program, `at` = the place of the byte in it.
     // First where in an instruction we are: follows prefixes, VEX, opcode, ModRM and counts what comes behind, as unpress.asm does.
-    struct Look
+    // Field: 80 = an opcode comes, C0 = one byte of VEX, E0 = two; 20 = ModRM; 60 = SIB; 40 alone = a jump; 10 = VEX, to the end of the
+    // instruction; and so many bytes more.
+    public const int TWO = 0xC80000, MANY = 1 << 16, STEP = 256, FUNCTIONS = 2048 - STEP, NEAR = 1 << 16;
+    public struct Look
     {
         public fixed byte w[17];                                // w[0]: how many guessers see something new; the others: as above, one higher
-        public fixed byte after[2 << 16];                       // what came last after two bytes, what after an opcode
+        public fixed byte after[TWO + (1 << 16)];               // what came last in a field after opcode and ModRM, what after two bytes
         public int two, op;                                     // where in it
+        public fixed byte last[2];                              // the last ModRM byte of the usual instructions, of those with VEX
+        public int many, functions, places;
+        public fixed uint begin[MANY], jump[MANY];              // where every instruction begins; the number of the one to which the one before jumps
+        public fixed byte size[MANY], mark[MANY + 8];           // how many bytes this jump has for that; 1 = there is a jump to this instruction
+        public fixed uint function[MANY], place[1 << 17];       // where every function begins, from 1 on; where calls and variables are named
     }
-    static void Follow(byte* w, byte c)
+    static void Follow(Look* l, byte* image, uint at)
     {
+        byte* w = l->w + 1, to = image + at;
+        byte c = to[-1];
         int k = w[8];
-        if (k >= 0x80 && (k & 0x40) != 0) { w[11] = c; k = (k & 0x20) != 0 ? 0xC0 | c & 3 : k & ~0x40; }
+        if (k >= 0xC0) { w[9] = c; k = (k & 0x20) != 0 ? 0xD0 | c & 3 : k & ~0x40; }
         else if (k >= 0x80 || k == 0)
         {
-            w[9] = c;
-            byte[] list = (k & 3) != 0 ? Unpacker.list1 : Unpacker.list0;
-            if ((k & 3) == 3) c = 0xC6;                         // every opcode behind 0F 3A is like this one
-            if ((k & 3) == 0 && c < 0x40) c &= 7;
+            w[11] = w[9]; w[9] = c;                             // what stood there was only a prefix
+            int map = k & 3;
+            byte[] list = map != 0 ? Unpacker.list1 : Unpacker.list0;
+            if (map == 0 && c == 0xE8) l->place[l->places++] = at;
+            if (map == 0 && c < 0x40) c &= 7;
+            if (map == 2) c = 2;                                // every opcode behind 0F 38 is like this one, every one behind 0F 3A like that one
+            if (map == 3) c = 0xC6;
             int i = 0;
             while (c > list[i]) i += 2;
-            k = list[i + 1];
+            k = list[i + 1] | k & 0x10;
+            if (k == 8 && (w[11] & 8) == 0) k = 4;              // MOV with a whole number: only with REX.W it has eight bytes
         }
-        else if ((k & 0x20) != 0)
+        else if ((k & 0x60) == 0x20)
         {
-            w[10] = c;
+            w[10] = l->last[k >> 4 & 1] = c;
             k -= 0x20;
-            if (c < 0xC0) k += ((c & 7) == 4 ? 1 : 0) + ((c & 0x80) != 0 || c < 0x40 && (c & 7) == 5 ? 4 : c >> 6);
+            if (c < 0xC0) k += ((c & 7) == 4 ? 0x60 : 0) + ((c & 0x80) != 0 || c < 0x40 && (c & 7) == 5 ? 4 : c >> 6);
+            if ((c & 0xC7) == 5) l->place[l->places++] = at;
         }
+        else if ((k & 0x60) == 0x60) k += (c & 7) == 5 && w[10] < 0x40 ? 4 - 0x60 : -0x60;
         else k--;
-        if (k == 0) *(ulong*)(w + 8) <<= 24;
+        if ((k & 0xAF) == 0)
+        {
+            if (++l->many == MANY) throw new Fail("the code is too large");
+            l->begin[l->many] = at;
+            if ((k & 0x40) != 0)
+            {
+                bool near = w[9] != 0xEB && w[9] >= 0x80;
+                uint x = (uint)l->many + (near ? System.Buffers.Binary.BinaryPrimitives.ReverseEndianness(*(uint*)(to - 4)) : (uint)(sbyte)to[-1]);
+                l->jump[l->many] = x;
+                l->size[l->many] = (byte)(near ? 4 : 1);
+                l->mark[(ushort)x] = 1;
+            }
+            if ((at & 3) == 0 && w[9] is 0x90 or 0xC3) l->function[++l->functions] = at;
+            w[8] = 0;
+            *(ulong*)(w + 8) <<= 24;
+            k = 0;
+        }
         w[8] = (byte)k;
+        w[0] = (byte)(l->last[k >> 4 & 1] & 0x38);
+        w[1] = (byte)System.Numerics.BitOperations.TrailingZeroCount(*(ulong*)(l->mark + l->many));
+        w[3] = (byte)(w[10] & 0xC7);
     }
     static void Before(Look* l, byte* image, uint at, bool data)
     {
         byte* w = l->w + 1, to = image + at;
-        if (data) w[8] = (byte)(at & 3); else Follow(w, to[-1]);
-        l->op = w[8] | w[9] << 8;
-        l->two = 65536 | to[-2] | to[-1] << 8;
+        l->two = TWO + (to[-2] | to[-1] << 8);
         *(ulong*)w = *(ulong*)(to - 7);
         w[0] = l->after[l->two];
         w[7] = 1;                                               // a one in front of the bits shows when all eight are there
+        if (data)
+        {
+            w[8] = (byte)(at & 3);
+            *(uint*)(w + 11) = *(uint*)(to - 32);               // what stood here in the last row of a table
+            w[15] = to[-8];
+        }
+        else Follow(l, image, at);
+        l->op = *(int*)(w + 8) & 0xC7FFFF;
         w[2] = l->after[l->op];
+    }
+    // The same way through the program, only for the lists
+    public static Look* Walk(byte* image, uint start, int n)
+    {
+        var l = (Look*)NativeMemory.AllocZeroed((nuint)sizeof(Look));
+        for (uint i = 0; i < n; i++) Follow(l, image, start + i);
+        return l;
     }
     static void Behind(Look* l, byte whole) => l->after[l->op] = l->after[l->two] = whole;
 
@@ -101,8 +154,13 @@ static unsafe class Model
     }
     static byte* Find(byte* table, uint h, int bits, uint known, ref byte fresh)
     {
-        byte* q = table + 4 * (nint)(h >> 32 - bits ^ known);
-        if (*(ushort*)(q + 2) != (ushort)h) { *(uint*)q = h << 16; fresh++; }
+        nint at = 4 * (nint)(h >> 32 - bits ^ known);
+        byte* q = table + at, r = q + 64;                       // two places; if both are taken, the one that knows less becomes free
+        if (*(ushort*)(q + 2) == (ushort)h) return q;
+        if (*(ushort*)(r + 2) == (ushort)h) return r;
+        if (*(ushort*)q >= *(ushort*)r) q = r;
+        *(uint*)q = h << 16;
+        fresh++;
         return q;
     }
 
@@ -146,9 +204,9 @@ static unsafe class Model
         float odd = Float((uint)(v + s->fix[0] + s->fix[1] + 0x3f800000));
         return odd / (odd + 1);
     }
-    static void Learn(Scales* s, float wrong)
+    static void Learn(Scales* s, float wrong, int many)         // with every instruction a little less
     {
-        var much = Vector128.Create(wrong * (-learn / 8388608f));
+        var much = Vector128.Create(wrong * Float(Bits(-learn / 8388608f) - ((uint)many << 8)));
         for (int k = 0; k < SETS; k++)
         {
             var w = (Vector128<float>*)s->used[k];
@@ -210,7 +268,7 @@ static unsafe class Model
     // Packs (o) or unpacks (inp) n bytes, or only looks what they would cost. `cost` gets the bits every byte takes.
     public static double Run(byte* image, uint start, int n, bool data, Out? o = null, In? inp = null, float[]? cost = null)
     {
-        byte* table = (byte*)NativeMemory.AllocZeroed((nuint)4 << bits);
+        byte* table = (byte*)NativeMemory.AllocZeroed(((nuint)4 << bits) + 64);
         Scales* s = NewScales();
         var l = (Look*)NativeMemory.AllocZeroed((nuint)sizeof(Look));
         byte** was = stackalloc byte*[N];
@@ -241,7 +299,7 @@ static unsafe class Model
                 bit = whole >> b & 1;
                 if (inp != null) bit = inp.Get(p); else o?.Put(bit, p);
                 spent -= Math.Log2(Math.Max(bit != 0 ? p : 1 - p, 1e-7f));
-                Learn(s, p - bit);
+                Learn(s, p - bit, l->many);
                 l->w[8] = (byte)(l->w[8] << 1 | bit);
                 known = known << 1 | (uint)bit;
             }
@@ -249,6 +307,7 @@ static unsafe class Model
             if (cost != null) cost[pos] = (float)spent;
             sum += spent;
         }
+        if (inp != null && !data) Exe.Back(image, l);
         NativeMemory.Free(table); NativeMemory.AlignedFree(s); NativeMemory.Free(l);
         return sum / 8;
     }
@@ -257,11 +316,11 @@ static unsafe class Model
     // What a guesser says does not depend on the others, only what it is worth in their company. So the answers of the present ones are
     // kept, one of them is replaced by another, and the better company stays. A trial ends as soon as it is clearly worse.
     const int STEPS = 32;
-    class Trial { public byte* p, w; public int n; public bool data; public int** x; public double[] cost = new double[STEPS]; }
+    class Trial { public byte* p, w; public int n; public int* many; public bool data; public int** x; public double[] cost = new double[STEPS]; }
     static void Answers(Trial t, uint mask, int* x, byte* table, int from, int to)      // 1 = something new
     {
         const int bits = 22;                                    // its share of the memory
-        if (from == 0) new Span<byte>(table, 4 << bits).Clear();
+        if (from == 0) new Span<byte>(table, (4 << bits) + 64).Clear();
         byte* w = stackalloc byte[16];
         byte fresh = 0;
         x += 8 * (nint)from;
@@ -309,7 +368,7 @@ static unsafe class Model
                 float p = Weigh(s, x, l, t.data, look);
                 int bit = t.p[i] >> j & 1;
                 sum -= Math.Log2((bit != 0 ? p : 1 - p) + 1e-7f);
-                Learn(s, p - bit);
+                Learn(s, p - bit, t.many[i]);
                 l->w[8] = (byte)(l->w[8] << 1 | bit);
             }
         }
@@ -321,12 +380,12 @@ static unsafe class Model
         var clock = System.Diagnostics.Stopwatch.StartNew();
         int first = data ? N : 0, others = Math.Max(1, Environment.ProcessorCount / 2), tries = 0;
         var mine = masks.AsSpan(first, N);
-        var t = new Trial { p = image + start, n = n, data = data, w = (byte*)NativeMemory.Alloc((nuint)n * 16), x = (int**)NativeMemory.Alloc(N * 8) };
+        var t = new Trial { p = image + start, n = n, data = data, w = (byte*)NativeMemory.Alloc((nuint)n * 16), many = (int*)NativeMemory.Alloc((nuint)n * 4), x = (int**)NativeMemory.Alloc(N * 8) };
         var l = (Look*)NativeMemory.AllocZeroed((nuint)sizeof(Look));
-        for (int i = 0; i < n; i++) { Before(l, image, start + (uint)i, data); *(Vector128<byte>*)(t.w + 16 * (nint)i) = *(Vector128<byte>*)(l->w + 1); Behind(l, t.p[i]); }
+        for (int i = 0; i < n; i++) { Before(l, image, start + (uint)i, data); t.many[i] = l->many; *(Vector128<byte>*)(t.w + 16 * (nint)i) = *(Vector128<byte>*)(l->w + 1); Behind(l, t.p[i]); }
         int** spare = stackalloc int*[others];
         byte** table = stackalloc byte*[others];
-        for (int k = 0; k < others; k++) { spare[k] = (int*)NativeMemory.Alloc((nuint)n * 32); table[k] = (byte*)NativeMemory.Alloc(4 << 22); }
+        for (int k = 0; k < others; k++) { spare[k] = (int*)NativeMemory.Alloc((nuint)n * 32); table[k] = (byte*)NativeMemory.Alloc((4 << 22) + 64); }
         for (int i = 0; i < N; i++) Answers(t, mine[i], t.x[i] = (int*)NativeMemory.Alloc((nuint)n * 32), table[0], 0, n);
         double best = Worth(t, looks, t.cost, -1, 0, null, null, false), was = best;
         uint dice = 1;
@@ -346,7 +405,7 @@ static unsafe class Model
                     i = (int)Dice(N);
                     m = Dice(6) != 0 ? mine[(int)Dice(N)] ^ 1u << (int)Dice(16) : Dice(65536) & Dice(65536);
                     if (Dice(4) == 0) m ^= 1u << (int)Dice(16);
-                    m &= data ? 0x17Fu : 0xFF7F;
+                    m &= data ? 0xF97Fu : 0xFF7F;
                     if (mine.Contains((ushort)m)) continue;
                 }
                 else                                            // another byte that chooses weights
@@ -373,7 +432,7 @@ static unsafe class Model
         Console.WriteLine($"  other guessers: {was / 8:0} -> {best / 8:0} bytes after {tries} tries");
         for (int k = 0; k < others; k++) { NativeMemory.Free(spare[k]); NativeMemory.Free(table[k]); }
         for (int i = 0; i < N; i++) NativeMemory.Free(t.x[i]);
-        NativeMemory.Free(t.w); NativeMemory.Free(t.x); NativeMemory.Free(l);
+        NativeMemory.Free(t.w); NativeMemory.Free(t.many); NativeMemory.Free(t.x); NativeMemory.Free(l);
     }
 }
 

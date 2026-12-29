@@ -193,7 +193,7 @@ static unsafe class Listen
         return s;
     }
 
-    static void picture(Work* q)
+    [MethodImpl(ONCE)] static void picture(Work* q)
     {
         int rate = q->rate, hop = rate / 100, n = (int)(q->frames / hop / 8), i, k;
         // How loud is the song where it is loud? Pieces of 10 ms, every eighth: 90 % are softer than this. Left and right are heard together;
@@ -340,7 +340,7 @@ static unsafe class Listen
         float re = a->re * b->re - a->im * b->im;
         a->im = a->re * b->im + a->im * b->re; a->re = re;
     }
-    [MethodImpl(ONCE)] static float size(Wave* a) => root(a->re * a->re + a->im * a->im);
+    static float size(Wave* a) => root(a->re * a->re + a->im * a->im);
 
     // Tries f + j * step for j = -reach .. reach (all near f, or the pieces blur) and keeps what is better than the best so far.
     static void comb(Work* q, double f, double step, int reach, Wave* w)

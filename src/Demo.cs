@@ -49,6 +49,12 @@ unsafe struct Scene
 
 static unsafe partial class Demo
 {
+    // What belongs to the song alone, and makes its show a demo of its own: Director.cs works it out, every scene asks for it with vary().
+    // what < OWN_LUCK: heard in the song. From OWN_LUCK on: luck, the same in the whole show; from OWN_ACT on: other luck every time the scene comes back.
+    // Every scene has numbers of its own from OWN_LUCK and OWN_ACT on, or two would vary alike. The own track: always `usual`, the show as it was composed.
+    // much bass; much treble; many strokes; loud and soft parts far apart; much melody or voice
+    public const int OWN_BASS = 0, OWN_BRIGHT = 1, OWN_BUSY = 2, OWN_WIDE = 3, OWN_LEAD = 4, OWN_LUCK = 8, OWN_ACT = 128;
+
     public const int M_ANY = 0, M_WALL = 1, M_ROOF = 2, M_WATER = 3, M_LAMP = 4, M_WIRE = 5, M_MIRROR = 6, M_SKY = 7;
 
     // "..."u8 is part of the program file and never moves, so its address may be kept

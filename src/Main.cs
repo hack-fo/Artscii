@@ -162,7 +162,6 @@ static unsafe partial class Demo
     static int running;
 
     static void clock_set(double song, int run) { frozen = song; shift = song - now(); Volatile.Write(ref running, run); }
-    [MethodImpl(INLINE)]
     static void clock_heard(double song, double when)
     {
         double off = song - when - shift;
@@ -218,7 +217,7 @@ static unsafe partial class Demo
     static int pictures;
     static double pace_last, pace_shown, pace_doubt;
 
-    static double show_pace(double woke, double period)
+    [MethodImpl(INLINE)] static double show_pace(double woke, double period)
     {
         double passed = pace_last == 0 ? period : woke - pace_last;
         pace_last = woke;
@@ -307,8 +306,6 @@ static unsafe partial class Demo
         draw = (float*)mem(KEEP * 4);
         hud_text = (byte*)mem(3 * 64);
         stage_init();
-        SceneWhirl.init();
-        SceneMirrors.init();
         engine_first();
     }
 

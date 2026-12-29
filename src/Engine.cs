@@ -701,7 +701,7 @@ static unsafe partial class Engine
     static Scene* last;
     static float then;
     static int tick;
-    public static void engine_draw(Beat* beat, Scene* scene, uint* bgra, int pitch)
+    [MethodImpl(INLINE)] public static void engine_draw(Beat* beat, Scene* scene, uint* bgra, int pitch)
     {
         // Letters may change thirty times a second, one half of the cells and then the other, however fast the screen is: that keeps the picture calm.
         int now_ = whole(beat->t * 30);

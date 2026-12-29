@@ -47,7 +47,7 @@ unsafe struct Song
     // Only with everything in place, and in one step: from here on this song plays. The two before may still be in use just now (every
     // file comes twice), the one before that is not.
     static Song* old1, old2, old3;
-    static void publish(Song* s)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] static void publish(Song* s)
     {
         own = s;
         if (old3 != null) { give(old3->card); give(old3->show); give(old3); }
@@ -74,19 +74,20 @@ unsafe struct Song
             for (i = 1; i <= LEVELS; i++) h->level[i * h->steps - 1] = 0;
         }
 
-        // The number of the song, from its first 20 seconds: is each sixteenth of them louder than the one before? The last bit: does it begin loud?
-        long many = frames < 20L * rate ? frames : 20L * rate;
-        float sum = 0, before = 0, top = 0, early = 0;
+        // The number of the song, from its first 20 seconds: is each sixteenth of them louder than the one before? By more than a hair, and
+        // without the highs, or the same song as MP3 often had another one. The last bit: does it begin loud?
+        int part = (int)((frames < 20L * rate ? frames : 20L * rate) / 16);
+        float low = 0, sum = 0, before = 0, top = 0, early = 0;
         s->mark = 1;
-        for (i = 1; i <= 1 << 16; i++)
+        for (i = 1; i <= 16 * part; i++)
         {
-            float x = pcm[(i * many - 1 >> 16) * 2];
-            sum += max1(x, -x);
-            if ((i & 0xfff) != 0) continue;
-            s->mark = s->mark * 2 + (sum > before ? 1u : 0);
+            low += (pcm[i * 2 - 2] - low) * .1f;
+            sum += max1(low, -low);
+            if (i % part != 0) continue;
+            s->mark = s->mark * 2 + (sum > before * 1.02f ? 1u : 0);
             before = sum;
             top = max1(top, sum);
-            if (i <= 0x2000) early = max1(early, sum);
+            if (i <= 2 * part) early = max1(early, sum);
             sum = 0;
         }
         s->mark = s->mark * 2 + (early > .5f * top ? 1u : 0);
@@ -127,7 +128,7 @@ unsafe struct Song
         }
     }
 
-    public static double bar_of(Song* s, double second) { double bar = bar_at(s, second) - s->zero; return bar > 0 ? bar : 0; }        // second of the file -> bar of the show
+    [MethodImpl(MethodImplOptions.NoInlining)] public static double bar_of(Song* s, double second) { double bar = bar_at(s, second) - s->zero; return bar > 0 ? bar : 0; }        // second of the file -> bar of the show
 
     // second of the file -> the six levels there, 0..1. Between two steps of 10 ms. The picture of the sound hears an attack a little before it comes: .3 steps
     public static void levels(Song* s, double second, float* v)
@@ -139,7 +140,7 @@ unsafe struct Song
         for (int k = 0; k < LEVELS; k++, l += steps) v[k] = (l[i0] + (l[i1] - l[i0]) * f) * (1 / 255f);
     }
 
-    public static void at(Song* s, double t, Beat* b)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static void at(Song* s, double t, Beat* b)
     {
         double length = (double)s->frames / s->rate, bar;
         t -= down(t / length) * length;

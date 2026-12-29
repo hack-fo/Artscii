@@ -1,5 +1,5 @@
-// SceneMirrors.cs - 820 small mirrors hang in the air over black water: a burst, and on the last beat of every bar
-// they are in the next figure: a ring, a cube, a knot, a ball, and into the ball we fly.
+// SceneMirrors.cs - 820 small mirrors hang in the air over black water, and on the last beat of every bar they are in the
+// next figure: a burst, a ring, a cube, a knot, a ball, and into the ball we fly. A song has five others.
 //
 //   frame()   where every mirror is, how it is lit; then, on all cores, all of them as discs with a glow, and once more upside down
 //   rows()    smoke in the sky, the water with everything in it
@@ -35,12 +35,13 @@ static unsafe class SceneMirrors
         public fixed float m[40 * 8];                           // the group in work, for frame() and what it calls
         public fixed float step[FIGURES];                       // since when every figure is there, beats
         public float foc, mx, my, kick, snare, beat, bright;
-        public int w, h, line;
+        public int w, h, line, @is;
+        public fixed float own[WISHES], hue[4 * 16];            // what the song decides; the colours, see make()
     }
     static State state;
     static State* S => at(ref state);
     const int YAW = 1, PITCH = 2, ROLL = 5, TURN = 6, TIP = 7;
-    [MethodImpl(ONCE)] static f8* by(int k) => (f8*)S->turns + k;
+    [MethodImpl(INLINE)] static f8* by(int k) => (f8*)S->turns + k;
 
     [MethodImpl(INLINE)] static f8 soft(f8 x) => x * x * (F(3) - x * 2f);        // 0..1, gently there and away
 
@@ -62,50 +63,131 @@ static unsafe class SceneMirrors
     }
     [MethodImpl(ONCE)] static void ramp(f8* a) => *a = soft(clamp01(*a));
 
-    // ---------------------------------------------------------------- the five figures
-    public static void init()
+    // ---------------------------------------------------------------- what the song decides
+    // Everything from -1 to 1, 0 in the own track: first what was heard in the song (OWN_BASS ..), then luck of the act.
+    //   much bass    large mirrors, the camera low          many strokes   more rays, faster turns
+    //   much melody  it tips over further                   quiet and loud parts far apart   they fly out wide
+    // TWIST: how twisted a body is; LINE above 0: they set out one after the other along the line; ROW: which figures
+    const int TWIST = 5, LINE = 6, ROW = 7, WISHES = 8;
+
+    // ---------------------------------------------------------------- the figures
+    // A song has five of these, one for every bar: the last one closed all round, the others so many steps further in the list each.
+    //   RING   A from the middle, THICK, so many mirrors ROUND it; FLAT: the ring is a band, HALVES: with so many half turns
+    //   TUBE   the same round a closed line, A + B cos(Q u) from the middle and 1.4 B sin(Q u) deep, P times round
+    //   BODY   |x|^e + |y|^e + |z|^e = 1, e = E/10; 0: a cube. BALL, BURST. All three: BIG more, then so much HIGHer, WIDEr with the height, twisted (SCREW)
+    // Lengths in 1/100. Only what is one clear solid from every side: 820 mirrors on a thin line look like something else in every other picture.
+    const int RING = 0, TUBE = 1, BODY = 2, BALL = 3, BURST = 4, KINDS = 11;        // a prime number: whatever the step, five different ones
+    const int A = 1, THICK = 2, ROUND = 3, B = 4, P = 5, Q = 6, FLAT = 7, HALVES = 8, BIG = 1, E = 2, HIGH = 3, WIDE = 4, SCREW = 5, WORDS = 9;
+    static sbyte* form { [MethodImpl(INLINE)] get => Table<sbyte>([
+        BODY, -26, 80, 0, -45, 0, 0, 0, 0,                      // a pyramid
+        RING, 100, 44, 14, 0, 0, 0, 85, 1,                      // a band with one side
+        BODY, -42, 80, 70, 0, 100, 0, 0, 0,                     // a twisted pillar
+        BURST, 0, 0, 0, 0, 0, 0, 0, 0,
+        BODY, -20, 0, 0, 0, 0, 0, 0, 0,                         // a cube
+        BALL, 2, 0, 0, 0, 0, 0, 0, 0,                           // a ball
+        BODY, 32, 10, 0, 0, 0, 0, 0, 0,                         // eight sides
+        BODY, 45, 10, -40, 0, 0, 0, 0, 0,                       // .. flat
+        BODY, 10, 10, 60, 0, 0, 0, 0, 0,                        // .. tall
+        BALL, 20, 0, -60, 0, 0, 0, 0, 0,                        // a lens
+        RING, 112, 34, 14, 0, 0, 0, 0, 0,                       // a ring
+        TUBE, 80, 17, 7, 40, 2, 3, 0, 0]); }                    // a knot, only in the show of the own track
+
+    static void swing(float* v, float t) { float c = cos1(t), s = sin1(t), x = v[0]; v[0] = x * c - v[2] * s; v[2] = v[2] * c + x * s; }
+
+    // Mirror j of a figure. p: where (x, y, z; here y is up), and behind it which way it looks
+    static void figure(sbyte* o, int j, float* p)
     {
-        ink = (float*)mem((PLACE + 6 * FIGURES * ROOM) * 4);
-        float* a = S->m, o = a + 32, k = Table<float>([
-            46, 0, .25f, 1.25f, .16f, 0,                        // a burst of 46 rays, that hang a little: points on a ball, first one, radius, more, hanging
-            1, 1.12f, 0, 0, .34f, 14,                           // a ring, 14 mirrors round it: times round, radius, how much it changes, height, thick, round it
-            0, 0, 0, 0, 0, 0,                                   // a cube, 11 x 11 on every side
-            2, .816f, .408f, .561f, .17f, -7,                   // a knot, 7 round it
-            MIRRORS, .5f, 1.02f, 0, 0, 0]);                     // a ball
-        for (int f = 0; f < FIGURES; f++, k += 6) for (int j = 0; j < MIRRORS; j++)
+        const int N = MIRRORS;
+        int kind = *o;
+        float* n = p + 3, own = S->own;
+        Pad pad = default; float* L = (float*)&pad;
+        for (int k = 0; k < WORDS; k++) L[k] = o[k] * .01f;
+        if (kind <= TUBE)
         {
-            int n = whole(k[0]);
-            *(f8*)o = f8.Zero;                                  // where (3), and which way it looks (3)
-            if (f == 2)
+            float a = TAU * (j + .5f) / N, h = a * o[HALVES] * .5f, v = j % o[ROUND] * (TAU / o[ROUND]), f = 1 - L[FLAT];
+            float* c = L + WORDS, m = c + 3, ahead = m + 3, x = ahead + 3, y = x + 3;     // the edge, and which way it looks; which way the line goes, across it, and across both
+            c[0] = cos1(v); m[2] = sin1(v); c[2] = m[2] * f; m[0] = c[0] * f;
+            swing(c, h); swing(m, h);
+            if (kind == RING)
             {
-                int side = j % 6, e = side & 6, m = j / 6 % 121;
-                o[3 + e % 3] = 1 - 2 * (side & 1);
-                o[e % 3] = o[3 + e % 3] * .80f; o[(e + 1) % 3] = (m / 11 - 5) * (1.6f / 11); o[(e + 2) % 3] = (m % 11 - 5) * (1.6f / 11);     // along the two edges of the side
-                o[1] = -o[1]; o[4] = -o[4];
+                float r = L[A] + L[THICK] * c[0];
+                n[0] = m[0] * cos1(a); n[1] = m[0] * sin1(a); n[2] = m[2];
+                p[0] = r * cos1(a); p[1] = r * sin1(a); p[2] = L[THICK] * c[2];
+                return;
             }
-            else if ((f & 3) == 0)
+            line_at(ahead, a + .01f, L, o); line_at(p, a - .01f, L, o);
+            for (int k = 0; k < 3; k++) ahead[k] -= p[k];
+            line_at(p, a, L, o);
+            unit1(ahead);
+            x[0] = ahead[1]; x[1] = -ahead[0];
+            unit1(x); cross1(y, ahead, x);
+            for (int k = 0; k < 3; k++) { n[k] = x[k] * m[0] + y[k] * m[2]; p[k] += L[THICK] * (x[k] * c[0] + y[k] * c[2]); }
+        }
+        else
+        {
+            float e = L[E] * 10, s = 1, y;
+            if (kind == BODY)                                   // 11 x 11 on every side
             {
-                a[0] = (j % n + k[1]) * -2.39996323f;
-                circle((f8*)a, 1);
-                float y = 1 - (j % n + .5f) * 2 / n, s = sqrt1(1 - y * y), r = k[2] + pow1((j / n + .5f) * n / MIRRORS, .8f) * k[3];
-                o[3] = a[0] * s; o[4] = a[64] * s; o[5] = y;
-                for (int i = 0; i < 3; i++) o[i] = o[3 + i] * r;
-                o[2] -= pow1(r, 2.2f) * k[4];
+                int side = j % 6, at = j / 6 % 121, x = side / 2;
+                n[x] = 1 - 2 * (side & 1); n[(x + 1) % 3] = n[(x + 2) % 3] = 0;
+                p[x] = n[x]; p[(x + 1) % 3] = (at % 11 - 5) * (2 / 11f); p[(x + 2) % 3] = (at / 11 - 5) * (2 / 11f);
             }
-            else
+            else                                                // evenly all round; the rays hang a little
             {
-                float t = (j + .5f) * (TAU / MIRRORS);
-                a[0] = t * k[0]; a[1] = t * 3; a[2] = j % whole(k[5]) * TAU / k[5];
-                circle((f8*)a, 1);
-                float r = k[1] + a[1] * k[2], u = a[65] * -3 * k[2], q = r * k[0], z = a[1] * 3 * k[3];     // where; which way it goes on: outwards, round, up
-                float l = u * u + q * q, l1 = 1 / sqrt1(l), l2 = 1 / sqrt1(l + z * z);
-                t = z * a[66] * l2;
-                o[3] = (q * a[2] + u * t) * l1; o[5] = (q * t - u * a[2]) * l1; o[4] = -(l * l1 * l2 * a[66]);
-                for (int i = 0; i < 3; i++) o[i] = o[3 + i] * k[4];
-                o[0] += r; o[1] += a[65] * k[3];
-                for (int i = 0; i < 6; i += 3) { t = o[i + 2]; o[i + 2] = t * a[0] + o[i] * a[64]; o[i] = o[i] * a[0] - t * a[64]; }
+                int rays = kind == BALL ? N : whole(46 + 18 * own[OWN_BUSY]), k = j % rays;
+                float round = (kind == BALL ? k + .5f : k) * 2.39996323f, r = kind == BALL ? 1 : .25f + 1.25f * pow1((j / rays + .5f) * rays / N, .8f);
+                n[1] = 1 - (k + .5f) * 2 / rays; y = sqrt1(1 - n[1] * n[1]);
+                n[0] = cos1(round) * y; n[2] = sin1(round) * y;
+                for (int i = 0; i < 3; i++) p[i] = n[i] * r;
+                if (kind == BURST) p[1] -= .16f * pow1(r, 2.2f);
             }
-            for (int i = 0; i < 6; i++) ink[PLACE + ((j & ~7) * FIGURES + 8 * f) * 6 + 8 * i + (j & 7)] = o[i];
+            if (e > 0)
+            {
+                s = 0;
+                for (int k = 0; k < 3; k++)
+                {
+                    float to = p[k] < 0 ? -1 : 1;
+                    y = p[k] * to; y /= 1 + (1 - y) / (e * e);  // evenly on it, not on the cube
+                    s += pow1(y, e); n[k] = pow1(y, e - 1) * to; p[k] = y * to;
+                }
+                s = pow1(s, -1 / e);
+            }
+            s *= 1 + L[BIG]; y = p[1] * s;
+            float wide = (1 + L[WIDE] * y) * s, turned = y * (L[SCREW] + .7f * own[TWIST]);
+            p[0] *= wide; p[1] = y * (1 + L[HIGH]); p[2] *= wide;
+            swing(p, turned); swing(n, turned);
+        }
+    }
+    static void line_at(float* p, float u, float* L, sbyte* o)  // the line of a TUBE
+    {
+        float r = (L[A] + L[B] * cos1(o[Q] * u)) * 1.02f, w = o[P] * u;
+        p[0] = r * cos1(w); p[1] = r * sin1(w); p[2] = L[B] * -1.4025f * sin1(o[Q] * u);
+    }
+
+    static void make()                                          // on one thread, when vary() has other answers than before
+    {
+        State* s = S;
+        if (ink == null) ink = (float*)mem((PLACE + 6 * FIGURES * ROOM) * 4);
+        float* own = s->own, o = s->m, hue = s->hue;
+        for (int i = 0; i < WISHES; i++) own[i] = vary(i < 5 ? i : OWN_ACT + 43 + i, -1, 1, 0);
+        int row = whole(13.5f + 13.4f * own[ROW]), last = 4 + row % 3, step = 2 + row / 3, many = own[LINE] != 0 ? KINDS : 13;      // 13: then the second last is the knot
+        for (int f = 0; f < FIGURES; f++) for (int j = 0; j < MIRRORS; j++)
+        {
+            figure(form + (last + (FIGURES - 1 - f) * step) % many * WORDS, j, o);
+            for (int i = 0; i < 6; i++) ink[PLACE + ((j & ~7) * FIGURES + 8 * f) * 6 + 8 * i + (j & 7)] = i % 3 == 0 ? o[i] : i % 3 == 1 ? -o[i + 1] : o[i - 1];
+        }
+        // Four of the six colours of the show. The smoke takes its green from none of them: the sky must not be green or brown.
+        byte* table = Table<byte>([
+            100, 16, 50, 105, 100, 40, 12, 105, 100, 64, 18, 110, 100, 84, 40, 0, 10, 92, 90, 0, 16, 64, 100, 0, 56, 28, 100, 0,       // round about. Fourth: how much of the white is red, green, blue
+            100, 16, 50, 0,                                     // the first one again: there is always a next one
+            100, 22, 34, 0, 100, 74, 20, 0, 22, 90, 100, 0, 60, 34, 100, 0, 100, 56, 10, 0,       // the foil
+            30, 8, 100, 0, 100, 6, 46, 0, 50, 4, 90, 0]);       // the smoke. Red and blue may change places (engine_turned): no yellow then
+        for (int i = 0; i < 64; i++)
+        {
+            int k = i & 3;
+            float t = tint[("2223334244555234"u8[i >> 2] - '0') * 3 + k];
+            if (i > 51) t = t * .5f + k * .2f;
+            hue[i] = own[LINE] == 0 || k == 3 || (i > 51 && k == 1) ? table[i] * .01f : t;
         }
     }
 
@@ -132,7 +214,8 @@ static unsafe class SceneMirrors
         float len = k[16] - k[0], u = (b - k[0]) / len;
         v += vmix(load(k), load(k + 16), F(u * u * (k == last ? u : 3 - 2 * u))) + (load(k + 8) * (u - 1) + load(k + 24) * u) * (len * u * (u - 1));
         store(s->v, v);
-        s->v[TURN] = s->v[YAW] - turned; s->v[TIP] = .42f * sin1(s->beat * (PI / 8) + .6f);
+        s->v[PITCH] -= .25f * s->own[OWN_BASS];
+        s->v[TURN] = s->v[YAW] - turned; s->v[TIP] = (.42f + .4f * s->own[OWN_LEAD]) * sin1(s->beat * (PI / 8) + .6f);
         a = by(0);
         for (int i = 0; i < 8; i++) a[i] = F(s->v[i]);
         circle(a, 8);
@@ -227,7 +310,7 @@ static unsafe class SceneMirrors
         float thin = max1(.6f, size * 1.35f * f), glint = pow1(cos1(round + 1.1f), 24) * 1.3f * bright, e = bright * (.35f + .75f * f);
         m[8] = F(r1 * 40 + round * .13f);
         circle(m + 8, 1);
-        float* c = Table<float>([1, .22f, .34f, 1, .74f, .20f, .22f, .90f, 1, .60f, .34f, 1, 1, .56f, .10f]) + whole(r1 * 97) % 5 * 3;
+        float* c = s->hue + 4 * (8 + whole(r1 * 97) % 5);
         int reach = whole(min1(24, max1(size, thin) * .75f + 1)), xa = whole(x) - reach, ya = whole(y) - reach;
         size = max1(.5f, size * .5f); thin = max1(.5f, thin * .5f);
         for (int yy = ya < 0 ? 0 : ya; yy <= ya + 2 * reach + 1 && yy < s->h; yy++) for (int xx = xa < 0 ? 0 : xa & ~7; xx <= xa + 2 * reach + 1 && xx < s->w; xx += 8)
@@ -245,8 +328,7 @@ static unsafe class SceneMirrors
     // m: 3 its way, 6 the side it looks to, 22 the flash. o: into the lists.
     [MethodImpl(INLINE)] static void light(State* s, f8* m, float* o)
     {
-        float* hue = Table<float>([1, .16f, .50f, 1.05f, 1, .40f, .12f, 1.05f, 1, .64f, .18f, 1.1f, 1, .84f, .40f, 0, .10f, .92f, .90f, 0, .16f, .64f, 1, 0, .56f, .28f, 1, 0,
-                                   1, .16f, .50f, 0]);          // the first one again: there is always a next one. Fourth: how much of the white is red, green, blue
+        float* hue = s->hue;
         f8 zero = f8.Zero, l = F(1) / vsqrt(m[3] * m[3] + m[4] * m[4] + m[5] * m[5]), g = vmax((m[3] * -.42f + m[4] * -.66f + m[5] * .62f) * l, zero);
         f8 k = (m[5] * l * .5f - m[6] * (1 / TAU) + F(s->beat / 16 + s->v[YAW] * (1 / TAU))) * 7f, f = vfloor(k), fl = vmax(m[22], zero);
         i8 c = Avx.ConvertToVector256Int32(f - vfloor(f * (1 / 7f)) * 7f) << 2;
@@ -265,6 +347,8 @@ static unsafe class SceneMirrors
         float* o = ink + DISCS + j;
         f8 late = vfract(steps8(j, 1) * .61803398875f);
         m[13] = late * (TAU * 5); m[14] = late * (TAU * 11) + F(s->beat * 5.1f);
+        if (s->own[LINE] > 0) late = steps8(j, 1) * (1f / MIRRORS);
+        float wide = .55f + .4f * s->own[OWN_WIDE];
         for (int i = 0; i < FIGURES; i++)
         {
             f8 x = clamp01((F(s->step[i]) - late * .40f) * (1 / .594f));
@@ -273,7 +357,7 @@ static unsafe class SceneMirrors
         circle(m + 13, 7);
         for (int i = 0; i < FIGURES; i++)
         {
-            f8 far = F(1) + m[23 + i] * (m[21] * m[21] * (.6f * .55f) + F(.4f * .55f));
+            f8 far = F(1) + m[23 + i] * (m[21] * m[21] * (.6f * wide) + F(.4f * wide));
             for (int k = 0; k < 6; k++, p++) m[k] = vmix(m[k], *p, m[28 + i]) * far;
         }
         for (int k = 0; k < 6; k += 3) { turn(m + k + 2, m + k + 1, by(TIP)); turn(m + k + 1, m + k, by(TURN)); }
@@ -281,7 +365,7 @@ static unsafe class SceneMirrors
         light(s, m, o + C);
         for (int k = 0; k < 3; k++) m[k] *= size;
         m[2] += F(MID);
-        disc(m, .030f, o);
+        disc(m, .030f + .006f * s->own[OWN_BASS], o);
     }
 
     public static void frame(Beat* q, int cols, int rows, float aspect)
@@ -293,6 +377,7 @@ static unsafe class SceneMirrors
         s->beat = 352 + t;
         int w = cols * 3, h = rows * 5, line = (w + 15) & ~15;
         s->w = w; s->line = line; s->h = h < SAMPLES / line - 8 ? h : SAMPLES / line - 8;
+        if (s->@is != made) { s->@is = made; make(); }
         s->kick = hit(&d->kick, b, FALL); s->snare = hit(&d->snare, b, FALL * .83f);
 
         // How far it has turned: steadily, faster after every kick and whenever a figure is there.
@@ -305,7 +390,7 @@ static unsafe class SceneMirrors
             if (x >= 0) { near = exp1(x * (-1 / .55f)); turned += 1.76f * (1 - near); }
             s->step[i] = x + .98f;                              // it sets out nearly a beat before
         }
-        camera_(b, turned * .55f);
+        camera_(b, turned * (.55f + .2f * s->own[OWN_BUSY]));
         s->bright = .42f + .7f * near + .35f * s->snare;
         for (int j = 0; j < MIRRORS; j += 8) mirrors(j, (1 + .10f * s->kick + .16f * near) * ease1(t * (1 / .9f)));
         par_for((s->h + 7) >> 3 << 1, &strips, null);
@@ -320,9 +405,7 @@ static unsafe class SceneMirrors
             // three sheets of smooth noise: how fine, how fast it drifts, comes round again after so many, its place, how much of it
             3.0239f, 3.3f, .035f, -.0245f, 19, 16, .64f,
             6.5254f, 7.1f, -.056f, .028f, 41, 116, .36f,
-            1.7507f, 1.5f, -.021f, .014f, 11, 216, 4.4f,
-            // Violet, to pink, to purple. Red and blue may change places (engine_turned): no yellow then.
-            .30f, .08f, 1, .70f, -.02f, -.54f, -.50f, -.02f, .44f]);
+            1.7507f, 1.5f, -.021f, .014f, 11, 216, 4.4f]);
         a[2] = soft(clamp01(a[2] * (1 / .62f) - F(.30f / .62f)));
         for (int j = 3; j < 6; j++, k += 7)
         {
@@ -341,7 +424,8 @@ static unsafe class SceneMirrors
         a[4] = a[5] - F(2.7f); a[5] -= F(.7f);
         ramp(a + 3); ramp(a + 4); ramp(a + 5);
         b = a[3] * (F(.10f) + a[2] * a[2] * .90f) * power;
-        for (int i = 0; i < 3; i++, k++) c[i] += (F(k[0]) + a[5] * k[3] + a[4] * k[6]) * b;
+        k = S->hue + 4 * 13;                                    // the smoke: from its first colour to the second, and to the third
+        for (int i = 0; i < 3; i++, k++) c[i] += vmix(vmix(F(k[0]), F(k[4]), a[5]), F(k[8]), a[4]) * b;
     }
 
     // d: the way through sample d[0] of row y, seen from a camera that stands upright and level

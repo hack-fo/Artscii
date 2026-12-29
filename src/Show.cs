@@ -10,7 +10,7 @@ static unsafe partial class Demo
     static Scene* scene_list;
 
     // Before anything else: a song may ask for them while the window opens. false = something is wrong with the plan file
-    static bool scenes(byte* plan, nint bytes)
+    [MethodImpl(INLINE)] static bool scenes(byte* plan, nint bytes)
     {
         scene_list = (Scene*)mem(SCENES * sizeof(Scene));
         // One line each: number, bars, frame, rows. The names stand in plan_words, Main.cs
