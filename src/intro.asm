@@ -86,6 +86,7 @@ vRim    equ     vAct                    ; how much light the black rims leave: m
 vPart   equ     vAct+24
 vCube:  resd 1
 vPush:  resd 1
+vInner: resd 1                          ; the cube: the outermost blocks are one farther than this
 %else
 vPart:  resd 1                          ; the scene, and how old it is: in bars,
 %endif

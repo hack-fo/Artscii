@@ -26,6 +26,8 @@ tScene: resd 1
 tOne:   resd 1
 %ifdef SONG
 tSay:   resd 1
+tMine:  resd 1
+tMines: resd 1
 tStep2: resd 1
 tPcm:   resq 1
 tNotes: resq 1

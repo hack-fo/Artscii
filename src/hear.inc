@@ -82,6 +82,7 @@ halves: vextracti128 xmm1,ymm0,1
         vdivps  ymm6,ymm6,ymm0
         vbroadcastss ymm0,[H(cHush)]
         vaddps  ymm6,ymm6,ymm0
+        vmovups [vTone],ymm6
         vxorps  xmm0,xmm0,xmm0          ; the sums (ymm4: the note before, xmm5: all attacks)
         push    1                       ; (not even silence is nothing: we divide by it)
         pop     rdx

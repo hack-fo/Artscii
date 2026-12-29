@@ -2,7 +2,7 @@
 
 `artscii.exe`: 5,632 bytes, not packed. 88 seconds of picture and drum & bass, computed while it runs.
 
-`artscii-song.exe`: 12,288 bytes, not packed. Plays your FLAC, MP3 or WAV file; the song leads the show.
+`artscii-song.exe`: 14,336 bytes, not packed. Plays your FLAC, MP3 or WAV file; the song leads the show. Every song gets shapes, colours and a room of its own; the same file always gets the same show.
 
 ![1920x1080](docs/wide.jpg)
 
@@ -10,7 +10,7 @@
 
 ## Recordings
 
-`artscii-song.exe` running live with the whole song, 30 seconds each, 1080x1920, 60 pictures a second. Picture and sound were recorded in Wine 9 while the program ran, then lined up: the stand-in sound card was up to 0.05 s late. The letters are those of Wine's font; on Windows it is Consolas.
+`artscii-song.exe` of 27 December 2026, before every song had shapes and colours of its own, running live with the whole song, 30 seconds each, 1080x1920, 60 pictures a second. Picture and sound were recorded in Wine 9 while the program ran, then lined up: the stand-in sound card was up to 0.05 s late. The letters are those of Wine's font; on Windows it is Consolas.
 
 | File | Song | Part |
 |---|---|---|
@@ -68,10 +68,10 @@ For NASM, all for both programs except `PLAN`:
 
 | | | Bytes: own track | Your own song |
 |---|---|---:|---:|
-| `-DSONG` | your own song in place of the own track | | 12,288 |
-| `-DPLAN="'plan.inc'"` | with `-DSONG`: shapes, lengths and colours from this list, not from the song. A wrong name or number, a word alone, no `ACT`, no such file, a folder: NASM stops | | 12,288 |
-| `-DSIGN="'your text'"` | small line at the bottom right, ASCII, up to 87 characters | 6,144 | 12,800 |
-| `-DTITLE="'LINE 1\|LINE 2'"` | large words in the first four seconds, ASCII, `\|` starts a new line | 6,656 | 13,312 |
+| `-DSONG` | your own song in place of the own track | | 14,336 |
+| `-DPLAN="'plan.inc'"` | with `-DSONG`: shapes, lengths and colours from this list, not from the song. A wrong name or number, a word alone, no `ACT`, no such file, a folder: NASM stops | | 14,336 |
+| `-DSIGN="'your text'"` | small line at the bottom right, ASCII, up to 87 characters | 6,144 | 14,336 |
+| `-DTITLE="'LINE 1\|LINE 2'"` | large words in the first four seconds, ASCII, `\|` starts a new line | 6,656 | 14,848 |
 | `-DTEST` | test program with the switches below | 16,896 | 25,088 |
 
 Without `SIGN` and `TITLE` there is no text in the picture.
@@ -85,7 +85,8 @@ Without `SIGN` and `TITLE` there is no text in the picture.
 | `--scene 0..7` | with `--bench`: only this scene |
 | `--wav FILE.wav` | music into a file |
 | `--window` | window instead of full screen |
-| `--say` | with `-DSONG`: tempo, first bar line, list of shapes, time of each step |
+| `--say` | with `-DSONG`: tempo, first bar line, the 32 numbers of the song, list of shapes, time of each step |
+| `--mine 0..255` | with `-DSONG`: all numbers of the shapes that belong to the song are this one; 0 and 255: the ends of their ranges |
 | `--notes FILE` | with `-DSONG`: what was heard, 64 bytes for each 1/100 s (see `src/hear.inc`) |
 | `--pcm FILE` | with `-DSONG`, FLAC only: the unpacked samples, left and right in turn, 32 bits each |
 
@@ -118,9 +119,9 @@ Any screen size, wide or upright. Ends with the music, or with Esc, Alt+F4 or Cl
 |---|---|
 | changes: two bars against the two before; bass that comes in counts three times | next shape, 8 to 32 bars each, at most 64 s, multiples of 8 preferred. It comes together in the bar before |
 | strongest drop | the cube turns during the 8 bars or more before it and is whole on it. No drop: whole at the end |
-| part louder than the average | knot, tunnel, spikes |
-| part softer than the average | whirl of cubes, columns, tower |
-| total loudness | order and colours |
+| part louder than the average | knot, tunnel, spikes: 16 kinds |
+| part softer than the average | whirl of cubes, columns, tower: 16 kinds |
+| length, tempo, loudness of the bands | the song's own numbers: see below |
 | loudness now | speed of all movement |
 | kick | light runs along rope, tower, columns, tunnel; the spikes grow |
 | snare | the shape springs open, up to 12 %; a ring runs over the floor |
@@ -128,10 +129,32 @@ Any screen size, wide or upright. Ends with the music, or with Esc, Alt+F4 or Cl
 | kick or snare | one turn of the cube; rope, tower, columns: a jerk |
 | no steady beat | everything half as fast |
 
-Your own plan, [`src/plan.inc`](src/plan.inc): shape, bars, colours. After the last line it begins again, unless less than a bar is left.
+What belongs to one song alone. 32 numbers of 0 to 255, `MINE`. Length in steps of 0.16 s, two bars in steps of 0.01 s and the loudness of six bands against the lowest one in steps of 6 dB make them (`%%step`, `%%luck`); what is measured replaces some. The steps are that wide so that FLAC and MP3 of one song get the same: see [Measured](#measured).
+
+| | From | Changes |
+|---|---|---|
+| Which kinds | those steps | one loud and one calm kind come in every second act of their sort, the next ones in every fourth, eighth.. |
+| Cube | those steps | 3, 4 or 5 blocks along an edge, or 3 and tilted |
+| Colours | those steps | six colours: place and step on a way from turquoise over blue, violet, pink, orange to yellow. They cover 38 to 77 % of it. An act has two of them; tunnels and columns two that are close to each other |
+| Stripes | those steps, kind | which blocks have the two colours the other way round |
+| Room | those steps | 0 to 12 squares along each axis |
+| Way round of the camera, how blocks fly to the next shape | those steps | |
+| Letters | those steps | 15, 25, 32 or 40: what is full is made of `&`, `0`, `@` or `B` |
+| How often a rope or tower goes round, how far the arms of the columns bend | those steps | |
+| Radius of the shape | loud and soft parts far apart | larger |
+| Radius of its second circle, width of the blocks | bass | larger |
+| Height, depth of the blocks | the two bands above it | larger |
+| How fast a rope, tower or tunnel runs; tilt | hits a second | more |
+| Camera: distance, height, how fast it goes round | voice, treble, high treble | more |
+| Twist, tilt, distance and height of the camera, its sway | bar the act begins with, added to the song's number | other ones in each act |
+
+Shapes: `bForm` in [`src/forms.inc`](src/forms.inc), 36 kinds. For each of 16 numbers the least, and what the song adds at most.
+
+Your own plan, [`src/plan.inc`](src/plan.inc): shape, bars, colours. After the last line it begins again, unless less than a bar is left. A name: the song says which kind of it. `KIND+0` to `KIND+35`: always this line of `bForm`. Colours by name, or those of the song: `FIRST`, `SECOND`, `THIRD`.
 
 ```
 ACT     SPIKES, 24, PINK+16*VIOLET
+ACT     KIND+3, 16, FIRST+16*SECOND
 ```
 ```
 nasm -f bin -DSONG -DPLAN="'plan.inc'" -I src/ -o artscii-song.exe src/intro.asm
@@ -160,16 +183,16 @@ The own track: 174 beats a minute, 64 bars. Shapes: `bForm` in `src/tables.inc`;
 |---|---:|---:|
 | Header, with voices and notes or the numbers of the ears in it | 512 | 512 |
 | Windows: 17 or 22 functions from 5 DLLs | 570 | 678 |
-| Numbers, colours, table of the shapes | 355 | 333 |
-| Shapes, movement, camera, light | 2,026 | 1,924 |
-| Rays, colours, choice of letter, dots | 1,045 | 1,055 |
+| Numbers, colours, table of the shapes | 355 | 1,432 |
+| Shapes, movement, camera, light | 2,026 | 2,155 |
+| Rays, colours, choice of letter, dots | 1,045 | 1,100 |
 | Glow | 74 | 74 |
 | Start: window, font, tables | 441 | 419 |
-| Main loop, messages | 162 | 181 |
+| Main loop, messages | 162 | 184 |
 | Threads | 111 | 111 |
 | Voices | 266 | |
 | Echo, limiter, 16 bit | 62 | |
-| Command line, reading the file, message | | 252 |
+| Command line, reading the file, message | | 256 |
 | WAV, which kind of file | | 291 |
 | FLAC | | 819 |
 | MP3: Huffman codes, bands, other small tables of the standard, packed | | 716 |
@@ -178,20 +201,22 @@ The own track: 174 beats a minute, 64 bars. Shapes: `bForm` in `src/tables.inc`;
 | MP3: loudness, Huffman codes | | 863 |
 | MP3: left and right | | 227 |
 | MP3: filters, 16 bit | | 410 |
-| Ears: loudness of eight bands | | 280 |
+| Ears: loudness of eight bands | | 288 |
 | Ears: tempo 162, steady or not 40 | | 202 |
 | Ears: first beat of the bar | | 282 |
 | Ears: kick and snare | | 166 |
-| Ears: helpers | | 67 |
+| Ears: helpers | | 68 |
+| Lead: numbers of the song, its colours, room, letters | | 422 |
 | Lead: where the song changes, strongest drop | | 146 |
 | Lead: length of the acts | | 94 |
-| Lead: shapes and colours | | 166 |
+| Lead: shapes and colours of the acts | | 192 |
+| Lead: numbers of one shape | | 153 |
 | Lead: when the cube is whole | | 60 |
 | Lead: bars to places in the song | | 85 |
-| Lead: act, strokes, bass and snare for every picture | | 301 |
+| Lead: act, strokes, bass and snare for every picture | | 323 |
 | Wave header, start of the sound | | 159 |
-| Fill up to a multiple of 512 | 8 | 1 |
-| **Sum** | **5,632** | **12,288** |
+| Fill up to a multiple of 512 | 8 | 35 |
+| **Sum** | **5,632** | **14,336** |
 
 The song is not in the program.
 
@@ -199,14 +224,17 @@ The song is not in the program.
 
 | Picture | |
 |---|---|
-| `curve` | all shapes are one formula: a circle whose centre runs along another circle. 18 numbers a shape |
+| `curve` | all shapes are one formula: a circle whose centre runs along another circle. 18 numbers a shape; your own song: 16, and 16 for what the song adds |
 | `build` | 125 blocks; each is computed in the last and the next shape and mixed. Colours are not mixed, they change |
 | `place` | what a shape adds to `curve`: strands, columns, tunnel, spikes. Cube: one turn of a layer per beat, undone from the last to the first: it ends solved |
 | `strip` | 4x4 rays a letter, eight at a time (AVX2) |
-| `.cull` | list of the blocks that touch a pair of letters |
+| `.cull` | list of the blocks that touch a pair of letters. Your own song: nearest first; behind what all eight rays have met nothing more is looked at |
 | `emit` | light, colours of the six sides. Every block has a darker twin below the floor: the mirror |
 | `.room` | the room is one more block, seen from inside; its lines are the edges of many squares |
 | `.look` | letter with the closest ink in 4x4 fields (`vpsadbw`); 41 letters, from the space to the H |
+| `kNear` | your own song: a colour that is too bright gets less of red, green and blue alike. It stays a colour: no white |
+| `cWall` | your own song: dark walls and lines of the room get less green: orange turns to red there, not to brown |
+| `cRing` | your own song: light walls of a tunnel, less green, too: they fill the picture and would flicker |
 | `kHalo` | black rim: a letter gets dark where the last picture had something nearer around it. Your own song: less while a tunnel forms or breaks up |
 | `blur`, `.dot` | glow: each letter takes 72 % from its neighbour, right, left, down, up |
 | `bump` | 1 / (1 + x^4): every fade, picture and sound |
@@ -243,7 +271,10 @@ The song is not in the program.
 |---|---|
 | `%%bar` | what a cut is worth at each bar: change + 2 x bass that comes in; strongest drop: bass that comes in x loudness from there on |
 | `%%cut` | best row of acts, computed from the end back. Always a cut at the drop and 8 bars before it |
-| `%%act` | shapes: one of three loud or three calm ones, each list in turn |
+| `%%step`, `%%luck` | the numbers of the song |
+| `RELATED` | kinds that get two colours close to each other |
+| `%%act` | shapes: how often 2 divides the number of the loud (calm) act says which of the song's loud (calm) kinds |
+| `form` | the numbers of one shape: least + span x number of the song |
 | `%%whole` | the cube runs backward from the stroke on which it has to be whole |
 | `LEAD_TIME` | for every picture: act, turn, kick, snare, bass, clock |
 
@@ -259,7 +290,8 @@ The song is not in the program.
 |---|---|
 | `src/intro.asm` | memory, threads, start, main loop |
 | `src/pe.inc`, `imports.inc` | header, functions of Windows |
-| `src/data.inc`, `tables.inc` | numbers, colours, shapes |
+| `src/data.inc`, `tables.inc` | numbers, colours, shapes of the own track |
+| `src/forms.inc` | shapes for your own song |
 | `src/shape.inc` | position, light and colours of the blocks |
 | `src/trace.inc` | rays, letters, glow |
 | `src/synth.inc`, `band.inc` | own track: sound, voices and notes |
@@ -287,13 +319,39 @@ Wine 9.0, Xeon 2.3 GHz, 4 virtual cores, other programs running. Real Windows: o
 | Flashes of the whole picture in the worst second, 28 / 112 fields (allowed: 3) | 1920x1080 | 1080x1920 | 960x540 | 540x960 |
 |---|---:|---:|---:|---:|
 | Own track | 3 / 3 | 3 / 2 | 1 / 1 | 1 / 0 |
-| 3 songs, 12 min | 3 / 3 | 3 / 3 | 2 / 1 | 1 / 1 |
-| 6 more songs, 16 min | | 3 / 3 | | |
 | Single pictures darker than 0.6 of both neighbours, all of these | 0 | 0 | 0 | 0 |
 
 Flashes: linear light, 60 pictures a second, at multiples of 1/60 s; a rise of 0.1 or more in a quarter of the fields. Wide pictures: fields 4x7 and 7x4, 8x14 and 14x8, the larger count. What only moves does not count. Single dark pictures: only where the next one has 0.03 of full light or more.
 
-A rise that lasts longer than 1/15 s can count twice. Own track, 28 fields, second from 66.4 s: 4 at 1280x720 and 1366x768; with all pictures 5 to 8.5 ms later also at 1600x900, 1920x1080, 1920x1200 and 2560x1440. The light rises twice in it. The 3 songs at 1280x720, and 8 ms later at 1920x1080 and 1080x1920: at most 3 / 3.
+A rise that lasts longer than 1/15 s can count twice. Own track, 28 fields, second from 66.4 s: 4 at 1280x720 and 1366x768; with all pictures 5 to 8.5 ms later also at 1600x900, 1920x1080, 1920x1200 and 2560x1440. The light rises twice in it.
+
+| Your own song: flashes in the worst second, 28 / 112 fields (allowed: 3) | |
+|---|---:|
+| 3 whole songs, 360x640 | 1 / 1 |
+| 1 whole song, 640x360 | 2 / 1 |
+| 10 songs, the 60 s with the most kicks and snares, 360x640 | 1 / 0 |
+| 32 kinds of shapes, six bars each, turquoise + blue, yellow + orange, violet + pink, 360x640 | 2 / 1 |
+| 2 songs, 40 s each, 1080x1920 | 1 / 1 |
+| 1 song, 40 s, 1920x1080 | 2 / 1 |
+
+| Your own song: processor time per picture, one thread, without Wine | Average | Worst |
+|---|---:|---:|
+| 3 whole songs, 1080x1920 | 5.2 to 6.1 ms | 10.6 ms |
+| 1 whole song, 1920x1080 | 6.3 ms | 9.7 ms |
+| Each of the 36 kinds of shapes, 1080x1920 | 4.5 to 7.3 ms | 7.9 ms |
+
+| Your own song: 136 pieces, 10 s to 60 min | |
+|---|---:|
+| Different shows | 136 |
+| Pairs of songs with no kind of shape in common | 57 % |
+| Pairs with half of the kinds or more in common | 1 % |
+
+| The same show (shapes and bars) from another file of the same song | Of 58 songs |
+|---|---:|
+| WAV made from it | 57 |
+| MP3, 320 kbit/s | 55 |
+| MP3, 192 kbit/s | 53 |
+| MP3, 128 kbit/s | 51 |
 
 | Start to the first sound | |
 |---|---:|
@@ -313,9 +371,9 @@ A rise that lasts longer than 1/15 s can count twice. Own track, 28 fields, seco
 | WAV against ffmpeg, 20 files (8 to 32 bits, float, 1 to 6 channels) | at most 1 of 32,768 apart |
 | WAV of 12 and 20 bits, without a length, with a wrong one, 0 to 4,294,967,295 Hz | all samples equal |
 | 65,000 broken FLAC, MP3 and WAV files, decoders only | no crash, no hang |
-| 8,000 broken files with odd numbers, whole song program, forbidden pages between its arrays | no crash, no hang |
-| 125 odd files (1 sample, silence, noise, 0 to 4,294,967,295 Hz, other formats); 12 of them x 13 sets of numbers | no crash |
-| Last three seconds of the 136 pieces below | no crash |
+| 8,000 broken files with odd numbers, whole song program of 12,288 bytes, forbidden pages between its arrays | no crash, no hang |
+| 122 odd files (1 sample, silence, noise, 0 to 4,294,967,295 Hz, other formats) | no crash |
+| The 136 pieces below, 8 pictures each | no crash |
 | Played sound against the decoded song, one FLAC, MP3, WAV each | sample for sample the same |
 | Processor time: FLAC 309 s, MP3 188 s, MP3 60 min | 0.17 s, 0.4 s, 6.7 s |
 

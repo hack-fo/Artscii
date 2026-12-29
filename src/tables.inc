@@ -18,6 +18,23 @@ sSign:
 %endif
 ; ------------------------------------------------------------------------------------------------ small tables
 ; the colours: red, green, blue; 178 is full light
+%ifdef SONG
+; the way of the colours: every song has a place of its own on it, see HUES; no brown and no grey between any two neighbours
+bPal:   db        5,195,185                                     ; 0 green, on the side of blue
+        db       20,125,255                                     ; 1 blue
+        db      106, 46,250                                     ; 2 violet
+        db      250, 28,125                                     ; 3 pink
+        db      230, 60, 10                                     ; 4 orange
+        db      240,165,  6                                     ; 5 yellow: here the way ends
+        db      100,180,255                                     ; 6 white, like ice: only for your own plan
+GREEN   equ     8
+BLUE    equ     9
+VIOLET  equ     10
+PINK    equ     11
+ORANGE  equ     12
+YELLOW  equ     13
+WHITE   equ     14
+%else
 bPal:   db      230, 60, 10                                     ; 0..5: the six sides of the cube: orange, pink,
         db      250, 28,125
         db      240,165,  6                                     ; yellow, white,
@@ -33,6 +50,7 @@ WHITE   equ     3
 BLUE    equ     4
 GREEN   equ     5
 VIOLET  equ     6
+%endif
 WHIRL   equ     0
 CUBE    equ     1
 KNOT1   equ     2
@@ -49,15 +67,13 @@ TUNNEL  equ     16                      ; every fifth block is a cube that whirl
 LOOSE   equ     32                      ; the cubes whirl
 BURST   equ     64                      ; spikes
 CUBIC   equ     128                     ; not a rope but the cube
+%ifdef SONG
+%include "forms.inc"
+%else
 FORM    equ     18
 HOW     equ     7                       ; where this stands
-; the shapes. The cube, tw: own track: after how many turns it is solved, counted from the beginning (32 a scene);
-; your own song: 1, layers turn (the lead says when)
-%ifdef SONG
-CUBETW  equ     1
-%else
+; the shapes. The cube, tw: after how many turns it is solved, counted from the beginning (32 a scene)
 CUBETW  equ     60
-%endif
 bForm:
 ;               p   q  R  r    k tw flow how           size x y z tilt  dist pitch spin sway   colours A, B x 16   room
         db      0,  0, 0, 0,   0, 0, 0, CUBIC+LOOSE,   44,44,44, 0,     44, 6,16, 0,           0,                  4
@@ -67,14 +83,7 @@ bForm:
         db      191,0,18, 0,   0,191,0, UP+STAY+FIELD, 20,16,20, 0,     33,17, 4, 0,           1+16*7,             1
         db      100,0, 9, 0,  96, 0, 5, STAY+TUNNEL,    8,34,185,25,    48, 0, 0, 0,           4+16*1,             6
         db      191,2, 0, 8,   0, 0, 0, BURST,         11,60,11, 8,     34, 4,16, 0,           2+16*1,             1
-%ifndef SONG
         db      0,  0, 0, 0,   0,246,0, CUBIC,         50,50,50, 0,     46, 7,16, 0,           0,                  6
-%else
-bShape  db      KNOT1,TUBE,SPIKES       ; the lead takes these when the song is loud,
-        db      WHIRL,COLUMNS,TOWER     ; and these when it is calm;
-bPairs  db      VIOLET+16*BLUE, BLUE+16*PINK, GREEN+16*BLUE, PINK+16*VIOLET     ; and these colours;
-        db      GREEN+16*VIOLET, VIOLET+16*PINK, PINK+16*BLUE, BLUE+16*VIOLET   ; the second one is that of the room, too
-bCube   db      CUBE,VIOLET+16*BLUE
 %endif
 ; the numbers of a shape, as offsets of rbx
 fP      equ     vForm-RB

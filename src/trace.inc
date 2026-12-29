@@ -49,14 +49,28 @@ strip:  mov     ebp,YP
         mov     r9d,esp
         push    ROOM                    ; always, and last
         vunpcklps xmm3,xmm14,xmm15
+%ifdef SONG
+        mov     cl,2*N                  ; (the rest of ecx is 0 here)
+.cull:  mov     esi,[ORDER+rcx*4]       ; the farthest first: the last one stands on top. (The first place has the room)
+        vsubps  xmm0,xmm3,[rsi+96]
+        vandps  xmm0,xmm0,[Y(kAbs)]
+        vcmpnltps xmm0,xmm0,[rsi+112]
+        vmovmskps eax,xmm0
+        test    al,3
+        jnz     .no
+%else
         mov     esi,BOXES
         mov     cl,2*N                  ; (the rest of ecx is 0 here)
 .cull:  vsubps  xmm0,xmm3,[rsi+96]
         vdpps   xmm0,xmm0,xmm0,31h
         vucomiss xmm0,[rsi+104]
         ja      .no
+%endif
         push    rsi
-.no:    sub     esi,-BOX
+.no:
+%ifndef SONG
+        sub     esi,-BOX
+%endif
         dec     ecx                     ; (the short `loop` is slow, and this runs a million times a picture)
         jnz     .cull
 
@@ -77,6 +91,15 @@ strip:  mov     ebp,YP
 .next:  cmp     esi,r9d
         je      .seen
         lodsq                           ; the next of them
+%ifdef SONG
+        vbroadcastss ymm3,[rax+104]     ; is it, and all after it, behind what these eight rays have met? Then only the room is left
+        vcmpltps ymm3,ymm3,ymm13
+        vtestps ymm3,ymm3
+        jnz     .near
+        lea     esi,[r9-8]
+        lodsq
+.near:
+%endif
 
         ; where do the rays go in, where do they come out? ymm0, ymm1; ymm2: number of the side they meet
         vmovaps ymm0,[Y(kNear)]
@@ -125,7 +148,11 @@ strip:  mov     ebp,YP
 .p:     vbroadcastss ymm5,[rax+rdx+12]
         vfmsub231ps ymm5,ymm0,[rdi+rdx]
         vfmadd231ps ymm7,ymm5,ymm5      ; (distance from the middle of the room)
+%ifdef SONG
+        vbroadcastss ymm3,[rax+rdx+16]
+%else
         vbroadcastss ymm3,[rax+112]
+%endif
         vmulps  ymm5,ymm5,ymm3          ; the sides of the room are made of many squares
         vroundps ymm3,ymm5,0
         vsubps  ymm5,ymm5,ymm3
@@ -215,9 +242,16 @@ strip:  mov     ebp,YP
         vmovd   xmm0,eax
         vpbroadcastb xmm0,xmm0
         vpsubusb ymm9,ymm9,ymm0         ; (all of ymm9: its upper half is the letter on the right)
+%ifdef SONG
+        mov     ecx,[vLetters]
+        mov     esi,ecx
+        shl     esi,4
+        add     esi,COV
+%else
         mov     esi,COV+16*LETTERS
         push    LETTERS
         pop     rcx
+%endif
         or      edx,-1
 .look:  vpsadbw xmm0,xmm9,[rsi]
         vmovhlps xmm1,xmm0,xmm0
@@ -232,8 +266,16 @@ strip:  mov     ebp,YP
         jns     .look
         vshufps xmm1,xmm8,xmm8,0FFh     ; brightness
         vrsqrtps xmm2,xmm1
+%ifdef SONG
+        vmulps  xmm3,xmm2,[Y(kNear)]    ; what is too bright gets less of all three colours: no white, no skin
+        vminps  xmm3,xmm3,[Y(kOne)]
+%endif
         vmulps  xmm2,xmm8,xmm2          ; thin letters get stronger ink
+%ifdef SONG
+        vmulps  xmm2,xmm2,xmm3
+%else
         vfmadd231ps xmm2,xmm1,[Y(kMin)] ; and what is very bright turns white
+%endif
         vbroadcastss xmm3,[V(vGain)]
         vmulps  xmm2,xmm2,xmm3
         vminps  xmm2,xmm2,[Y(kOne)]     ; never brighter than 1

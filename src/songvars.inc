@@ -26,8 +26,21 @@ vSong:  resd 1                          ; notes since the start
 vTotal: resd 1                          ; notes to play
 vPhase: resq 1                          ; which part of a bar note 0 is; 2^32 is a bar
 vFlow:  resd 1                          ; how far everything moves for so much loudness
-vLuck:  resd 1
+vLuck:  resd 2                          ; how many loud and calm acts there were
 vWork:  resd 1
+        alignb 32
+vTone:  resd 8                          ; how loud each band was on average
+MINE2    equ     MINE+16
+MINE:    resd 8                          ; bytes, 0 to 255: what belongs to this song alone. One for each number of a shape (see
+                                        ; forms.inc), then MINE2 on for the rest
+vCount: resd 1
+ORDER:  resd 2*N+2                      ; the blocks, the nearest first
+        alignb 32
+vForms: resd 32                         ; the numbers of the last shape and of this one
+HUES:   resd 4*16                       ; the colours of this song; with PLAN behind them those that have a name
+vSquares: resd 3                        ; how many squares the walls of the room have, along each axis
+vLetters: resd 1                        ; how many letters it uses
+vWhirl: resd 1                          ; how the blocks fly from one shape to the next
         resq 128
 WEIGHTS:                                ; they stand before this
         alignb 64

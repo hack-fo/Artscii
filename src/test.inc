@@ -2,6 +2,7 @@
 ;   --shot <seconds> <file.bmp>  (as often as you like)   --size <W>x<H>   --wav <file>   --window
 ;   --film <from> <pictures a second> <how many> <file>   raw pictures one after the other, 32 bits a dot
 ;   --scene <0..7>      with --bench: only this scene, two rounds
+;   --mine <0..255>     with your own song: see test_mine
 ;   --bench [seconds]   how long a picture takes: the whole film in 640 pictures, six times, or as often as begins in that time
 ; It uses msvcrt.dll, which is part of every Windows.
 tSpace  db      " ",0
@@ -56,6 +57,8 @@ test_args:
 .notsay:
         cmp     eax,'--no'
         je      .notes
+        cmp     eax,'--mi'
+        je      .mine
 %endif
         cmp     eax,'--wi'
         jne     .more
@@ -118,6 +121,12 @@ test_args:
 %ifdef SONG
 .notes: call    .word
         mov     [tNotes],rax
+        jmp     .more
+.mine:  call    .number
+        cvtsd2si eax,xmm0
+        imul    eax,eax,1010101h
+        mov     [tMine],eax
+        inc     dword [tMines]
         jmp     .more
 .pcm:   call    .word
         mov     rcx,rax
@@ -272,7 +281,12 @@ test_time:
         jae     .say
 .go:    mov     edx,[tPic]
         cvtsi2ss xmm0,edx
+%ifdef SONG
+        mulss   xmm0,[V(vTotal)]        ; (the whole song)
+        divss   xmm0,[tPics]
+%else
         mulss   xmm0,[tStep]
+%endif
         cmp     dword [tOne],0
         je      .set
         mulss   xmm0,[tEighth]
@@ -326,6 +340,7 @@ test_time:
 .quit:  jmp     quit
 PICS    equ     640
 cPics   dd      PICS
+tPics   dd      F(640.0)
 tEight  dd      F(8.0)
 tEighth dd      F(0.125)
 
@@ -451,7 +466,22 @@ tTicks  dd      F(1.0e7)
 tSaid   db      "%d Hz, FLAC with %d bits, %d samples; read %.0f ms, notes %.0f ms, tempo %.0f ms, beat and plan %.0f ms",10,0
 tSaid0  db      "%d Hz%.0s, %d samples; read %.0f ms, notes %.0f ms, tempo %.0f ms, beat and plan %.0f ms",10,0
 tSaid2  db      "%.3f beats a minute, first bar line at %.4f s, %d hits, the cube is whole at %.2f s",10,0
+tSaid4  db      "%d ",0
 tSaid3  db      "%8.2f s  bar %4d  shape %d  colours %d",10,0
+
+; --mine <0..255>: all numbers of the shapes that belong to the song are this one: 0 and 255 are the ends of what a shape can be
+test_mine:
+        cmp     dword [tMines],0
+        je      .no
+        push    rcx
+        push    rdi
+        mov     eax,[tMine]
+        mov     edi,MINE
+        mov     ecx,4
+        rep     stosd
+        pop     rdi
+        pop     rcx
+.no:    ret
 
 ; inside the decoder: eight samples left and right as they came out, in all their bits. Everything stays as it is but ymm4, 5
 test_lr:
@@ -540,8 +570,8 @@ test_song:
         mov     r9d,[r13+36]
         mov     ecx,[ACTS+4]            ; the last cube: from which hit on it is whole
         mov     eax,ACTS
-.last:  cmp     byte [rax+2],CUBE
-        cmove   ecx,[rax+4]
+.last:  cmp     byte [rax+2],CUBE1
+        cmovae  ecx,[rax+4]
         add     eax,16
         cmp     dword [rax+16],0
         jne     .last
@@ -560,6 +590,15 @@ test_song:
         push    rsi
         push    rdi
         sub     rsp,96
+        xor     esi,esi                 ; what belongs to this song (MINE)
+.mine:  mov     ecx,tSaid4
+        movzx   edx,byte [MINE+rsi]
+        call    [printf]
+        inc     esi
+        cmp     esi,32
+        jb      .mine
+        mov     ecx,tHead+38            ; (an end of a line)
+        call    [printf]
         mov     esi,ACTS
 .act:   movzx   ecx,word [rsi]
         mov     edi,ecx
